@@ -165,9 +165,10 @@ DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) con
     if (InstanceScript* inst = DcTargeting::GetInstanceScript(anchor))
         s.encounterInProgress = inst->IsEncounterInProgress();
     s.focus = SampleFocus(anchor);
-    // _grace.held: a kill predicate (a boss reaching DONE) has held
+    // a re-pulled row's predicate is always a kill predicate (SuccessIsKill)
     s.killSeen = _pullTracker.phase == DcTestRepull::Phase::Pulling &&
-                 ((mask & ~_pullStartMask & (_wingMask ? _wingMask : ~0u)) != 0 || _grace.held);
+                 DcTestRepull::KillCredited(_success.IsSet(), _grace.held,
+                                            mask & ~_pullStartMask & (_wingMask ? _wingMask : ~0u));
 
     s.anyAlive = false;
     s.allReady = !_slots.empty();

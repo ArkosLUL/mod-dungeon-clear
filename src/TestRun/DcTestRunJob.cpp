@@ -1182,16 +1182,11 @@ void DcTestRunJob::TickGrouping()
         }
         if (raidGroup)
         {
-            // Sub-groups round-robin (8 x 5 slots), and the leader flagged MAIN
-            // TANK so DC's leader election and playerbots' GetMainTankGuid agree
-            // by construction. Picked characters fill parties of five in slot
-            // order instead: a pool template decides who shares party buffs
-            // (Heroic Presence, totems, Mana Tide).
+            // Parties of five in slot order, so a pool template decides who shares
+            // party buffs (Heroic Presence, totems, Mana Tide). Leader flagged MAIN
+            // TANK so DC's leader election and playerbots' GetMainTankGuid agree.
             for (std::size_t i = 0; i < _slots.size(); ++i)
-            {
-                uint8 const subGroup = static_cast<uint8>(_realChars ? i / MAXGROUPSIZE : i % MAX_RAID_SUBGROUPS);
-                group->ChangeMembersGroup(_slots[i].guid, subGroup);
-            }
+                group->ChangeMembersGroup(_slots[i].guid, static_cast<uint8>(i / MAXGROUPSIZE));
             group->SetGroupMemberFlag(tank->GetGUID(), true, MEMBER_FLAG_MAINTANK);
         }
         if (IsRaidMap())

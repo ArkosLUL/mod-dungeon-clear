@@ -108,6 +108,16 @@ TEST(DcTestRepullTest, AKillPredicateEndsThePullWithoutAWipe)
     EXPECT_EQ(t.phase, Phase::Pulling);
 }
 
+TEST(DcTestRepullTest, AKillPredicateRowIgnoresTheCreditBit)
+{
+    using DcTestRepull::KillCredited;
+    EXPECT_TRUE(KillCredited(/*killPredicate*/ false, /*held*/ false, /*fresh bits*/ 1u));
+    EXPECT_FALSE(KillCredited(false, false, 0u));
+    // heroic Beasts: Icehowl's credit with the worms still up
+    EXPECT_FALSE(KillCredited(true, false, 1u));
+    EXPECT_TRUE(KillCredited(true, true, 0u));
+}
+
 TEST(DcTestRepullTest, PullCapParses)
 {
     EXPECT_EQ(ParsePullCap("3"), 3u);

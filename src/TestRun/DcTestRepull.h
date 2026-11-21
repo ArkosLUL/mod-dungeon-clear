@@ -42,6 +42,13 @@ namespace DcTestRepull
         return isScenario && isRaidMap && successIsKill;
     }
 
+    // A kill predicate row goes by the predicate only: its encounter's credit bit can land
+    // mid-fight (Icehowl dying before the worms on heroic Northrend Beasts).
+    inline bool KillCredited(bool killPredicate, bool predicateHeld, std::uint32_t freshCreditBits)
+    {
+        return killPredicate ? predicateHeld : freshCreditBits != 0;
+    }
+
     // `pulls=N`: 1..kMaxPullCap, digits only
     std::optional<std::uint32_t> ParsePullCap(std::string_view text);
 
