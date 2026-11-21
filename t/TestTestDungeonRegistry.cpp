@@ -1524,18 +1524,17 @@ TEST(DcTestDungeonRegistryTest, MimironScenarioRow)
     EXPECT_NEAR(mimiron->z, 364.3f, 0.5f);
     EXPECT_GT(std::hypot(mimiron->x - 2635.42f, mimiron->y - 2569.58f), 75.0f);
 
-    // two paladins at 10 come from a ret (class 2) plus the tanks' or healers' one; a rogue (4)
-    // carries the Magnetic Core, a hunter (3) slows Bomb Bots
+    // two paladins at 10 come from a ret (class 2) plus the tanks' or healers' one, the ret also a
+    // melee who can carry the Magnetic Core; a hunter (3) slows Bomb Bots
     for (std::uint32_t size : {25u, 10u})
     {
         DcRosterPick::Comp const* c = DcRosterPick::CompFor(mimiron->comps, size);
         ASSERT_NE(c, nullptr) << size;
         EXPECT_EQ(c->tanks, 2u);
         EXPECT_EQ(c->healers, size == 25 ? 4u : 2u);
-        ASSERT_EQ(c->needs.size(), 3u);
+        ASSERT_EQ(c->needs.size(), 2u);
         EXPECT_EQ(c->needs[0].classId, 2u);
         EXPECT_EQ(c->needs[0].role, DcRosterPick::Role::Dps);
-        EXPECT_EQ(c->needs[1].classId, 4u);
-        EXPECT_EQ(c->needs[2].classId, 3u);
+        EXPECT_EQ(c->needs[1].classId, 3u);
     }
 }

@@ -141,7 +141,7 @@ namespace DcTestDungeonRegistry
         std::vector<DcRosterPick::Need> MimironNeeds()
         {
             return { DcRosterPick::NeedClass(CLASS_PALADIN, 1, DcRosterPick::Role::Dps),
-                     DcRosterPick::NeedClass(CLASS_ROGUE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1) };
+                     DcRosterPick::NeedClass(CLASS_HUNTER, 1) };
         }
     }
 
@@ -399,10 +399,9 @@ namespace DcTestDungeonRegistry
             // gossip up mid-intro, which ends the bots' staging early.
             // The intro frees the twins ~25s after the gossip, 85yd off and out of their
             // aggro range, and the bots wait on their door stands for a player's pull, so
-            // the start sets Fjola on the main tank. The Faction Champions wait the same way
-            // and are freed together, so the engage fits them as is. Anub'arak needs more: his
-            // flag clears only with a player inside 80yd, and after a wipe no Barrett comes and
-            // he's back only once a player enters the instance.
+            // the start sets Fjola on the main tank. Anub'arak needs more: his flag clears
+            // only with a player inside 80yd, and after a wipe no Barrett comes and he's back
+            // only once a player enters the instance.
             { "totc-twins",      "Trial of the Crusader: Twin Val'kyr", DcTrialOfTheCrusader::MAP,
               DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
               1.571f, 80, "", 0,
@@ -553,15 +552,15 @@ namespace DcTestDungeonRegistry
             // and pulls him onto the presser, and his reset after a wipe clears hard mode and frees the
             // button. The focus is the Leviathan Mk II, his encounter's credit entry, there all fight.
             // Nothing in the room aggroes on sight. Dropped 28yd west of the room centre, 39yd inside the
-            // west door that shuts on the pull. The Boomer XP-500s lapping a ring 105yd off the centre,
-            // outside the doors, are defensive and only blow up on contact, so they stay.
+            // west door that shuts on the pull. The Boomer XP-500s lap a ring outside the doors, 80yd off
+            // the drop at the closest and 8yd above its floor, and only blow up on contact, so they stay.
             { "uld-mimiron",     "Ulduar: Mimiron",               DcUlduar::MAP, 2717.0f, 2570.7f, 364.31f, 0.0f, 80, "", 0,
               "uld", { DcUlduar::NPC_LEVIATHAN_MK_II }, BossStateEquals(DcUlduar::BOSS_MIMIRON, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
               {}, ObjectStart({ DcUlduar::GO_MIMIRON_BIG_RED_BUTTON }), RoomClear::Off,
               // hard mode: two paladins for Fire Resistance Aura and, in phase 3, Frost Resistance Aura (a
-              // ret plus the tanks' or healers' one at 10), a melee to carry the Magnetic Core, a hunter to
-              // slow Bomb Bots
+              // ret plus the tanks' or healers' one at 10), a hunter to slow Bomb Bots. The ret is also a
+              // non-tank melee, which is all the Magnetic Core carrier has to be.
               { Sized(25, 2, 4, MimironNeeds()), Sized(10, 2, 2, MimironNeeds()) } },
 
             // Ulduar: Vezax. He never aggroes on sight, the harness sets him on the tank. Dropped 15yd
