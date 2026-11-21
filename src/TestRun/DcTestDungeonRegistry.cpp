@@ -137,6 +137,12 @@ namespace DcTestDungeonRegistry
                      T::NPC_HORDE_PALADIN_RETRIBUTION,   T::NPC_ALLIANCE_PALADIN_RETRIBUTION,
                      T::NPC_HORDE_SHAMAN_ENHANCEMENT,    T::NPC_ALLIANCE_SHAMAN_ENHANCEMENT };
         }
+
+        std::vector<DcRosterPick::Need> MimironNeeds()
+        {
+            return { DcRosterPick::NeedClass(CLASS_PALADIN, 1, DcRosterPick::Role::Dps),
+                     DcRosterPick::NeedClass(CLASS_ROGUE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1) };
+        }
     }
 
     std::vector<Row> const& All()
@@ -542,6 +548,21 @@ namespace DcTestDungeonRegistry
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 2, DcRosterPick::Role::Dps),
                                  DcRosterPick::NeedClass(CLASS_MAGE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) },
               { kGuardianLasher, kForestSwarmer } },
+
+            // Ulduar: Mimiron, hard mode. The tank presses his Big Red Button every pull: it arms hard mode
+            // and pulls him onto the presser, and his reset after a wipe clears hard mode and frees the
+            // button. The focus is the Leviathan Mk II, his encounter's credit entry, there all fight.
+            // Nothing in the room aggroes on sight. Dropped 28yd west of the room centre, 39yd inside the
+            // west door that shuts on the pull. The Boomer XP-500s lapping a ring 105yd off the centre,
+            // outside the doors, are defensive and only blow up on contact, so they stay.
+            { "uld-mimiron",     "Ulduar: Mimiron",               DcUlduar::MAP, 2717.0f, 2570.7f, 364.31f, 0.0f, 80, "", 0,
+              "uld", { DcUlduar::NPC_LEVIATHAN_MK_II }, BossStateEquals(DcUlduar::BOSS_MIMIRON, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, ObjectStart({ DcUlduar::GO_MIMIRON_BIG_RED_BUTTON }), RoomClear::Off,
+              // hard mode: two paladins for Fire Resistance Aura and, in phase 3, Frost Resistance Aura (a
+              // ret plus the tanks' or healers' one at 10), a melee to carry the Magnetic Core, a hunter to
+              // slow Bomb Bots
+              { Sized(25, 2, 4, MimironNeeds()), Sized(10, 2, 2, MimironNeeds()) } },
 
             // Ulduar: Vezax. He never aggroes on sight, the harness sets him on the tank. Dropped 15yd
             // north of his spawn, where the camp forms, and 22yd short of the nearest Twilight pack.

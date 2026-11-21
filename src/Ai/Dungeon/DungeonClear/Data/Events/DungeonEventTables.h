@@ -6009,6 +6009,15 @@ namespace DcUlduar
     constexpr uint32 BOSS_FREYA = 9;
     constexpr uint32 NPC_FREYA  = 32906;  // credited by spell 65074, she never dies
 
+    // Mimiron never dies: DONE lands ~10s after all three mechs are in Self Repair at once.
+    // Leviathan Mk II is the encounter's credit entry, a spawn present all fight.
+    constexpr uint32 BOSS_MIMIRON           = 10;
+    constexpr uint32 NPC_MIMIRON            = 33350;
+    constexpr uint32 NPC_LEVIATHAN_MK_II    = 33432;
+    // "DO NOT PUSH THIS BUTTON!": arms hard mode and pulls Mimiron onto its user, only while
+    // he reads NOT_STARTED. His reset clears hard mode and releases the button.
+    constexpr uint32 GO_MIMIRON_BIG_RED_BUTTON = 194739;
+
     constexpr uint32 BOSS_VEZAX = 11;
     constexpr uint32 NPC_VEZAX  = 33271;
 }

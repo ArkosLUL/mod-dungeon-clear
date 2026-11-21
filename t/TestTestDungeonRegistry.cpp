@@ -1484,3 +1484,58 @@ TEST(DcTestDungeonRegistryTest, FactionChampionsScenarioRow)
         EXPECT_EQ(c->needs[1].classId, 8u);
     }
 }
+
+TEST(DcTestDungeonRegistryTest, MimironScenarioRow)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* mimiron = Find("uld-mimiron");
+    ASSERT_NE(mimiron, nullptr);
+    EXPECT_STREQ(mimiron->scenarioOf, "uld");
+    EXPECT_EQ(mimiron->mapId, 603u);
+    EXPECT_EQ(R::DescribePredicate(mimiron->success), "bossState(10)==3");
+    EXPECT_TRUE(mimiron->preDone.empty());
+    EXPECT_TRUE(mimiron->preDespawn.empty());
+    EXPECT_TRUE(mimiron->preData.empty());
+    EXPECT_EQ(mimiron->firstPullAfterS, 0u);
+    EXPECT_EQ(mimiron->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(mimiron->clearRoomBeforeBoss, R::RoomClear::Off);
+
+    // the Big Red Button every pull, not once per run: his reset clears hard mode
+    ASSERT_TRUE(mimiron->start.IsObject());
+    EXPECT_STREQ(R::StartStepName(mimiron->start), "object");
+    EXPECT_EQ(mimiron->start.objectEntries, (std::vector<std::uint32_t>{194739}));
+    EXPECT_TRUE(mimiron->useObjects.empty());
+    EXPECT_FALSE(mimiron->start.attackableFocus);
+
+    // the Leviathan Mk II, his encounter's credit entry, is what the derived roster carries
+    EXPECT_EQ(mimiron->focusEntries, (std::vector<std::uint32_t>{33432}));
+    std::vector<std::uint32_t> const derived = {33293, 33432, 33271};
+    EXPECT_EQ(ValidateScenario(*mimiron, All(), &derived), "");
+    std::vector<std::uint32_t> const withoutHim = {33293, 33271};
+    EXPECT_NE(ValidateScenario(*mimiron, All(), &withoutHim), "");
+
+    // in the room: inside the door ring (the west door 66.7yd out), off the centre's elevator,
+    // and the Boomer XP-500 ring (105yd off the centre) far away
+    float const centreX = 2744.65f, centreY = 2569.46f;
+    float const fromCentre = std::hypot(mimiron->x - centreX, mimiron->y - centreY);
+    EXPECT_LT(fromCentre, 45.0f);
+    EXPECT_GT(fromCentre, 20.0f);
+    EXPECT_GT(mimiron->x, 2677.9f);
+    EXPECT_NEAR(mimiron->z, 364.3f, 0.5f);
+    EXPECT_GT(std::hypot(mimiron->x - 2635.42f, mimiron->y - 2569.58f), 75.0f);
+
+    // two paladins at 10 come from a ret (class 2) plus the tanks' or healers' one; a rogue (4)
+    // carries the Magnetic Core, a hunter (3) slows Bomb Bots
+    for (std::uint32_t size : {25u, 10u})
+    {
+        DcRosterPick::Comp const* c = DcRosterPick::CompFor(mimiron->comps, size);
+        ASSERT_NE(c, nullptr) << size;
+        EXPECT_EQ(c->tanks, 2u);
+        EXPECT_EQ(c->healers, size == 25 ? 4u : 2u);
+        ASSERT_EQ(c->needs.size(), 3u);
+        EXPECT_EQ(c->needs[0].classId, 2u);
+        EXPECT_EQ(c->needs[0].role, DcRosterPick::Role::Dps);
+        EXPECT_EQ(c->needs[1].classId, 4u);
+        EXPECT_EQ(c->needs[2].classId, 3u);
+    }
+}
