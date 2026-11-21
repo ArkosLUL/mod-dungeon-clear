@@ -996,17 +996,18 @@ TEST(DcTestDungeonRegistryTest, RazorscaleAssemblyAuriayaAndHodirScenarioRows)
         Row const* row;
         std::uint32_t tanks25;
         std::uint8_t needClass;  // 0: none
+        std::uint32_t healers25;
     };
-    // paladin 2, hunter 3, priest 5
-    for (Expected const& e : {Expected{razorscale, 2, 0}, Expected{assembly, 3, 3}, Expected{auriaya, 2, 5},
-                              Expected{hodir, 2, 2}})
+    // paladin 2, hunter 3, priest 5; the Assembly's healers ran dry with four
+    for (Expected const& e : {Expected{razorscale, 2, 0, 4}, Expected{assembly, 3, 3, 5},
+                              Expected{auriaya, 2, 5, 4}, Expected{hodir, 2, 2, 4}})
     {
         DcRosterPick::Comp const* c25 = DcRosterPick::CompFor(e.row->comps, 25);
         DcRosterPick::Comp const* c10 = DcRosterPick::CompFor(e.row->comps, 10);
         ASSERT_NE(c25, nullptr) << e.row->token;
         ASSERT_NE(c10, nullptr) << e.row->token;
         EXPECT_EQ(c25->tanks, e.tanks25) << e.row->token;
-        EXPECT_EQ(c25->healers, 4u) << e.row->token;
+        EXPECT_EQ(c25->healers, e.healers25) << e.row->token;
         EXPECT_EQ(c10->tanks, 2u) << e.row->token;
         EXPECT_EQ(c10->healers, 2u) << e.row->token;
         for (DcRosterPick::Comp const* c : {c25, c10})

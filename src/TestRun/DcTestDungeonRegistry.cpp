@@ -503,8 +503,9 @@ namespace DcTestDungeonRegistry
               "uld", { DcUlduar::NPC_STEELBREAKER, DcUlduar::NPC_MOLGEIM, DcUlduar::NPC_BRUNDIR },
               BossStateEquals(DcUlduar::BOSS_ASSEMBLY, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
               {}, {}, RoomClear::Off,
-              // a tank per member at 25; Aspect of the Wild against the nature damage
-              { Sized(25, 3, 4, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
+              // a tank per member at 25; Aspect of the Wild against the nature damage. A fifth healer
+              // at 25: with four, healer mana ran out before Steelbreaker was alone in every pool
+              { Sized(25, 3, 5, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) } },
 
             // Ulduar: Auriaya. She patrols the ring's north, east and south arcs with her
