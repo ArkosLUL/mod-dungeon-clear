@@ -40,6 +40,11 @@ namespace DcTestDungeonRegistry
         // the Colossal Forge's trash, pairs patrolling through Ignis' fight
         constexpr std::uint32_t kForgeConstruct = 34085;
         constexpr std::uint32_t kMagmaRager = 34086;
+        // the Scrapyard packs around XT's west scrap piles
+        constexpr std::uint32_t kPartsRecoveryTechnician = 34267;
+        constexpr std::uint32_t kSalvagebot = 34269;
+        constexpr std::uint32_t kCompactobot = 34271;
+        constexpr std::uint32_t kDisposalbot = 34273;
 
         DcRosterPick::SizedComp Sized(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
                                       std::vector<DcRosterPick::Need> needs = {})
@@ -258,11 +263,14 @@ namespace DcTestDungeonRegistry
               60, 1800, 300 },
 
             // Ulduar: XT-002 Deconstructor. Navprobe-clean drop ~37yd off his
-            // patrol (path 1360540) and ~55yd off the scrapyard trash.
+            // patrol (path 1360540). The Scrapyard trash goes: tanked at his spot,
+            // his adds spawn at the west piles inside those packs, and a Pummeller
+            // within 10yd of one calls the whole pack in.
             { "uld-xt002",       "Ulduar: XT-002 Deconstructor",  603,   815.0f,   -10.0f,  409.803f, 0.0f, 80, "", 0,
               "uld", { kXt002 }, BossStateEquals(kXt002BossId, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
               {}, {}, RoomClear::Off,
-              { Sized(25, 2, 4), Sized(10, 2, 2) } },
+              { Sized(25, 2, 4), Sized(10, 2, 2) },
+              { kPartsRecoveryTechnician, kSalvagebot, kCompactobot, kDisposalbot } },
 
             // Trial of the Crusader: Northrend Beasts, summoned by Barrett's
             // gossip, passed once boss 0 reads DONE. The drop is Barrett's own

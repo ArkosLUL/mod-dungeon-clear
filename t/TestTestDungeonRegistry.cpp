@@ -683,6 +683,7 @@ TEST(DcTestDungeonRegistryTest, XtDeconstructorScenarioRow)
     EXPECT_FALSE(row->start.IsGossip());
     EXPECT_EQ(row->overallTimeoutS, DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS);
     EXPECT_EQ(row->clearRoomBeforeBoss, DcTestDungeonRegistry::RoomClear::Off);
+    EXPECT_EQ(row->preDespawn, (std::vector<std::uint32_t>{34267, 34269, 34271, 34273}));
 
     DcRosterPick::Comp const* c25 = DcRosterPick::CompFor(row->comps, 25);
     DcRosterPick::Comp const* c10 = DcRosterPick::CompFor(row->comps, 10);
