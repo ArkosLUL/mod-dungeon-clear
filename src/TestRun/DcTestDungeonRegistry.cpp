@@ -426,7 +426,7 @@ namespace DcTestDungeonRegistry
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}) } },
 
             // Ulduar: Freya. She patrols the conservatory on path 1365540 and aggroes on sight, so the
-            // drop sits south of it, 32yd from every leg and 35yd below the tank anchor.
+            // drop sits south of it, 35yd from the nearest leg and from her spawn.
             // The Guardian Lasher patrol (path 1366040) crosses the fight area and the Swarmers lie
             // 50yd north of it, so both go. The three Elders stand 140 to 180yd out, alive at every
             // pull: that is her hard mode.
@@ -442,7 +442,7 @@ namespace DcTestDungeonRegistry
               { kGuardianLasher, kForestSwarmer } },
 
             // Ulduar: Vezax. He never aggroes on sight, the harness sets him on the tank. Dropped 15yd
-            // north of his spawn, where the camp forms, and 26yd short of the nearest Twilight pack.
+            // north of his spawn, where the camp forms, and 22yd short of the nearest Twilight pack.
             // Faceless Horrors patrol the hall's flanks and a marked camp member's arc ends beside one,
             // so they go with the packs. A Pyromancer summons its Enslaved Fire Elemental on reset.
             // The Animus spawns only if the raid leaves every Saronite Vapor alive for three minutes.

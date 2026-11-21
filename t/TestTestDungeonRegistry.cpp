@@ -1056,7 +1056,8 @@ TEST(DcTestDungeonRegistryTest, FreyaAndVezaxScenarioRows)
     // inside the hall: north of his door (y 31.5), on the floor he is tanked on
     EXPECT_GT(vezax->y, 31.5f);
     EXPECT_NEAR(vezax->z, 342.4f, 0.5f);
-    // short of the nearest Twilight spawn, inside the camp's inner radius
+    // short of the nearest Twilight spawn (a 25-man Guardian), inside the camp's inner radius
+    EXPECT_GT(std::hypot(vezax->x - 1850.5469f, vezax->y - 118.33334f), 20.0f);
     EXPECT_GT(std::hypot(vezax->x - 1837.0955f, vezax->y - 117.03646f), 20.0f);
     EXPECT_LT(std::hypot(vezax->x - 1852.78f, vezax->y - 81.3856f), 24.5f);
 
