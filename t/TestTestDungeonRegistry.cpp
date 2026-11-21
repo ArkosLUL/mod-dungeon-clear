@@ -795,9 +795,15 @@ TEST(DcTestDungeonRegistryTest, JaraxxusAndTwinValkyrScenarioRows)
     EXPECT_TRUE(ChainIs(jaraxxus->start.chains[0], {{10609, 0}, {10610, 0}}));
     EXPECT_TRUE(ChainIs(jaraxxus->start.chains[1], {{10609, 1}, {10610, 1}}));
     EXPECT_EQ(jaraxxus->firstPullAfterS, 0u);
+    // Jaraxxus attacks by himself once freed
+    EXPECT_FALSE(jaraxxus->start.engageAfterGossip);
 
     EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(twins->success), "bossState(3)==3");
+    // Fjola first: the engage after the gossip sets the first focus entry up on the main tank
     EXPECT_EQ(twins->focusEntries, (std::vector<std::uint32_t>{34497, 34496}));
+    EXPECT_TRUE(twins->start.engageAfterGossip);
+    EXPECT_TRUE(twins->start.engageEntries.empty());
+    EXPECT_FALSE(twins->start.attackableFocus);
     // in stage order: each DONE moves the instance one stage on
     EXPECT_EQ(twins->preDone, (std::vector<std::uint32_t>{0, 1, 2}));
     EXPECT_EQ(twins->start.npcEntries, (std::vector<std::uint32_t>{35770}));

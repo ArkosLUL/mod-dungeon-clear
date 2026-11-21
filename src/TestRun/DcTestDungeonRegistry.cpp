@@ -346,6 +346,12 @@ namespace DcTestDungeonRegistry
             // each DONE moves the stage on. Jaraxxus' DONE ends ~50s later in a
             // Barrett summon: a pick before that gets a second Barrett with his
             // gossip up mid-intro, which ends the bots' staging early.
+            // The intro frees the twins ~25s after the gossip, 85yd off and out of their
+            // aggro range, and the bots wait on their door stands for a player's pull, so
+            // the start sets Fjola on the main tank. The Faction Champions wait the same way
+            // and are freed together, so the engage fits them as is. Anub'arak needs more: his
+            // flag clears only with a player inside 80yd, and after a wipe no Barrett comes and
+            // he's back only once a player enters the instance.
             { "totc-twins",      "Trial of the Crusader: Twin Val'kyr", DcTrialOfTheCrusader::MAP,
               DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
               1.571f, 80, "", 0,
@@ -354,8 +360,9 @@ namespace DcTestDungeonRegistry
               kRaidScenarioOverallTimeoutS, 0,
               { DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS, DcTrialOfTheCrusader::BOSS_JARAXXUS,
                 DcTrialOfTheCrusader::BOSS_FACTION_CHAMPIONS },
-              BarrettStageStart(DcTrialOfTheCrusader::NPC_BARRETT_VALKYR, DcTrialOfTheCrusader::MENU_VALKYR,
-                                DcTrialOfTheCrusader::MENU_VALKYR_START),
+              EngageAfterGossip(BarrettStageStart(DcTrialOfTheCrusader::NPC_BARRETT_VALKYR,
+                                                  DcTrialOfTheCrusader::MENU_VALKYR,
+                                                  DcTrialOfTheCrusader::MENU_VALKYR_START)),
               RoomClear::Off,
               // a shaman's lust for heroic Eydis's Pact, a dps one so the healers stay the default
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}),
