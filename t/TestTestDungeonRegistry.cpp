@@ -906,6 +906,116 @@ TEST(DcTestDungeonRegistryTest, IgnisAndKologarnScenarioRows)
     }
 }
 
+TEST(DcTestDungeonRegistryTest, RazorscaleAssemblyAuriayaAndHodirScenarioRows)
+{
+    Row const* razorscale = Find("uld-razorscale");
+    Row const* assembly = Find("uld-assembly");
+    Row const* auriaya = Find("uld-auriaya");
+    Row const* hodir = Find("uld-hodir");
+    ASSERT_NE(razorscale, nullptr);
+    ASSERT_NE(assembly, nullptr);
+    ASSERT_NE(auriaya, nullptr);
+    ASSERT_NE(hodir, nullptr);
+    for (Row const* row : {razorscale, assembly, auriaya, hodir})
+    {
+        EXPECT_STREQ(row->scenarioOf, "uld");
+        EXPECT_EQ(row->mapId, 603u);
+        EXPECT_TRUE(DcTestDungeonRegistry::SuccessIsKill(row->success));
+        EXPECT_TRUE(row->preDone.empty());
+        EXPECT_EQ(row->firstPullAfterS, 0u);
+        EXPECT_EQ(row->overallTimeoutS, DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS);
+        EXPECT_EQ(row->clearRoomBeforeBoss, DcTestDungeonRegistry::RoomClear::Off);
+    }
+
+    // her Expedition Commander, whom she summons, offers "We are ready to help!"
+    EXPECT_EQ(razorscale->focusEntries, (std::vector<std::uint32_t>{33186}));
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(razorscale->success), "bossState(2)==3");
+    ASSERT_TRUE(razorscale->start.IsGossip());
+    EXPECT_EQ(razorscale->start.npcEntries, (std::vector<std::uint32_t>{33210}));
+    ASSERT_EQ(razorscale->start.chains.size(), 1u);
+    EXPECT_TRUE(ChainIs(razorscale->start.chains[0], {{10314, 0}}));
+    EXPECT_FALSE(razorscale->start.summonsFocus);
+    EXPECT_TRUE(razorscale->start.clickerAchievements.empty());
+    EXPECT_TRUE(razorscale->preDespawn.empty());
+    // in his gossip reach, at the camp he is summoned to
+    EXPECT_LT(std::hypot(razorscale->x - 585.667f, razorscale->y + 104.448f), 5.0f);
+
+    // Steelbreaker first: the start engages him, and only his engage marks the encounter in progress
+    EXPECT_EQ(assembly->focusEntries, (std::vector<std::uint32_t>{32867, 32927, 32857}));
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(assembly->success), "bossState(4)==3");
+    EXPECT_FALSE(assembly->start.IsGossip());
+    EXPECT_TRUE(assembly->preDespawn.empty());
+    // inside the hall's two doors, out of all three members' aggro
+    EXPECT_GT(assembly->x, 1501.49f);
+    EXPECT_LT(assembly->x, 1671.31f);
+    for (auto const& [x, y] :
+         {std::pair{1587.18f, 121.027f}, std::pair{1589.54f, 106.986f}, std::pair{1567.86f, 129.128f}})
+        EXPECT_GT(std::hypot(assembly->x - x, assembly->y - y), 35.0f);
+
+    EXPECT_EQ(auriaya->focusEntries, (std::vector<std::uint32_t>{33515}));
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(auriaya->success), "bossState(6)==3");
+    EXPECT_FALSE(auriaya->start.IsGossip());
+    // both Storm Tempered Keeper entries: one pair stands on her tank spots
+    EXPECT_EQ(auriaya->preDespawn, (std::vector<std::uint32_t>{33699, 33722}));
+    // out of aggro of her patrol's nearest end (her spawn) with the sentries trailing her
+    EXPECT_GT(std::hypot(auriaya->x - 1938.74f, auriaya->y - 42.0643f), 40.0f);
+
+    EXPECT_EQ(hodir->focusEntries, (std::vector<std::uint32_t>{32845}));
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(hodir->success), "bossState(7)==3");
+    EXPECT_FALSE(hodir->start.IsGossip());
+    EXPECT_TRUE(hodir->preDespawn.empty());
+    // inside the y band he evades out of, behind the door that shuts during the fight
+    EXPECT_GT(hodir->y, -297.793f);
+    EXPECT_LT(hodir->y, -166.259f);
+    // clear of every frozen helper (both sets, 25-man), whose ice block pulls him if hit
+    for (auto const& [x, y] : {std::pair{1983.75f, -243.36f}, std::pair{1999.90f, -230.50f},
+                               std::pair{2010.06f, -243.46f}, std::pair{2021.12f, -236.65f},
+                               std::pair{2013.20f, -232.35f}, std::pair{1976.41f, -235.07f},
+                               std::pair{1988.79f, -234.15f}, std::pair{1997.36f, -241.95f}})
+        EXPECT_GE(std::hypot(hodir->x - x, hodir->y - y), 20.0f);
+
+    // the council and Hodir are credited by spell, so only the roster patch puts them on
+    // the map's roster; Razorscale and Auriaya derive from their kill credit
+    std::vector<std::uint32_t> const roster = {33113, 33118, 33186, 33293, 32930, 33515,
+                                               32867, 32927, 32857, 32845};
+    for (Row const* row : {razorscale, assembly, auriaya, hodir})
+        EXPECT_EQ(ValidateScenario(*row, All(), &roster), "") << row->token;
+    std::vector<std::uint32_t> const derivedOnly = {33113, 33118, 33186, 33293, 32930, 33515};
+    EXPECT_NE(ValidateScenario(*assembly, All(), &derivedOnly), "");
+    EXPECT_NE(ValidateScenario(*hodir, All(), &derivedOnly), "");
+
+    struct Expected
+    {
+        Row const* row;
+        std::uint32_t tanks25;
+        std::uint8_t needClass;  // 0: none
+    };
+    // paladin 2, hunter 3, priest 5
+    for (Expected const& e : {Expected{razorscale, 2, 0}, Expected{assembly, 3, 3}, Expected{auriaya, 2, 5},
+                              Expected{hodir, 2, 2}})
+    {
+        DcRosterPick::Comp const* c25 = DcRosterPick::CompFor(e.row->comps, 25);
+        DcRosterPick::Comp const* c10 = DcRosterPick::CompFor(e.row->comps, 10);
+        ASSERT_NE(c25, nullptr) << e.row->token;
+        ASSERT_NE(c10, nullptr) << e.row->token;
+        EXPECT_EQ(c25->tanks, e.tanks25) << e.row->token;
+        EXPECT_EQ(c25->healers, 4u) << e.row->token;
+        EXPECT_EQ(c10->tanks, 2u) << e.row->token;
+        EXPECT_EQ(c10->healers, 2u) << e.row->token;
+        for (DcRosterPick::Comp const* c : {c25, c10})
+        {
+            if (!e.needClass)
+            {
+                EXPECT_TRUE(c->needs.empty()) << e.row->token;
+                continue;
+            }
+            ASSERT_EQ(c->needs.size(), 1u) << e.row->token;
+            EXPECT_EQ(c->needs[0].classId, e.needClass) << e.row->token;
+            EXPECT_EQ(c->needs[0].count, 1u) << e.row->token;
+        }
+    }
+}
+
 TEST(DcTestDungeonRegistryTest, ScenarioSidecarShape)
 {
     // The fragment the Test Deck's catalogue parses (GET /api/testdungeons).

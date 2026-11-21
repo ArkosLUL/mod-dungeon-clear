@@ -15,6 +15,10 @@
 
 AC_ADD_SCRIPT("${CMAKE_CURRENT_LIST_DIR}/src")
 
+# New files added: Data/Events/UlduarEvents.cpp
+#   (Ulduar's roster patch: the Assembly of Iron and Hodir are credited by a
+#    spell, so the derived list misses them. Pinned by t/TestBossRoster.cpp.)
+
 # New files added: Data/Events/TrialOfTheCrusaderEvents.cpp
 #   (Trial of the Crusader's roster patch: every boss there is a script summon,
 #    so the derived list is empty. Pinned by t/TestBossRoster.cpp.)
