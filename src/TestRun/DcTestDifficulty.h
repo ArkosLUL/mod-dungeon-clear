@@ -53,7 +53,7 @@ namespace DcTestDifficulty
 
     // raidMap: the row's map is a raid. rowHeroic: the row offers a 5-man
     // heroic (heroicLevel != 0). available[d]: the map has a MapDifficulty row
-    // for raid difficulty d; only checked when diff= named one.
+    // for raid difficulty d; a raid's refusals name what it does offer.
     Resolved Resolve(std::string const& token, bool raidMap, bool rowHeroic, bool heroicKeyword,
                      std::optional<Raid> requested, std::array<bool, kRaidCount> const& available);
 

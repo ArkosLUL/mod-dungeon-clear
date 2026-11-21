@@ -98,8 +98,15 @@ TEST(DcTestDifficultyTest, HeroicKeywordIsFiveManOnly)
 
     EXPECT_NE(Resolve("rfc", false, /*rowHeroic*/ false, true, std::nullopt, kNone).err, "");
     // On a raid the keyword points at diff= instead of guessing a size.
-    EXPECT_NE(Resolve("totc", true, false, true, std::nullopt, kCrusader).err.find("diff="), std::string::npos);
+    std::string const crusader = Resolve("totc", true, false, true, std::nullopt, kCrusader).err;
+    EXPECT_NE(crusader.find("diff="), std::string::npos) << crusader;
+    EXPECT_NE(crusader.find("10h, 25h"), std::string::npos) << crusader;
     EXPECT_NE(Resolve("totc", true, false, true, Raid::Heroic25, kCrusader).err, "");
+    // A raid with no heroic difficulty says so rather than suggest one it lacks.
+    std::string const ulduar = Resolve("uld", true, false, true, std::nullopt, kUlduar).err;
+    EXPECT_NE(ulduar.find("no heroic mode"), std::string::npos) << ulduar;
+    EXPECT_EQ(ulduar.find("diff=10h"), std::string::npos) << ulduar;
+    EXPECT_NE(ulduar.find("10n, 25n"), std::string::npos) << ulduar;
 }
 
 TEST(DcTestDifficultyTest, DiffOnAFiveManIsRefused)

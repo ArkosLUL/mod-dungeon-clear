@@ -10,6 +10,18 @@
 
 namespace DcTestDifficulty
 {
+    namespace
+    {
+        std::string Offered(std::array<bool, kRaidCount> const& available, bool heroicOnly)
+        {
+            std::string out;
+            for (Raid r : {Raid::Normal10, Raid::Heroic10, Raid::Normal25, Raid::Heroic25})
+                if (available[Value(r)] && (!heroicOnly || IsHeroic(r)))
+                    out += (out.empty() ? "" : ", ") + std::string(Token(r));
+            return out;
+        }
+    }
+
     std::optional<Raid> Parse(std::string const& text)
     {
         std::string lower = text;
@@ -52,17 +64,22 @@ namespace DcTestDifficulty
 
         if (heroicKeyword)
         {
-            out.err = quoted + " is a raid: pick heroic with diff=10h or diff=25h";
+            std::string const heroics = Offered(available, true);
+            if (heroics.empty())
+            {
+                std::string const offered = Offered(available, false);
+                out.err = quoted + " has no heroic mode (offers " +
+                          (offered.empty() ? std::string("none") : offered) + ")";
+            }
+            else
+                out.err = quoted + " is a raid: pick heroic with diff= (" + heroics + ")";
             return out;
         }
 
         Raid const d = requested.value_or(Raid::Normal10);
         if (requested && !available[Value(d)])
         {
-            std::string offered;
-            for (Raid r : {Raid::Normal10, Raid::Heroic10, Raid::Normal25, Raid::Heroic25})
-                if (available[Value(r)])
-                    offered += (offered.empty() ? "" : ", ") + std::string(Token(r));
+            std::string const offered = Offered(available, false);
             out.err = quoted + " has no " + Token(d) + " difficulty (offers " +
                       (offered.empty() ? std::string("none") : offered) + ")";
             return out;
