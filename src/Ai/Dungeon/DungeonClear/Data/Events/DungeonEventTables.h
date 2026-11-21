@@ -5895,8 +5895,8 @@ namespace DcTrialOfTheCrusader
     constexpr float BARRETT_X = 559.1528f, BARRETT_Y = 90.55729f, BARRETT_Z = 395.2734f;
 
     // His gossip_menu ids. Normal: 10599 -> 10600. Heroic: 10704 -> 10706 -> 10600
-    // on a first pull, 10704 -> 10600 on a retry. Every later stage is two menus,
-    // option 0 on a first pull and 1 once the stage's boss reads FAIL.
+    // on a first pull, 10704 -> 10600 on a retry. Jaraxxus and the Val'kyr are two
+    // menus each, option 0 on a first pull and 1 once the stage's boss reads FAIL.
     constexpr uint32 MENU_BEASTS          = 10599;
     constexpr uint32 MENU_BEASTS_HC       = 10704;
     constexpr uint32 MENU_BEASTS_HC_FIRST = 10706;

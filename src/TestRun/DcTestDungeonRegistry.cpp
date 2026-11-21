@@ -322,7 +322,7 @@ namespace DcTestDungeonRegistry
             // Ulduar: Ignis. Four trash pairs patrol the room he's fought in, so
             // they're despawned. He and his constructs never aggro on sight, so the
             // drop sits at his feet, out of the patrols' reach until the despawn lands.
-            { "uld-ignis",       "Ulduar: Ignis the Furnace Master", 603,   586.5f,   365.0f,  360.9f, 4.712f, 80, "", 0,
+            { "uld-ignis",       "Ulduar: Ignis the Furnace Master", 603,   586.5f,   365.0f,  360.9f, 1.571f, 80, "", 0,
               "uld", { kIgnis }, BossStateEquals(kIgnisBossId, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
               {}, {}, RoomClear::Off,
               { Sized(25, 2, 4), Sized(10, 2, 2) },
