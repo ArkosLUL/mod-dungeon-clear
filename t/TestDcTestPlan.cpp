@@ -146,6 +146,24 @@ TEST(DcTestPlanPoolParseTest, RaidDifficultyPerEntryAndPositional)
     EXPECT_FALSE(ParseStartArgs("pool=uld,totc diff=25n").ok);
 }
 
+TEST(DcTestPlanPoolParseTest, PullCapOnBothForms)
+{
+    ParseResult const single = ParseStartArgs("uld-xt diff=25n total=3 pulls=6");
+    ASSERT_TRUE(single.ok) << single.err;
+    EXPECT_EQ(single.spec.pulls, 6u);
+
+    ParseResult const pool = ParseStartArgs("pool=uld-xt:25n,totc-beasts:25n total=0 pulls=2");
+    ASSERT_TRUE(pool.ok) << pool.err;
+    EXPECT_EQ(pool.spec.pulls, 2u);
+
+    // Left out, the run takes DcTestRepull's default.
+    EXPECT_EQ(ParseStartArgs("uld diff=25n total=3").spec.pulls, 0u);
+
+    EXPECT_FALSE(ParseStartArgs("uld total=3 pulls=0").ok);
+    EXPECT_FALSE(ParseStartArgs("uld total=3 pulls=51").ok);
+    EXPECT_FALSE(ParseStartArgs("uld total=3 pulls=three").ok);
+}
+
 TEST(DcTestPlanPoolParseTest, PickMode)
 {
     ParseResult const r = ParseStartArgs("pool=rfc,wc pick=random seed=5");

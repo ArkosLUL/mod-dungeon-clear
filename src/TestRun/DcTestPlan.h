@@ -81,6 +81,9 @@ namespace DcTestPlan
         std::uint32_t size = 0;        // 0 = classic 5-man; 2-40 = raid comp size
         // `diff=` of a single-dungeon raid plan. A pool marks it per entry.
         std::optional<DcTestDifficulty::Raid> diff;
+        // `pulls=`: the pull cap of every child that re-pulls its boss
+        // (DcTestRepull); 0 = the default. The other children ignore it.
+        std::uint32_t pulls = 0;
         // Gear ceiling every child run is geared to. Plan-wide rather than
         // per-child on purpose: a campaign exists to compare runs against each
         // other, which only means anything at one ceiling.
@@ -216,7 +219,8 @@ namespace DcTestPlan
     std::vector<bool> EligibleEntries(Spec const& s, bool guardActive);
 
     // `.dc test plan start <token> [heroic] [diff=10n|10h|25n|25h] total=N
-    // [concurrent=N] [level=N] [seed=N] [size=N] [ilvl=N|none] [quality=N|epic|…]`, or
+    // [concurrent=N] [level=N] [seed=N] [size=N] [ilvl=N|none] [quality=N|epic|…]
+    // [pulls=N]`, or
     // `.dc test plan start pool=<token[:heroic|:hc|:10n|:10h|:25n|:25h]>,… [total=0|N]
     // [pick=bag|random] …`.
     // Fills the whole Spec except planId (and the pool entries' size /

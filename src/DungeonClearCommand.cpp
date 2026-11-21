@@ -47,6 +47,7 @@
 #include "TestRun/DcTestGearTiers.h"
 #include "TestRun/DcTestPlan.h"
 #include "TestRun/DcTestPlanManager.h"
+#include "TestRun/DcTestRepull.h"
 #include "TestRun/DcTestRunManager.h"
 #include "Util/DcPlayerbotsConfig.h"
 #include "Util/DcSpectator.h"
@@ -443,15 +444,18 @@ public:
 
         static constexpr char const* kUsage =
             "Usage: .dc test start <dungeon> [heroic] [diff=10n|10h|25n|25h] [size=N|10|25] [level=N] "
-            "[seed=N] [ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [trace=1]\n"
-            "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [diff=...] [trace=1]\n"
-            "heroic is for 5-man dungeons; a raid takes diff=, which also sets its default size.";
+            "[seed=N] [ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [pulls=N] [trace=1]\n"
+            "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [diff=...] [pulls=N] "
+            "[trace=1]\n"
+            "heroic is for 5-man dungeons; a raid takes diff=, which also sets its default size. "
+            "pulls= caps the pulls of a raid boss scenario (default 3).";
 
         std::string token;
         std::string party;
         uint32 level = 0;
         uint32 seed = 0;  // 0 = roll a random comp; seed=N replays a specific one
         uint32 size = 0;  // 0 = classic 5-man; size=N (or bare 10/25) fields a raid comp
+        uint32 pulls = 0;  // 0 = DcTestRepull::kDefaultPullCap
         std::optional<DcTestDifficulty::Raid> raidDiff;
         DcTestGearTiers::Spec gear;
         bool heroic = false;
@@ -497,6 +501,16 @@ public:
                     return true;
                 }
             }
+            else if (word.rfind("pulls=", 0) == 0)
+            {
+                std::optional<uint32> const cap = DcTestRepull::ParsePullCap(word.substr(6));
+                if (!cap)
+                {
+                    handler->SendSysMessage("pulls must be 1-" + std::to_string(DcTestRepull::kMaxPullCap) + ".");
+                    return true;
+                }
+                pulls = *cap;
+            }
             else if (word == "heroic")
                 heroic = true;
             else if (word.rfind("trace=", 0) == 0)
@@ -536,7 +550,7 @@ public:
                 return true;
             }
             DcTestRunManager::Instance().StartRoster(issuer, token, party, heroic, &msg, "", nullptr, &runId,
-                                                     raidDiff);
+                                                     raidDiff, pulls);
         }
         else
         {
@@ -546,7 +560,7 @@ public:
                 return true;
             }
             DcTestRunManager::Instance().Start(issuer, token, level, seed, heroic, gear, &msg,
-                                               "", nullptr, &runId, size, raidDiff);
+                                               "", nullptr, &runId, size, raidDiff, pulls);
         }
         if (trace && !runId.empty() && DcTestRunManager::Instance().EnableTrace(runId))
             msg += " [trace armed: oracles scored at teardown]";
@@ -1199,7 +1213,14 @@ public:
                                 : std::string(),
                 diffs,
                 DcTestDungeonRegistry::IsScenario(row)
-                    ? Acore::StringFormat(", scenario of {}", row.scenarioOf)
+                    ? Acore::StringFormat(", scenario of {}{}", row.scenarioOf,
+                                          DcTestRepull::Applies(true,
+                                                                std::find(offered.begin(), offered.end(), true) !=
+                                                                    offered.end(),
+                                                                row.success.IsSet())
+                                              ? Acore::StringFormat(", re-pulls, {} start",
+                                                                    DcTestDungeonRegistry::StartStepName(row.start))
+                                              : std::string())
                     : std::string()));
         }
         return true;

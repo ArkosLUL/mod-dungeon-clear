@@ -129,6 +129,16 @@ namespace DcTestRunRecord
         bool wipedHere = false;           // the run ended while this pull was open
     };
 
+    // One pull of a re-pulled raid boss (DcTestRepull). Epoch milliseconds, so
+    // a script can line each pull up with the trace it produced.
+    struct BossPull
+    {
+        std::uint32_t n = 0;          // 1-based
+        std::uint64_t startMs = 0;    // the start step ran (or the boss engaged)
+        std::uint64_t endMs = 0;      // the kill landed or the wipe was called
+        std::string outcome;          // "kill" | "wipe" | the run's result token
+    };
+
     struct Record
     {
         // 3: added diag (full failure snapshot) + stallAtEnd/phaseAtEnd
@@ -167,7 +177,9 @@ namespace DcTestRunRecord
         //     roll or a direct pickup).
         // 15: added difficulty (a raid run's diff= token), and `heroic` now
         //     also reads true for a 10h/25h raid run.
-        std::uint32_t schema = 15;
+        // 16: added the re-pull block: pullCap, startStep, preDone, bossPulls.
+        //     A re-pulled run's `deaths` and `pulls` span every boss pull.
+        std::uint32_t schema = 16;
         std::string runId;
         std::string planId;       // owning `.dc test plan`, "" for ad-hoc runs
         std::string dungeon;      // registry token
@@ -276,6 +288,12 @@ namespace DcTestRunRecord
             bool numeric = false;
         };
         std::vector<Extra> extras;
+
+        // --- re-pull block (schema 16) --------------------------------------
+        std::uint32_t pullCap = 0;          // 0 = the run does not re-pull
+        std::string startStep;              // "aggro" | "gossip"; "" if pullCap is 0
+        std::vector<std::uint32_t> preDone; // boss ids set DONE before the start
+        std::vector<BossPull> bossPulls;
 
         // Full end-of-run diagnostic snapshot, captured before teardown
         // disbands the party. Serialized under "diag"; absent on records

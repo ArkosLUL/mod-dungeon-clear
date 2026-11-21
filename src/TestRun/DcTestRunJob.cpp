@@ -274,12 +274,27 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _grace = DcTestRun::ScenarioGrace{};
     _progressClock = DcTestRun::ProgressClock{};
 
+    _repull = DcTestRepull::Applies(_isScenario, _isRaidMap, row.success.IsSet());
+    _pullCap = DcTestRepull::kDefaultPullCap;
+    _start = row.start;
+    _preDone = row.preDone;
+    _roomClear = row.clearRoomBeforeBoss;
+    _preDoneApplied = false;
+    _preDoneMask = 0;
+    _pullTracker = DcTestRepull::Tracker{};
+
     _record = DcTestRunRecord::Record{};
     if (_isScenario)
     {
         _record.scenario = row.token;
         _record.scenarioOf = row.scenarioOf;
         _record.focus = row.focusEntries;
+        _record.preDone = row.preDone;
+    }
+    if (_repull)
+    {
+        _record.pullCap = _pullCap;
+        _record.startStep = DcTestDungeonRegistry::StartStepName(_start);
     }
     _record.successPredicate = DcTestDungeonRegistry::DescribePredicate(row.success);
     _record.runId = MakeRunId();
@@ -631,6 +646,13 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateFromRoster(Player* gm,
     return job;
 }
 
+void DcTestRunJob::SetPullCap(uint32 cap)
+{
+    _pullCap = cap ? cap : DcTestRepull::kDefaultPullCap;
+    if (_repull)
+        _record.pullCap = _pullCap;
+}
+
 void DcTestRunJob::RequestAbort(std::string const& reason)
 {
     std::lock_guard<std::mutex> lock(_obsMutex);
@@ -662,6 +684,14 @@ std::string DcTestRunJob::StatusLine() const
     {
         out += ", bosses " + std::to_string(_record.bossesKilled) + "/" +
                std::to_string(_record.bossesTotal);
+        if (_repull)
+        {
+            // While preparing, name the pull that is coming.
+            uint32 const shown =
+                _pullTracker.pulls + (_pullTracker.phase == DcTestRepull::Phase::Prepare ? 1u : 0u);
+            out += ", pull " + std::to_string(shown) + "/" + std::to_string(_pullCap) + " " +
+                   DcTestRepull::PhaseName(_pullTracker.phase);
+        }
         std::lock_guard<std::mutex> lock(_obsMutex);
         if (!_lastStatusState.empty())
             out += ", state " + _lastStatusState;
@@ -1507,14 +1537,53 @@ void DcTestRunJob::TickStarting()
 
     // A reused instance with dead bosses would flash an instant (false)
     // all-clear — refuse it rather than record a fake success. A wing-scoped run
-    // only cares about its own wing's bits.
-    if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
-        if (uint32 const done = inst->GetCompletedEncounterMask() & (_wingMask ? _wingMask : ~0u))
+    // only cares about its own wing's bits, and the bits the row's own preDone
+    // set below are not stale.
+    InstanceScript* const instance = DcTargeting::GetInstanceScript(tank);
+    if (instance)
+        if (uint32 const done =
+                instance->GetCompletedEncounterMask() & ~_preDoneMask & (_wingMask ? _wingMask : ~0u))
         {
             FailSetup("stale instance: encounters already completed (mask " +
                       std::to_string(done) + ")");
             return;
         }
+
+    // Bosses the scenario's fight needs beaten, set DONE once on the fresh
+    // instance before anything reads its state.
+    if (!_preDoneApplied && !_preDone.empty())
+    {
+        if (!instance)
+        {
+            FailSetup("scenario '" + _dungeonToken + "' sets preDone bosses, but map " +
+                      std::to_string(_mapId) + " has no instance script");
+            return;
+        }
+        uint32 const before = instance->GetCompletedEncounterMask();
+        for (uint32 id : _preDone)
+        {
+            if (id >= instance->GetEncounterCount())
+            {
+                FailSetup("scenario '" + _dungeonToken + "': preDone boss id " + std::to_string(id) +
+                          " is out of range (the instance script has " +
+                          std::to_string(instance->GetEncounterCount()) + " bosses)");
+                return;
+            }
+            if (instance->GetBossState(id) != DONE)
+                instance->SetBossState(id, DONE);
+            if (instance->GetBossState(id) != DONE)
+            {
+                FailSetup("scenario '" + _dungeonToken + "': the instance script refused DONE for boss id " +
+                          std::to_string(id) + " (state " +
+                          InstanceScript::GetBossStateName(instance->GetBossState(id)) + ")");
+                return;
+            }
+        }
+        _preDoneMask = instance->GetCompletedEncounterMask() & ~before;
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} preDone: {} boss id(s) set DONE (encounter bits {})",
+                 _record.runId, _preDone.size(), _preDoneMask);
+    }
+    _preDoneApplied = true;
 
     // The boss roster needs a tick or two to populate after the teleport;
     // retry inside the stage timeout.
@@ -1617,6 +1686,9 @@ void DcTestRunJob::TickStarting()
         // The run must never wait for a human: kill the WaitAtBoss pre-pull
         // hold for this run whatever the conf says.
         DcSettings::SetOverride(_tankGuid, "WaitAtBoss", 0.0);
+        if (_roomClear != DcTestDungeonRegistry::RoomClear::Default)
+            DcSettings::SetOverride(_tankGuid, "ClearRoomBeforeBoss",
+                                    _roomClear == DcTestDungeonRegistry::RoomClear::On ? 1.0 : 0.0);
         _dcOnIssued = true;
     }
 
@@ -1642,6 +1714,16 @@ void DcTestRunJob::TickStarting()
                      _record.successPredicate.empty() ? "all-cleared" : _record.successPredicate,
                      _success.IsSet() ? " + " + std::to_string(_successGraceMs / 1000) + "s grace"
                                       : std::string());
+        }
+        // A re-pulling run opens held at the drop point, so the first pull is
+        // prepared exactly like every later one.
+        if (_repull)
+        {
+            DcRun::Of(ctx).externalWipeRecovery = true;
+            HoldDc(tank, "test run: preparing pull 1");
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}",
+                     _record.runId, _pullCap, DcTestDungeonRegistry::StartStepName(_start),
+                     _start.IsGossip() ? " (NPC " + std::to_string(_start.npcEntry) + ")" : std::string());
         }
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
             _lastMask = inst->GetCompletedEncounterMask();
@@ -2207,8 +2289,11 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
                          _record.runId, DcDiag::SummarizeCombat(frozen));
         }
 
-        // Pause / stall trackers.
-        if (rs.paused)
+        // Pause / stall trackers. The hold a re-pulling run keeps between its
+        // pulls is the harness's own: not logged, and no pause or stall clock runs.
+        bool const harnessHold = _repull && _pullTracker.HoldsDc();
+        bool const dcPaused = rs.paused && !harnessHold;
+        if (dcPaused)
         {
             pauseReason = rs.pauseReason;
             if (!_wasPaused)
@@ -2225,7 +2310,7 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
             _wasPaused = false;
             _pausedForMs = 0;
         }
-        obs.paused = rs.paused;
+        obs.paused = dcPaused;
         obs.pausedForMs = _pausedForMs;
 
         // Wipe tracker. The in-run death bailout (DungeonClearPartyDiedTrigger)
@@ -2261,18 +2346,22 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
             _wipedForMs = 0;
         else
             _wipedForMs += dt;
-        obs.partyWiped = !anyAlive;
+        // A re-pulling run resets the raid on a wipe instead (TickRepull).
+        obs.partyWiped = !anyAlive && !_repull;
         obs.wipedForMs = _wipedForMs;
 
         stallReason = ctx->GetValue<std::string&>(DcKey::StallReason)->Get();
-        if (!stallReason.empty())
+        if (!stallReason.empty() && !harnessHold)
             _stalledForMs += dt;
         else
             _stalledForMs = 0;
-        obs.stalled = !stallReason.empty();
+        obs.stalled = !stallReason.empty() && !harnessHold;
         obs.stalledForMs = _stalledForMs;
 
         obs.sinceProgressMs = _sinceProgressMs;
+
+        if (_repull)
+            TickRepull(tank, dt, mask, obs);
     }
 
     DcTestRun::Verdict const verdict = DcTestRun::Classify(obs, _limits);
@@ -2347,6 +2436,15 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
                          : (_abortReason.empty() ? "aborted" : _abortReason);
             break;
         }
+        case DcTestRun::Verdict::FailPullCap:
+        {
+            failReason = "no kill in " + std::to_string(_pullTracker.pulls) +
+                         (_pullTracker.pulls == 1 ? " pull" : " pulls");
+            DcTestRun::Engagement const blame = DeathBlame();
+            if (!blame.Empty())
+                failReason += " (last wiped on " + blame.name + ")";
+            break;
+        }
         default:
             break;
     }
@@ -2376,8 +2474,8 @@ void DcTestRunJob::Finish(DcTestRun::Verdict verdict, std::string const& failRea
     // "disabled" with a corpse in the party, and "what killed us" is the same
     // question there. Left empty for every outcome nobody died in, so a
     // successful run that lost (and rezzed) a member carries no stale opponent.
-    bool const diedHere =
-        verdict == DcTestRun::Verdict::FailPartyWiped || AnyMemberDead(FindTank());
+    bool const diedHere = verdict == DcTestRun::Verdict::FailPartyWiped ||
+                          verdict == DcTestRun::Verdict::FailPullCap || AnyMemberDead(FindTank());
     if (diedHere)
     {
         DcTestRun::Engagement const blame = DeathBlame();
@@ -2389,6 +2487,11 @@ void DcTestRunJob::Finish(DcTestRun::Verdict verdict, std::string const& failRea
     // row is the pull the party did not survive, complete with what the governor
     // predicted for it.
     ClosePull(diedHere);
+    // And the boss pull still open: the kill, or whatever ended the run.
+    if (_repull)
+        CloseBossPull(verdict == DcTestRun::Verdict::Success ? DcTestRepull::kOutcomeKill
+                                                             : DcTestRun::VerdictName(verdict),
+                      _pullKillMs);
     {
         std::lock_guard<std::mutex> lock(_obsMutex);
         _record.disableReason = _disableReason;

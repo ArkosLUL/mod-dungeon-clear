@@ -82,11 +82,13 @@ public:
     // raidDiff is a raid run's `diff=`: it sets the raid difficulty, caps the
     // size by that difficulty's MapDifficulty row, and turns size 0 into that
     // cap. Unset, a raid runs difficulty 0.
+    // pullCap is `pulls=`: the most pulls a run that re-pulls its boss takes
+    // (DcTestRepull); 0 = the default, ignored by every other run.
     bool Start(Player* gm, std::string const& dungeonToken, uint32 levelOverride, uint32 seed,
                bool heroic, DcTestGearTiers::Spec const& gear, std::string* msg,
                std::string const& planId = "", StartErr* errOut = nullptr,
                std::string* runIdOut = nullptr, uint32 size = 0,
-               std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt);
+               std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt, uint32 pullCap = 0);
 
     // Validate + launch a HAND-PICKED party (`.dc test start <d> party=a,b,c,d,e`).
     // `partySpec` is the raw comma-separated name list; roles are positional
@@ -102,7 +104,7 @@ public:
     bool StartRoster(Player* gm, std::string const& dungeonToken, std::string const& partySpec,
                      bool heroic, std::string* msg, std::string const& planId = "",
                      StartErr* errOut = nullptr, std::string* runIdOut = nullptr,
-                     std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt);
+                     std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt, uint32 pullCap = 0);
 
     // Launch a Pull Lab party (src/Lab): the ordinary pool party of exactly
     // `comp`, handed to `driver` once it is standing in a fresh instance of

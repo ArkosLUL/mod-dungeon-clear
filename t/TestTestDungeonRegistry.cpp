@@ -389,6 +389,95 @@ TEST(DcTestDungeonRegistryTest, MalformedScenariosAreRefused)
     EXPECT_NE(ValidateScenario(plain, rows), "");
 }
 
+// ---- raid boss scenarios: preDone, start step, room clear --------------------------
+
+namespace
+{
+    using DcTestDungeonRegistry::GossipStart;
+    using DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS;
+    using DcTestDungeonRegistry::RoomClear;
+    using DcTestDungeonRegistry::StartStep;
+    using DcTestDungeonRegistry::StartStepName;
+
+    // A boss row spelled positionally, all the way to the trailing fields.
+    Row BossRow()
+    {
+        return { "kara-opera", "Karazhan: Opera", 532, -10890.0f, -1750.0f, 90.5f, 4.7f, 70, "", 0,
+                 "kara", {16812}, {}, 0, kRaidScenarioOverallTimeoutS, 0,
+                 {0, 1}, GossipStart(16812, {{{7421, 0}, {7422, 0}}, {{7421, 1}}}), RoomClear::Off };
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, RaidBossScenarioValidates)
+{
+    std::vector<Row> const rows = ScenarioFixture();
+    Row const boss = BossRow();
+    EXPECT_EQ(ValidateScenario(boss, rows), "");
+    EXPECT_EQ(boss.overallTimeoutS, 21600u);
+    EXPECT_EQ(boss.preDone, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_TRUE(boss.start.IsGossip());
+    ASSERT_EQ(boss.start.chains.size(), 2u);
+    EXPECT_EQ(boss.start.chains[0][1].menuId, 7422u);
+    EXPECT_EQ(boss.clearRoomBeforeBoss, RoomClear::Off);
+
+    // An aggro start is the default and needs nothing else.
+    Row aggro = boss;
+    aggro.start = StartStep{};
+    EXPECT_EQ(ValidateScenario(aggro, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, MalformedRaidBossScenariosAreRefused)
+{
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.preDone = {2, 2};
+    EXPECT_NE(ValidateScenario(r, rows), "");  // repeated preDone id
+
+    r = BossRow();
+    r.start.npcEntry = 0;
+    EXPECT_NE(ValidateScenario(r, rows), "");  // gossip with nobody
+
+    r = BossRow();
+    r.start.chains.clear();
+    EXPECT_NE(ValidateScenario(r, rows), "");  // nothing to pick
+
+    using Chain = std::vector<DcTestDungeonRegistry::GossipPick>;
+    r = BossRow();
+    r.start.chains = {Chain{}};
+    EXPECT_NE(ValidateScenario(r, rows), "");  // empty chain
+
+    r = BossRow();
+    r.start.chains = {Chain{DcTestDungeonRegistry::GossipPick{0, 1}}};
+    EXPECT_NE(ValidateScenario(r, rows), "");  // menu 0
+
+    r = BossRow();
+    r.success = InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(r, rows), "");  // a predicate row never runs its start step
+
+    r = BossRow();
+    r.start = StartStep{};
+    r.start.npcEntry = 16812;
+    EXPECT_NE(ValidateScenario(r, rows), "");  // an aggro start names no NPC
+
+    // The new knobs belong to scenarios only.
+    Row plain = rows[0];
+    plain.preDone = {0};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.start = GossipStart(16812, {{{7421, 0}}});
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.clearRoomBeforeBoss = RoomClear::Off;
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, StartStepNames)
+{
+    EXPECT_STREQ(StartStepName(StartStep{}), "aggro");
+    EXPECT_STREQ(StartStepName(GossipStart(16812, {{{7421, 0}}})), "gossip");
+}
+
 TEST(DcTestDungeonRegistryTest, NumericLookupIgnoresScenarios)
 {
     std::vector<Row> const rows = ScenarioFixture();

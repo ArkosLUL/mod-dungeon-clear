@@ -199,7 +199,7 @@ TEST(DcTestRunRecordTest, BossRosterSerializesInProgressionOrder)
               std::string::npos);
 }
 
-TEST(DcTestRunRecordTest, SchemaIsFifteen)
+TEST(DcTestRunRecordTest, SchemaIsSixteen)
 {
     // 12: added combatHolders[].trigger, and with it a change of meaning in the
     // sibling `legitimate` field — a trigger creature now sinks the verdict.
@@ -207,8 +207,33 @@ TEST(DcTestRunRecordTest, SchemaIsFifteen)
     // tailPending/extras).
     // 14: added loot.
     // 15: added difficulty.
-    EXPECT_NE(ToJsonl(SampleRecord()).find("\"schema\":15"), std::string::npos);
+    // 16: added the re-pull block (pullCap/startStep/preDone/bossPulls).
+    EXPECT_NE(ToJsonl(SampleRecord()).find("\"schema\":16"), std::string::npos);
     EXPECT_NE(ToJsonl(SampleRecord()).find("\"size\":"), std::string::npos);
+}
+
+TEST(DcTestRunRecordTest, RunThatDoesNotRepullHasAnEmptyRepullBlock)
+{
+    EXPECT_NE(ToJsonl(SampleRecord()).find("\"pullCap\":0,\"startStep\":\"\",\"preDone\":[],"
+                                           "\"bossPulls\":[],\"diag\":"),
+              std::string::npos)
+        << ToJsonl(SampleRecord());
+}
+
+TEST(DcTestRunRecordTest, BossPullsCarryEpochTimesAndOutcomes)
+{
+    Record r = SampleRecord();
+    r.pullCap = 3;
+    r.startStep = "gossip";
+    r.preDone = {0, 1};
+    r.bossPulls.push_back({1, 1763712000123ull, 1763712300456ull, "wipe"});
+    r.bossPulls.push_back({2, 1763712400000ull, 1763712700000ull, "kill"});
+    std::string const line = ToJsonl(r);
+    EXPECT_NE(line.find("\"pullCap\":3,\"startStep\":\"gossip\",\"preDone\":[0,1],\"bossPulls\":["
+                        "{\"n\":1,\"startMs\":1763712000123,\"endMs\":1763712300456,\"outcome\":\"wipe\"},"
+                        "{\"n\":2,\"startMs\":1763712400000,\"endMs\":1763712700000,\"outcome\":\"kill\"}]"),
+              std::string::npos)
+        << line;
 }
 
 TEST(DcTestRunRecordTest, DifficultySitsBesideHeroic)

@@ -219,19 +219,20 @@ bool DcTestPlanManager::Start(DcTestPlan::Spec spec, Player* gm, std::string* ms
 
     LOG_INFO("playerbots.dungeonclear",
              "TESTPLAN START {} dungeon={} total={} concurrent={} level={} heroic={} seedBase={} "
-             "gear={} gm={} diff={}",
+             "gear={} gm={} diff={} pulls={}",
              spec.planId, target, totalText, spec.concurrent, spec.level,
              spec.heroic ? 1 : 0, spec.seedBase, DcTestGearTiers::Describe(spec.gear),
              gm ? gm->GetName() : "<pending test driver>",
-             spec.diff ? DcTestDifficulty::Token(*spec.diff) : "-");
+             spec.diff ? DcTestDifficulty::Token(*spec.diff) : "-", spec.pulls);
 
     if (msg)
-        *msg = Acore::StringFormat("Test plan started: {} {}{} total={} concurrent={} gear={}{}{}{}",
+        *msg = Acore::StringFormat("Test plan started: {} {}{} total={} concurrent={} gear={}{}{}{}{}",
                                    spec.planId, target,
                                    spec.isPool ? std::string()
                                                : DcTestDifficulty::Label(spec.heroic, spec.diff),
                                    totalText, spec.concurrent,
                                    DcTestGearTiers::Describe(spec.gear),
+                                   spec.pulls ? Acore::StringFormat(" pulls={}", spec.pulls) : std::string(),
                                    spec.isPool ? std::string(spec.pick == DcTestPlan::PickMode::Bag
                                                                  ? " pick=bag"
                                                                  : " pick=random")
@@ -657,7 +658,8 @@ void DcTestPlanManager::TickPlan(Plan& plan, uint32 diff)
     bool const ok = DcTestRunManager::Instance().Start(gm, entry.token,
                                                        plan.spec.level, seed, entry.heroic,
                                                        plan.spec.gear, &msg, plan.spec.planId,
-                                                       &err, &runId, entry.size, entry.diff);
+                                                       &err, &runId, entry.size, entry.diff,
+                                                       plan.spec.pulls);
     if (ok)
     {
         ++plan.counters.launched;

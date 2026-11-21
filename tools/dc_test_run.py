@@ -4,10 +4,10 @@ dc_test_run.py — everything known about one test run, by its id.
 
 `.dc test` scatters a single run's evidence across five places:
 
-  dc_testruns.jsonl        the finished-run record (schema v7-v15): comp, result,
-                           fail reason, boss timeline, deaths, loot, pulls, status
-                           timeline, pauses, watchdog config, and the teardown
-                           DcDiag snapshot
+  dc_testruns.jsonl        the finished-run record (schema v7-v16): comp, result,
+                           fail reason, boss timeline, deaths, loot, pulls, boss
+                           pulls of a re-pulled raid boss, status timeline, pauses,
+                           watchdog config, and the teardown DcDiag snapshot
   dc_testplans.jsonl       the campaign the run belonged to, and its siblings
   dc_testrun_live.json     live state — the ONLY source for a run still in flight
   DungeonClear*.log        the bot-level narrative, tagged `[DC:<BotName>]`, with
@@ -571,6 +571,16 @@ def render_header(rec, live_rec, plan, plan_live, start_s, end_s):
             sc.append("focus " + ",".join(str(e) for e in rec["focus"]))
         sc.append(f"success {rec.get('successPredicate') or 'all-cleared'}")
         lines.append("  " + " · ".join(sc))
+    # Re-pulled raid boss (schema 16): one line per boss pull.
+    if rec and rec.get("pullCap"):
+        pulls = rec.get("bossPulls") or []
+        lines.append(f"  re-pulls : {len(pulls)}/{rec['pullCap']} · start {rec.get('startStep') or '?'}"
+                     + (f" · preDone {','.join(str(b) for b in rec['preDone'])}" if rec.get("preDone") else ""))
+        for p in pulls:
+            start_ms, end_ms = p.get("startMs") or 0, p.get("endMs") or 0
+            took = dur((end_ms - start_ms) // 1000) if start_ms and end_ms else "open"
+            lines.append(f"    pull {p.get('n', '?')}: {p.get('outcome') or '?':<10} "
+                         f"{ts(start_ms / 1000) if start_ms else '?'} · {took}")
 
     if rec:
         result = rec.get("result", "?")

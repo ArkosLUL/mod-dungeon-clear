@@ -263,7 +263,41 @@ TEST(DcTestRunVerdictTest, EveryTerminalVerdictHasAStableName)
     EXPECT_STREQ(VerdictName(Verdict::FailNoProgress), "no_progress");
     EXPECT_STREQ(VerdictName(Verdict::FailOverallTimeout), "overall_timeout");
     EXPECT_STREQ(VerdictName(Verdict::FailAborted), "aborted");
+    EXPECT_STREQ(VerdictName(Verdict::FailPullCap), "pull_cap");
     EXPECT_STREQ(VerdictName(Verdict::Continue), "continue");
+}
+
+// ---- re-pulled scenarios: the pull cap ---------------------------------------------
+
+TEST(DcTestRunVerdictTest, SpentPullCapEndsTheRun)
+{
+    Observation o = Healthy();
+    o.pullCapSpent = true;
+    EXPECT_EQ(Classify(o, DefaultLimits()), Verdict::FailPullCap);
+}
+
+TEST(DcTestRunVerdictTest, KillOnTheSameTickBeatsTheSpentCap)
+{
+    Observation o = Healthy();
+    o.pullCapSpent = true;
+    o.disableFired = true;
+    o.disableAllCleared = true;
+    EXPECT_EQ(Classify(o, DefaultLimits()), Verdict::Success);
+}
+
+TEST(DcTestRunVerdictTest, AbortBeatsTheSpentCapAndTheCapBeatsTheWatchdogs)
+{
+    Observation o = Healthy();
+    o.pullCapSpent = true;
+    o.abortRequested = true;
+    EXPECT_EQ(Classify(o, DefaultLimits()), Verdict::FailAborted);
+
+    o.abortRequested = false;
+    o.sinceProgressMs = 10'000'000;
+    o.elapsedMs = 100'000'000;
+    o.stalled = true;
+    o.stalledForMs = 10'000'000;
+    EXPECT_EQ(Classify(o, DefaultLimits()), Verdict::FailPullCap);
 }
 
 // ---- scenarios: predicate + grace (Karazhan chess plan, T1) ------------------------

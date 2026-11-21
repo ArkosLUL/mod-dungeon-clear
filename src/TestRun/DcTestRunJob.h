@@ -21,12 +21,14 @@
 #include "TestRun/DcTestAreaTriggers.h"
 #include "TestRun/DcTestComp.h"
 #include "TestRun/DcTestDifficulty.h"
+#include "TestRun/DcTestRepull.h"
 #include "TestRun/DcTestRunLiveJson.h"
 #include "TestRun/DcTestRunRecord.h"
 #include "TestRun/DcTestRunVerdict.h"
 #include "TestRun/DcWipeContext.h"
 
 class AiObjectContext;
+class Creature;
 class DcLabRecorder;
 class Player;
 
@@ -170,6 +172,11 @@ public:
     // reaches Monitoring, and score it with the ten oracles at teardown. Call
     // before Monitoring; a no-op afterwards.
     void EnableTrace() { _traceRequested = true; }
+
+    // `pulls=N` for a run that re-pulls its boss; 0 keeps the default, other
+    // runs ignore it. Call before Monitoring.
+    void SetPullCap(uint32 cap);
+
     bool IsMonitoring() const { return _stage.load() == Stage::Monitoring; }
     bool IsLab() const { return _lab != nullptr; }
     bool InLabStage() const { return _stage.load() == Stage::Lab; }
@@ -439,6 +446,36 @@ private:
     uint32 _successGraceMs = 0;
     // The predicate's latch + grace clock (pure — DcTestRunVerdict.h).
     DcTestRun::ScenarioGrace _grace;
+
+    // --- re-pull (a raid scenario of one boss, inert everywhere else) --------
+    // _preDoneMask: encounter bits preDone set, which the stale check ignores
+    bool _repull = false;
+    uint32 _pullCap = DcTestRepull::kDefaultPullCap;
+    DcTestDungeonRegistry::StartStep _start;
+    std::vector<uint32> _preDone;
+    DcTestDungeonRegistry::RoomClear _roomClear = DcTestDungeonRegistry::RoomClear::Default;
+    bool _preDoneApplied = false;
+    uint32 _preDoneMask = 0;
+    DcTestRepull::Tracker _pullTracker;
+    uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
+    uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
+    std::string _lastGossipWhy;  // logged once per distinct reason
+
+    void TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::Observation& obs);
+    DcTestRepull::Sample SampleRepull(Player* anchor, uint32 mask) const;
+    DcTestRepull::Focus SampleFocus(Player* anchor) const;
+    // spawn store first, then a grid search for script summons
+    static Creature* FindOnMap(Player* anchor, uint32 entry, bool aliveOnly);
+    // the tank if it stands in the run's instance, else any member that does
+    Player* AnchorInInstance() const;
+    void HoldDc(Player* tank, std::string const& why);
+    void ReleaseDc(Player* tank);
+    void ReviveAtDropPoint(Player* tank);
+    void RefreshParty();
+    // false (with why) until the NPC is in reach and offers a chain, retried next step
+    bool RunGossipStart(Player* leader, std::string* why);
+    void OpenBossPull(uint32 mask);
+    void CloseBossPull(std::string const& outcome, uint64 endMs);
 
     // --- run wing (Blackrock Spire/Depths: a map whose wing is chosen per run) -
     // The row's wing token when its map picks wings explicitly ("lbrs", "brd-uc"),

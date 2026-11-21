@@ -10,6 +10,8 @@
 #include <limits>
 #include <sstream>
 
+#include "TestRun/DcTestRepull.h"
+
 namespace DcTestPlan
 {
     std::uint32_t LaunchesWanted(Spec const& s, Counters const& c,
@@ -33,9 +35,9 @@ namespace DcTestPlan
             out.ok = false;
             out.err = why +
                 " — usage: .dc test plan start <dungeon> [heroic] [diff=10n|10h|25n|25h] total=N"
-                " [concurrent=N] [level=N] [seed=N] [size=N] [ilvl=N|none] [quality=rare|epic|…]"
+                " [concurrent=N] [level=N] [seed=N] [size=N] [ilvl=N|none] [quality=rare|epic|…] [pulls=N]"
                 "  |  .dc test plan start pool=<dungeon[:heroic|:25n|…]>,… [total=0|N] [pick=bag|random]"
-                " [concurrent=N] [level=N] [seed=N] [ilvl=…] [quality=…] [paused]";
+                " [concurrent=N] [level=N] [seed=N] [ilvl=…] [quality=…] [pulls=N] [paused]";
             return out;
         };
         bool sawTotal = false;
@@ -115,6 +117,15 @@ namespace DcTestPlan
                 out.spec.diff = DcTestDifficulty::Parse(val);
                 if (!out.spec.diff)
                     return usage("bad difficulty in '" + word + "' (10n|10h|25n|25h)");
+                continue;
+            }
+            if (key == "pulls")
+            {
+                std::optional<std::uint32_t> const cap = DcTestRepull::ParsePullCap(val);
+                if (!cap)
+                    return usage("pulls must be 1-" + std::to_string(DcTestRepull::kMaxPullCap) + " in '" +
+                                 word + "'");
+                out.spec.pulls = *cap;
                 continue;
             }
 

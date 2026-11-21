@@ -188,6 +188,11 @@ A raid picks its difficulty with `diff=10n|10h|25n|25h` (`.dc test start uld
 diff=25n`, or `uld:25n` in a pool), which also fills the party to that
 difficulty's size. `heroic` stays the 5-man switch: a 5-man refuses `diff=`, and
 a raid refuses `heroic`.
+A raid scenario of one boss pulls that boss again and again in the same
+instance: after a wipe the raid is revived at the drop point, refreshed
+(`maintenance`, cooldowns, health and mana, pets) and sent in again once the
+boss is back home, until the kill or `pulls=N` pulls (default 3). The run record
+lists every pull with its start and end time.
 
 **[Test Runs](https://github.com/jrad7/mod-dungeon-clear/wiki/Test-Runs)** —
 the full command reference, gear and party options, plans, watching, the

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TestRun/DcTestDifficulty.h"
@@ -82,6 +83,60 @@ namespace DcTestDungeonRegistry
     // Stable token for logs / the record ("instanceData(8)==3"); "" when unset.
     std::string DescribePredicate(SuccessPredicate const& p);
 
+    // optionId is gossip_menu_option.OptionID, what the protocol carries, not
+    // the option's position in the menu
+    struct GossipPick
+    {
+        std::uint32_t menuId = 0;
+        std::uint32_t optionId = 0;
+    };
+
+    // How each pull of a re-pulled scenario starts. Aggro: DC engages the focus
+    // boss. Gossip: the raid leader picks one option per menu from npcEntry;
+    // the first chain whose opening pick is on offer runs, so a first pull and
+    // a retry that show different options (Barrett Ramsey) are two chains.
+    struct StartStep
+    {
+        enum class Kind : std::uint8_t
+        {
+            Aggro,
+            Gossip
+        };
+
+        Kind kind = Kind::Aggro;
+        std::uint32_t npcEntry = 0;
+        std::vector<std::vector<GossipPick>> chains{};
+
+        bool IsGossip() const { return kind == Kind::Gossip; }
+    };
+
+    // Row-literal spelling: `GossipStart(34816, {{{10599, 0}, {10600, 0}},
+    // {{10599, 1}, {10600, 1}}})`.
+    inline StartStep GossipStart(std::uint32_t npcEntry,
+                                 std::vector<std::vector<GossipPick>> chains)
+    {
+        StartStep s;
+        s.kind = StartStep::Kind::Gossip;
+        s.npcEntry = npcEntry;
+        s.chains = std::move(chains);
+        return s;
+    }
+
+    // "aggro" / "gossip", for logs and the run record.
+    char const* StartStepName(StartStep const& s);
+
+    // A row's own DungeonClear.ClearRoomBeforeBoss for its runs; Default keeps
+    // the conf value.
+    enum class RoomClear : std::uint8_t
+    {
+        Default,
+        Off,
+        On
+    };
+
+    // overallTimeoutS of a raid boss row: several pulls of a long fight, resets included
+    inline constexpr std::uint32_t kRaidScenarioOverallTimeoutS = 6 * 3600;
+
     struct Row
     {
         char const* token;        // command token: ".dc test start <token>"
@@ -131,6 +186,15 @@ namespace DcTestDungeonRegistry
         // other run's.
         std::uint32_t overallTimeoutS = 0;
         std::uint32_t noProgressS = 0;
+
+        // InstanceScript boss ids set DONE on the fresh instance before the
+        // start; the stale-instance check ignores what they set.
+        std::vector<std::uint32_t> preDone{};
+
+        // read only by runs that re-pull (DcTestRepull::Applies)
+        StartStep start{};
+
+        RoomClear clearRoomBeforeBoss = RoomClear::Default;
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }
@@ -167,7 +231,9 @@ namespace DcTestDungeonRegistry
     // non-scenario row). Checks what is knowable without a live world: the
     // parent exists, is not itself a scenario and is on the same map; the focus
     // is non-empty with no zero / duplicate entries; a set predicate names a
-    // data id; the grace only makes sense with a predicate. `rosterEntries`,
+    // data id; the grace only makes sense with a predicate; preDone has no
+    // repeats; a gossip start names an NPC and well-formed chains, and only
+    // on a row without a predicate (the rows that re-pull). `rosterEntries`,
     // when given, is the parent map's roster, and every focus entry must be on
     // it — the harness passes the live roster at Starting, gtests a fixture.
     std::string ValidateScenario(Row const& row, std::vector<Row> const& rows,

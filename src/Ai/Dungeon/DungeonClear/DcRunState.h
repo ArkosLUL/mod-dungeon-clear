@@ -101,6 +101,10 @@ struct DcRunState
     // Set by DcGoAction, cleared by dc on / dc off / dc skip.
     uint32      selectedBossEntry = 0;
 
+    // A `.dc test` re-pull revives the party itself, so deaths neither disable
+    // the run nor regroup it at the entrance. Reset() clears it: set after `dc on`.
+    bool        externalWipeRecovery = false;
+
     // Wait at Boss (DungeonClear.WaitAtBoss): GUID of the last boss the run
     // auto-paused at for the human's go-ahead, stamped AT PAUSE TIME by the
     // engage-boss gate so each boss waits exactly once per run. Deliberately

@@ -875,8 +875,15 @@ bool DungeonClearPartyDiedTrigger::IsActive()
     // Disable runs the classic funnel; Regroup is the raid wipe verdict — the
     // same action routes it to the entrance regroup instead (the run continues).
     DcRezDecision::Outcome const outcome = DcRezRecovery::Evaluate(bot).verdict.outcome;
-    return outcome == DcRezDecision::Outcome::Disable ||
-           outcome == DcRezDecision::Outcome::Regroup;
+    if (outcome != DcRezDecision::Outcome::Disable && outcome != DcRezDecision::Outcome::Regroup)
+        return false;
+
+    // Evaluate still ran for its clock side effect, only the bailout is skipped
+    if (Player* owner = DcLeaderSignal::FindRunOwner(bot))
+        if (PlayerbotAI* ownerAI = GET_PLAYERBOT_AI(owner))
+            if (DcRun::Of(ownerAI).externalWipeRecovery)
+                return false;
+    return true;
 }
 
 bool DungeonClearRezPartyTrigger::IsActive()

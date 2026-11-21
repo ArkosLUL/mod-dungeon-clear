@@ -155,6 +155,7 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestTestDungeonRegistry.cpp"
             "${MOD_PATH}/t/TestTestDifficulty.cpp"
             "${MOD_PATH}/t/TestTestRunsOnly.cpp"
+            "${MOD_PATH}/t/TestTestRepull.cpp"
             "${MOD_PATH}/t/TestTestGearTiers.cpp"
             "${MOD_PATH}/t/TestTestRunRecord.cpp"
             "${MOD_PATH}/t/TestTestRunSelect.cpp"

@@ -28,6 +28,9 @@ namespace DcTestRun
         if (o.abortRequested || o.leaderMissing || !o.gmOnline)
             return Verdict::FailAborted;
 
+        if (o.pullCapSpent)
+            return Verdict::FailPullCap;
+
         // Inside a scenario's grace every watchdog below would be failing a run
         // that has already met its objective — the grace exists for the tail,
         // and a tail that goes wrong is still a success (successBy "predicate").
@@ -87,6 +90,7 @@ namespace DcTestRun
             case Verdict::FailNoProgress:     return "no_progress";
             case Verdict::FailOverallTimeout: return "overall_timeout";
             case Verdict::FailAborted:        return "aborted";
+            case Verdict::FailPullCap:        return "pull_cap";
             case Verdict::Continue:           break;
         }
         return "continue";

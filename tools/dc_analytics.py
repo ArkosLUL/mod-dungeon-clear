@@ -119,6 +119,11 @@ FAIL_RULES = [
         "no boss/objective progress for <n>s",
     ),
     (
+        "pull_cap",
+        re.compile(r"^no kill in (?P<pulls>\d+) pulls?(?: \(last wiped on (?P<opponent>.+)\))?$"),
+        "no kill in <n> pulls (last wiped on <mob>)",
+    ),
+    (
         "door_stall",
         re.compile(r"^paused for over (?P<secs>\d+)s: (?P<detail>a closed door .*)$"),
         "paused for over <n>s: a closed door is blocking the path",

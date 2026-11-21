@@ -46,6 +46,10 @@
 //      grace resolves to Success, not to the watchdog's failure.
 //   (2) Abort is NOT bent: an operator stop, a vanished leader or a logged-out
 //      GM ends the run as aborted whatever the predicate says.
+//
+// RE-PULLED scenarios (DcTestRepull) never read (3): their wipes reset the
+// raid instead. The pull that spends `pulls=N` without a kill ends the run as
+// FailPullCap, ranked just under (2).
 
 namespace DcTestRun
 {
@@ -70,7 +74,8 @@ namespace DcTestRun
         FailStalledTimeout,
         FailNoProgress,
         FailOverallTimeout,
-        FailAborted          // .dc test stop, GM logout, leader/bot missing
+        FailAborted,         // .dc test stop, GM logout, leader/bot missing
+        FailPullCap          // a re-pulled boss wiped on its last allowed pull
     };
 
     struct Observation
@@ -95,6 +100,9 @@ namespace DcTestRun
         // graceExpired = its successGraceS has since run out.
         bool scenarioSuccess = false;
         bool graceExpired = false;
+
+        // Re-pulled scenarios only: the last allowed pull ended without a kill.
+        bool pullCapSpent = false;
     };
 
     Verdict Classify(Observation const& o, Limits const& l);

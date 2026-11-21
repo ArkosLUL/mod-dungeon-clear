@@ -48,7 +48,7 @@ bool DcTestRunManager::Start(Player* gm, std::string const& dungeonToken,
                              uint32 levelOverride, uint32 seed, bool heroic,
                              DcTestGearTiers::Spec const& gear, std::string* msg,
                              std::string const& planId, StartErr* errOut, std::string* runIdOut,
-                             uint32 size, std::optional<DcTestDifficulty::Raid> raidDiff)
+                             uint32 size, std::optional<DcTestDifficulty::Raid> raidDiff, uint32 pullCap)
 {
     if (errOut)
         *errOut = StartErr::None;
@@ -106,6 +106,7 @@ bool DcTestRunManager::Start(Player* gm, std::string const& dungeonToken,
                              planId, &err, raidDiff);
     if (!job)
         return fail(StartErr::PoolExhausted, err);
+    job->SetPullCap(pullCap);
 
     if (runIdOut)
         *runIdOut = job->RunId();
@@ -180,7 +181,7 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
                                    std::string const& partySpec, bool heroic, std::string* msg,
                                    std::string const& planId, StartErr* errOut,
                                    std::string* runIdOut,
-                                   std::optional<DcTestDifficulty::Raid> raidDiff)
+                                   std::optional<DcTestDifficulty::Raid> raidDiff, uint32 pullCap)
 {
     if (errOut)
         *errOut = StartErr::None;
@@ -273,6 +274,7 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
         DcTestRunJob::CreateFromRoster(gm, *row, heroic, roster, planId, &err, raidDiff);
     if (!job)
         return fail(StartErr::BadRoster, err);
+    job->SetPullCap(pullCap);
 
     if (runIdOut)
         *runIdOut = job->RunId();

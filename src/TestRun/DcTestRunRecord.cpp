@@ -311,6 +311,23 @@ namespace DcTestRunRecord
                 AppendEscaped(s, e.value);
         }
         s << '}';
+        s << ",\"pullCap\":" << rec.pullCap << ",\"startStep\":";
+        AppendEscaped(s, rec.startStep);
+        s << ",\"preDone\":[";
+        for (std::size_t i = 0; i < rec.preDone.size(); ++i)
+            s << (i ? "," : "") << rec.preDone[i];
+        s << "],\"bossPulls\":[";
+        for (std::size_t i = 0; i < rec.bossPulls.size(); ++i)
+        {
+            BossPull const& p = rec.bossPulls[i];
+            if (i)
+                s << ',';
+            s << "{\"n\":" << p.n << ",\"startMs\":" << p.startMs << ",\"endMs\":" << p.endMs
+              << ",\"outcome\":";
+            AppendEscaped(s, p.outcome);
+            s << '}';
+        }
+        s << ']';
         s << ",\"diag\":";
         DcDiag::AppendJson(s, rec.diag);
         s << '}';

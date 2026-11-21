@@ -178,7 +178,12 @@ namespace DcTestDungeonRegistry
             // entrance lookup) meets the parent first. Spelled positionally:
             //   { token, name, map, x, y, z, o, level, "", 0 (no heroic),
             //     "<parent>", { focus entries }, InstanceDataEquals(id, v),
-            //     graceS, overallTimeoutS, noProgressS },
+            //     graceS, overallTimeoutS, noProgressS,
+            //     { preDone boss ids }, GossipStart(...) or {} for aggro,
+            //     RoomClear::Off|On },
+            // A raid boss row (no predicate) re-pulls in place until the kill
+            // (DcTestRepull); it takes kRaidScenarioOverallTimeoutS and
+            // RoomClear::Off.
             // ValidateScenario (gtest-pinned over this table) rejects a row
             // whose parent, map or focus does not line up.
 
@@ -286,8 +291,11 @@ namespace DcTestDungeonRegistry
         {
             // The scenario-only knobs mean nothing on a full-dungeon row, and a
             // focus there would silently skip most of the dungeon.
-            if (!row.focusEntries.empty() || row.success.IsSet() || row.successGraceS)
-                return "focus/success set on a row that is not a scenario (no scenarioOf)";
+            if (!row.focusEntries.empty() || row.success.IsSet() || row.successGraceS ||
+                !row.preDone.empty() || row.start.IsGossip() ||
+                row.clearRoomBeforeBoss != RoomClear::Default)
+                return "focus/success/preDone/start/room clear set on a row that is not a scenario "
+                       "(no scenarioOf)";
             return "";
         }
 
@@ -335,7 +343,45 @@ namespace DcTestDungeonRegistry
             return "success predicate names no instance data id";
         if (row.successGraceS && !row.success.IsSet())
             return "successGraceS without a success predicate";
+
+        std::set<std::uint32_t> doneIds;
+        for (std::uint32_t id : row.preDone)
+            if (!doneIds.insert(id).second)
+                return "duplicate preDone boss id " + std::to_string(id);
+
+        if (row.start.IsGossip())
+        {
+            // A predicate row never re-pulls, so its start step would never run.
+            if (row.success.IsSet())
+                return "a gossip start needs a row whose success is the focus kill (no predicate)";
+            if (row.start.npcEntry == 0)
+                return "gossip start names no NPC";
+            if (row.start.chains.empty())
+                return "gossip start has no option chain";
+            for (std::vector<GossipPick> const& chain : row.start.chains)
+            {
+                if (chain.empty())
+                    return "gossip start has an empty option chain";
+                for (GossipPick const& pick : chain)
+                    if (pick.menuId == 0)
+                        return "gossip pick names menu 0";
+            }
+        }
+        else if (row.start.npcEntry || !row.start.chains.empty())
+            return "an aggro start takes no NPC or option chain";
         return "";
+    }
+
+    char const* StartStepName(StartStep const& s)
+    {
+        switch (s.kind)
+        {
+            case StartStep::Kind::Gossip:
+                return "gossip";
+            case StartStep::Kind::Aggro:
+                break;
+        }
+        return "aggro";
     }
 
     std::string ScenarioSidecarFields(Row const& row)

@@ -1,0 +1,502 @@
+/*
+ * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU AGPL v3 license, you may redistribute it
+ * and/or modify it under version 3 of the License, or (at your option), any later version.
+ */
+
+// DcTestRunJob's re-pull glue: samples the instance for DcTestRepull and
+// carries out its actions.
+
+#include "TestRun/DcTestRunJob.h"
+
+#include <algorithm>
+#include <chrono>
+
+#include "CharmInfo.h"
+#include "Creature.h"
+#include "GossipDef.h"
+#include "InstanceScript.h"
+#include "Log.h"
+#include "Map.h"
+#include "MotionMaster.h"
+#include "ObjectAccessor.h"
+#include "Pet.h"
+#include "Player.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+
+#include "PlayerbotAI.h"
+#include "Playerbots.h"
+
+#include "Ai/Dungeon/DungeonClear/DcApproachState.h"
+#include "Ai/Dungeon/DungeonClear/DcPullContext.h"
+#include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
+#include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
+#include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
+
+using DcTestDungeonRegistry::GossipPick;
+
+namespace
+{
+    constexpr uint32 kSpellSpiritOfRedemption = 27827;
+    constexpr uint32 kSpellExhaustion = 57723;
+    constexpr uint32 kSpellSated = 57724;
+
+    // grid search range for script summons, the spawn store never holds them
+    constexpr float kSummonScanRange = 200.0f;
+
+    uint64 NowEpochMs()
+    {
+        return static_cast<uint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                       std::chrono::system_clock::now().time_since_epoch())
+                                       .count());
+    }
+
+    void RevivePet(Player* owner, Pet* pet)
+    {
+        float x, y, z;
+        owner->GetClosePoint(x, y, z, pet->GetCombatReach(), PET_FOLLOW_DIST, pet->GetFollowAngle());
+        pet->NearTeleportTo(x, y, z, owner->GetOrientation());
+        pet->Relocate(x, y, z, owner->GetOrientation());
+        pet->ReplaceAllDynamicFlags(UNIT_DYNFLAG_NONE);
+        pet->RemoveUnitFlag(UNIT_FLAG_SKINNABLE);
+        pet->setDeathState(DeathState::Alive);
+        pet->ClearUnitState(uint32(UNIT_STATE_ALL_STATE & ~(UNIT_STATE_POSSESSED)));
+        pet->SetHealth(pet->GetMaxHealth());
+        pet->SetDisplayId(pet->GetNativeDisplayId());
+        if (CharmInfo* ci = pet->GetCharmInfo())
+        {
+            ci->SetIsAtStay(false);
+            ci->SetIsFollowing(false);
+        }
+        pet->SavePetToDB(PET_SAVE_AS_CURRENT);
+    }
+}
+
+Player* DcTestRunJob::AnchorInInstance() const
+{
+    auto const inInstance = [this](Player* p)
+    {
+        return p && p->IsInWorld() && p->GetMapId() == _mapId && p->GetInstanceId() == _destInstanceId;
+    };
+    if (Player* tank = FindTank(); inInstance(tank))
+        return tank;
+    for (Slot const& slot : _slots)
+        if (Player* bot = ObjectAccessor::FindPlayer(slot.guid); inInstance(bot))
+            return bot;
+    return nullptr;
+}
+
+Creature* DcTestRunJob::FindOnMap(Player* anchor, uint32 entry, bool aliveOnly)
+{
+    if (!anchor || !entry)
+        return nullptr;
+    Map* map = anchor->GetMap();
+    if (!map)
+        return nullptr;
+
+    Creature* corpse = nullptr;
+    for (auto const& kv : map->GetCreatureBySpawnIdStore())
+    {
+        Creature* c = kv.second;
+        if (!c || c->GetEntry() != entry || !c->IsInWorld())
+            continue;
+        if (c->IsAlive())
+            return c;
+        if (!corpse)
+            corpse = c;
+    }
+    if (Creature* c = anchor->FindNearestCreature(entry, kSummonScanRange, /*alive*/ true))
+        return c;
+    if (aliveOnly)
+        return nullptr;
+    return corpse ? corpse : anchor->FindNearestCreature(entry, kSummonScanRange, /*alive*/ false);
+}
+
+DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
+{
+    DcTestRepull::Focus f;
+    if (!anchor || !anchor->GetMap())
+        return f;
+
+    auto const consider = [&f](Creature* c)
+    {
+        if (!c || !c->IsInWorld())
+            return;
+        f.present = true;
+        if (!c->IsAlive())
+            return;
+        f.alive = true;
+        if (c->IsInCombat())
+            f.inCombat = true;
+        // not a distance to the spawn: a patroller evades to where it was pulled
+        // and walks its path from there
+        MotionMaster* mm = c->GetMotionMaster();
+        if (c->IsInEvadeMode() || (mm && mm->GetCurrentMovementGeneratorType() == HOME_MOTION_TYPE))
+            f.returning = true;
+    };
+    auto const isFocus = [this](uint32 entry)
+    { return std::find(_focus.begin(), _focus.end(), entry) != _focus.end(); };
+
+    for (auto const& kv : anchor->GetMap()->GetCreatureBySpawnIdStore())
+        if (kv.second && isFocus(kv.second->GetEntry()))
+            consider(kv.second);
+    if (!f.present)
+        for (uint32 entry : _focus)
+        {
+            consider(anchor->FindNearestCreature(entry, kSummonScanRange, /*alive*/ true));
+            consider(anchor->FindNearestCreature(entry, kSummonScanRange, /*alive*/ false));
+        }
+    return f;
+}
+
+DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) const
+{
+    DcTestRepull::Sample s;
+    if (InstanceScript* inst = DcTargeting::GetInstanceScript(anchor))
+        s.encounterInProgress = inst->IsEncounterInProgress();
+    s.focus = SampleFocus(anchor);
+    s.killSeen = _pullTracker.phase == DcTestRepull::Phase::Pulling &&
+                 (mask & ~_pullStartMask & (_wingMask ? _wingMask : ~0u)) != 0;
+
+    s.anyAlive = false;
+    s.allReady = !_slots.empty();
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld())
+        {
+            s.allReady = false;
+            continue;
+        }
+        bool const dead = !bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        bool const here = bot->GetMapId() == _mapId && bot->GetInstanceId() == _destInstanceId;
+        if (dead)
+            s.anyDead = true;
+        else if (here)
+            s.anyAlive = true;
+        if (dead || !here || bot->IsBeingTeleported())
+            s.allReady = false;
+    }
+
+    if (_start.IsGossip())
+    {
+        Creature* npc = FindOnMap(anchor, _start.npcEntry, /*aliveOnly*/ true);
+        s.gossipReady = npc && npc->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP);
+    }
+    return s;
+}
+
+void DcTestRunJob::HoldDc(Player* tank, std::string const& why)
+{
+    PlayerbotAI* ai = tank ? GET_PLAYERBOT_AI(tank) : nullptr;
+    if (!ai)
+        return;
+    AiObjectContext* ctx = ai->GetAiObjectContext();
+    DcRunState& run = DcRun::Of(ctx);
+    if (!run.enabled)
+        return;
+    run.paused = true;
+    run.pauseReason = why;
+    run.pausedDoor.Clear();
+    ctx->GetValue<DcPullContext&>(DcKey::PullContext)->Get().Reset();
+    ctx->GetValue<std::string&>(DcKey::StallReason)->Get().clear();
+}
+
+void DcTestRunJob::ReleaseDc(Player* tank)
+{
+    PlayerbotAI* ai = tank ? GET_PLAYERBOT_AI(tank) : nullptr;
+    if (!ai)
+        return;
+    AiObjectContext* ctx = ai->GetAiObjectContext();
+    DcRunState& run = DcRun::Of(ctx);
+    if (!run.enabled || !run.paused)
+        return;
+
+    // DC's own resume rebuilds its route from where the tank stands now
+    ai->DoSpecificAction("dc pause", Event("dc", "resume", FindGm()), true);
+    if (!run.paused)
+        return;
+
+    // the resume only takes on the elected leader
+    LOG_WARN("playerbots.dungeonclear",
+             "TESTRUN {} `dc pause resume` did not take on {}, releasing the hold directly", RunId(),
+             tank->GetName());
+    run.OnResume();
+    ctx->GetValue<DcPullContext&>(DcKey::PullContext)->Get().Reset();
+    ctx->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().Reset();
+    ctx->GetValue<ChunkedPathfinder::Result&>(DcKey::LongPath)->Reset();
+    ctx->GetValue<std::string&>(DcKey::StallReason)->Get().clear();
+}
+
+void DcTestRunJob::ReviveAtDropPoint(Player* tank)
+{
+    uint32 raised = 0;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld())
+            continue;
+
+        // clear the target too, a bot moved with a stale one walks straight back to the boss
+        bot->GetThreatMgr().ClearAllThreat();
+        bot->CombatStop(true);
+        bot->AttackStop();
+        bot->SetTarget();
+        if (PlayerbotAI* ai = GET_PLAYERBOT_AI(bot))
+            ai->GetAiObjectContext()->GetValue<Unit*>(DcKey::Stock::CurrentTarget)->Set(nullptr);
+
+        if (!bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        {
+            // Spirit of Redemption has to come off before the resurrect
+            bot->RemoveAurasDueToSpell(kSpellSpiritOfRedemption);
+            bot->ResurrectPlayer(1.0f, /*applySickness*/ false);
+            bot->SpawnCorpseBones();
+            ++raised;
+        }
+        if (!bot->IsBeingTeleported())
+            bot->TeleportTo(_mapId, _x, _y, _z, _o);
+    }
+
+    // every DC cursor still points into the lost fight
+    if (PlayerbotAI* tankAI = tank ? GET_PLAYERBOT_AI(tank) : nullptr)
+    {
+        AiObjectContext* ctx = tankAI->GetAiObjectContext();
+        ctx->GetValue<DcPullContext&>(DcKey::PullContext)->Get().Reset();
+        ctx->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().Reset();
+        ctx->GetValue<ChunkedPathfinder::Result&>(DcKey::LongPath)->Reset();
+        ctx->GetValue<uint32>(DcKey::StickyBoss)->Set(0u);
+        ctx->GetValue<std::string&>(DcKey::StallReason)->Get().clear();
+
+        DcRunState& run = DcRun::Of(tankAI);
+        run.rezPendingSinceMs = 0;
+        run.rezAnnounceMs = 0;
+        run.noRezzerSinceMs = 0;
+        run.noRezzerQuietSinceMs = 0;
+        run.rezBlockedSinceMs = 0;
+        run.progress.stampMs = 0;
+        // re-arms DC's pre-boss muster, so every pull is staged like the first
+        run.musterBossEntry = 0;
+    }
+
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} reset: {} member(s) resurrected, raid sent to the drop point",
+             _record.runId, raised);
+}
+
+void DcTestRunJob::RefreshParty()
+{
+    Player* const gm = FindGm();
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive())
+            continue;
+
+        // maintenance first: its talent re-init changes max health and mana, and
+        // it may bring a pet back
+        if (PlayerbotAI* ai = GET_PLAYERBOT_AI(bot))
+            ai->DoSpecificAction("maintenance", Event("dc test", "", gm), true);
+
+        bot->RemoveAurasDueToSpell(kSpellSated);
+        bot->RemoveAurasDueToSpell(kSpellExhaustion);
+        bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
+        bot->RemoveAllSpellCooldown();
+
+        Pet* pet = bot->GetPet();
+        if (!pet)
+        {
+            bot->ResummonPetTemporaryUnSummonedIfAny();
+            pet = bot->GetPet();
+        }
+        if (!pet)
+        {
+            // dying leaves the pet unslotted in the stable, this is Call Pet's
+            // load at full health (lands async)
+            PetStable const* stable = bot->GetPetStable();
+            if (stable && (stable->CurrentPet || !stable->UnslottedPets.empty()))
+                bot->SummonPet(0, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                               bot->GetOrientation(), SUMMON_PET, 0ms, 100);
+        }
+        else
+        {
+            if (!pet->IsAlive())
+                RevivePet(bot, pet);
+            pet->SetFullHealth();
+            if (pet->GetMaxPower(POWER_MANA) > 0)
+                pet->SetPower(POWER_MANA, pet->GetMaxPower(POWER_MANA));
+        }
+
+        bot->SetFullHealth();
+        if (bot->GetMaxPower(POWER_MANA) > 0)
+            bot->SetPower(POWER_MANA, bot->GetMaxPower(POWER_MANA));
+    }
+}
+
+bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
+{
+    Creature* npc = FindOnMap(leader, _start.npcEntry, /*aliveOnly*/ true);
+    if (!npc)
+    {
+        *why = "NPC " + std::to_string(_start.npcEntry) + " is not up";
+        return false;
+    }
+    if (!npc->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
+    {
+        *why = npc->GetName() + " offers no gossip";
+        return false;
+    }
+    if (!leader->GetNPCIfCanInteractWith(npc->GetGUID(), UNIT_NPC_FLAG_GOSSIP))
+    {
+        if (!leader->IsBeingTeleported())
+        {
+            float x, y, z;
+            npc->GetClosePoint(x, y, z, leader->GetCombatReach(), 2.0f, 0.0f, leader);
+            leader->NearTeleportTo(x, y, z, Position::NormalizeOrientation(npc->GetOrientation() + DC_PI));
+        }
+        *why = "bringing " + leader->GetName() + " into reach of " + npc->GetName();
+        return false;
+    }
+
+    // the core drops a select whose guid isn't the open menu's sender, so each
+    // one carries the NPC's own
+    leader->SetFacingToObject(npc);
+    WorldPacket hello;
+    hello << npc->GetGUID();
+    leader->GetSession()->HandleGossipHelloOpcode(hello);
+
+    auto const offers = [&](GossipPick const& pick)
+    {
+        GossipMenu const& menu = leader->PlayerTalkClass->GetGossipMenu();
+        return menu.GetSenderGUID() == npc->GetGUID() && menu.GetMenuId() == pick.menuId &&
+               menu.GetItem(pick.optionId) != nullptr;
+    };
+
+    std::vector<GossipPick> const* chain = nullptr;
+    for (std::vector<GossipPick> const& c : _start.chains)
+        if (!c.empty() && offers(c.front()))
+        {
+            chain = &c;
+            break;
+        }
+    if (!chain)
+    {
+        *why = npc->GetName() + "'s menu " +
+               std::to_string(leader->PlayerTalkClass->GetGossipMenu().GetMenuId()) +
+               " offers none of the row's opening options";
+        leader->PlayerTalkClass->SendCloseGossip();
+        return false;
+    }
+
+    for (GossipPick const& pick : *chain)
+    {
+        if (!offers(pick))
+        {
+            *why = "menu " + std::to_string(pick.menuId) + " option " + std::to_string(pick.optionId) +
+                   " was not on offer mid-chain";
+            leader->PlayerTalkClass->SendCloseGossip();
+            return false;
+        }
+        WorldPacket select;
+        select << npc->GetGUID() << pick.menuId << pick.optionId;
+        select << std::string();  // no coded box
+        leader->GetSession()->HandleGossipSelectOptionOpcode(select);
+    }
+    return true;
+}
+
+void DcTestRunJob::OpenBossPull(uint32 mask)
+{
+    DcTestRunRecord::BossPull pull;
+    pull.n = _pullTracker.pulls;
+    pull.startMs = NowEpochMs();
+    _record.bossPulls.push_back(pull);
+    _pullStartMask = mask;
+    _pullKillMs = 0;
+    // the walk in from the drop point counts as progress again
+    _bestDistEntry = 0;
+    _bestDist = -1.f;
+}
+
+void DcTestRunJob::CloseBossPull(std::string const& outcome, uint64 endMs)
+{
+    if (_record.bossPulls.empty() || _record.bossPulls.back().endMs)
+        return;
+    DcTestRunRecord::BossPull& pull = _record.bossPulls.back();
+    pull.endMs = endMs ? endMs : NowEpochMs();
+    pull.outcome = outcome;
+}
+
+void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::Observation& obs)
+{
+    Player* const anchor = AnchorInInstance();
+    if (!anchor)
+        return;
+
+    DcTestRepull::Sample const s = SampleRepull(anchor, mask);
+    if (s.killSeen && !_pullKillMs)
+    {
+        _pullKillMs = NowEpochMs();
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}: encounter credited", _record.runId,
+                 _pullTracker.pulls);
+    }
+
+    DcTestRepull::Action const action =
+        _pullTracker.Step(s, dt, _pullCap, _start.IsGossip(), _limits.wipeGraceMs);
+    switch (action)
+    {
+        case DcTestRepull::Action::None:
+            break;
+        case DcTestRepull::Action::Revive:
+            ReviveAtDropPoint(tank);
+            break;
+        case DcTestRepull::Action::Refresh:
+            RefreshParty();
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} pull {}/{}: raid refreshed (maintenance, cooldowns, health and mana, pets), "
+                     "{}s to settle",
+                     _record.runId, _pullTracker.pulls + 1, _pullCap, DcTestRepull::kSettleMs / 1000);
+            break;
+        case DcTestRepull::Action::Start:
+        {
+            if (_start.IsGossip())
+            {
+                std::string why;
+                if (!RunGossipStart(tank, &why))
+                {
+                    if (why != _lastGossipWhy)
+                        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}: gossip start waits: {}",
+                                 _record.runId, _pullTracker.pulls + 1, why);
+                    _lastGossipWhy = why;
+                    break;
+                }
+            }
+            _lastGossipWhy.clear();
+            _pullTracker.PullStarted();
+            ReleaseDc(tank);
+            OpenBossPull(mask);
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} started ({})", _record.runId,
+                     _pullTracker.pulls, _pullCap, DcTestDungeonRegistry::StartStepName(_start));
+            break;
+        }
+        case DcTestRepull::Action::Engaged:
+            ReleaseDc(tank);
+            OpenBossPull(mask);
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: the boss engaged before the start step",
+                     _record.runId, _pullTracker.pulls, _pullCap);
+            break;
+        case DcTestRepull::Action::Wipe:
+            CloseBossPull(DcTestRepull::kOutcomeWipe, 0);
+            HoldDc(tank, "test run: pull " + std::to_string(_pullTracker.pulls) + " wiped, resetting");
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} pull {}/{} wiped, waiting for the encounter to reset", _record.runId,
+                     _pullTracker.pulls, _pullCap);
+            break;
+        case DcTestRepull::Action::CapSpent:
+            CloseBossPull(DcTestRepull::kOutcomeWipe, 0);
+            obs.pullCapSpent = true;
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} wiped, no pulls left", _record.runId,
+                     _pullTracker.pulls, _pullCap);
+            break;
+    }
+}

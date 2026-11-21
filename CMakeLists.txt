@@ -15,6 +15,11 @@
 
 AC_ADD_SCRIPT("${CMAKE_CURRENT_LIST_DIR}/src")
 
+# New files added: TestRun/DcTestRepull.{h,cpp}, TestRun/DcTestRunRepull.cpp
+#   (a raid scenario of one boss re-pulls it in place until the kill or
+#    `pulls=N`, resetting the raid after every wipe. Kernel pinned by
+#    t/TestTestRepull.cpp.)
+
 # New files added: src/DcTestRunsOnly.{h,cpp}, TestRun/DcTestDifficulty.{h,cpp}
 #   (DungeonClear.TestRunsOnly: the module acts only on bots a live `.dc test`
 #    run holds. `diff=10n|10h|25n|25h` for raid test runs, checked against the
