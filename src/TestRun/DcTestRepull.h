@@ -63,6 +63,10 @@ namespace DcTestRepull
         bool alive = false;      // one of them is alive
         bool inCombat = false;   // a living one is in combat
         bool returning = false;  // a living one is evading or walking home
+        // Every living one can be attacked (no immune-to-players or not-selectable flag). Only
+        // read when requireAttackable: a summoned boss plays an intro that engaging it breaks.
+        bool attackable = true;
+        bool requireAttackable = false;
     };
 
     // a gossip start may open with no focus creature, the gossip brings it in
@@ -79,6 +83,8 @@ namespace DcTestRepull
         bool allReady = false;
         bool gossipReady = true; // gossip NPC up with its gossip flag; always true for aggro
         bool refreshPending = false;  // members the last Refresh queued are still waiting
+        // the row's once-per-run steps (its object use) have not all run yet, so no pull starts
+        bool preStepPending = false;
     };
 
     // the start conditions a settled Prepare still waits on
@@ -87,8 +93,9 @@ namespace DcTestRepull
         bool members = false;  // !allReady
         bool focus = false;    // !FocusReady
         bool gossip = false;   // !gossipReady
+        bool preStep = false;  // preStepPending
 
-        bool Any() const { return members || focus || gossip; }
+        bool Any() const { return members || focus || gossip || preStep; }
     };
 
     enum class Phase : std::uint8_t

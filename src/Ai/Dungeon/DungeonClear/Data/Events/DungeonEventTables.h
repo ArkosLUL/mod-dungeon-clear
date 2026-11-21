@@ -5936,6 +5936,34 @@ namespace DcUlduar
     constexpr uint32 NPC_MOLGEIM      = 32927;
     constexpr uint32 NPC_BRUNDIR      = 32857;
 
+    constexpr uint32 BOSS_THORIM    = 8;
+    constexpr uint32 BOSS_YOGGSARON = 12;
+    constexpr uint32 BOSS_ALGALON   = 13;
+
+    // credited by spell
+    constexpr uint32 NPC_THORIM = 32865;
+    // the arena's start pack fights itself in a mock battle, one entry for both factions;
+    // a player damaging any of the pack starts Thorim
+    constexpr uint32 NPC_JORMUNGAR_BEHEMOTH = 32882;
+    // two patrols outside the arena fence, 35yd short of the drop
+    constexpr uint32 NPC_DARK_RUNE_THUNDERER = 33754;
+    constexpr uint32 NPC_DARK_RUNE_RAVAGER   = 33755;
+
+    // Sara is always up and starts the Yogg-Saron fight herself, once a player is within 90yd
+    // (3D); Yogg-Saron (33288, the kill credit) is summoned by her
+    constexpr uint32 NPC_SARA = 33134;
+    // the keepers' choice: persistent slot 0 holds one bit per keeper (Freya 0, Hodir 1,
+    // Mimiron 2, Thorim 3), and data 62941 makes Sara summon the chosen ones into her room
+    constexpr uint32 PERSISTENT_KEEPERS_MASK = 0;
+    constexpr uint32 KEEPER_FREYA_BIT        = 1u << 0;
+    constexpr uint32 DATA_KEEPER_TELEPORTED  = 62941;
+
+    // summoned by a console, and passive until attacked
+    constexpr uint32 NPC_ALGALON = 32871;
+    // Celestial Planetarium Access: one spawn per difficulty, 10-man and 25-man
+    constexpr uint32 GO_PLANETARIUM_ACCESS_10 = 194628;
+    constexpr uint32 GO_PLANETARIUM_ACCESS_25 = 194752;
+
     constexpr uint32 NPC_AURIAYA = 33515;
     // each Observation Ring corner holds one of each
     constexpr uint32 NPC_STORM_TEMPERED_KEEPER   = 33699;

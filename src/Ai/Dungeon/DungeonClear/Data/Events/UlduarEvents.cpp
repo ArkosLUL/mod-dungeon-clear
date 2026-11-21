@@ -27,6 +27,13 @@ void RegisterUlduarRoster(std::vector<BossRosterPatch>& t)
                                     U::BOSS_ASSEMBLY));
     p.add.push_back(MakeBossWithBit(U::NPC_BRUNDIR, U::MAP, "Stormcaller Brundir", 1567.86f, 129.128f, 427.268f,
                                     U::BOSS_ASSEMBLY));
+    // Thorim is credited by spell, Yogg-Saron and Algalon have no spawn row: Sara stands in for
+    // Yogg-Saron, whom she summons, and a console summons Algalon. Each is anchored where its
+    // fight is held.
+    p.add.push_back(MakeBossWithBit(U::NPC_THORIM, U::MAP, "Thorim", 2131.0f, -297.6f, 438.3f, U::BOSS_THORIM));
+    p.add.push_back(MakeBossWithBit(U::NPC_SARA, U::MAP, "Sara", 1980.28f, -25.587f, 329.397f, U::BOSS_YOGGSARON));
+    p.add.push_back(MakeBossWithBit(U::NPC_ALGALON, U::MAP, "Algalon the Observer", 1632.7f, -302.8f, 417.3f,
+                                    U::BOSS_ALGALON));
     p.add.push_back(MakeBossWithBit(U::NPC_HODIR, U::MAP, "Hodir", 2000.85f, -204.335f, 432.758f, U::BOSS_HODIR));
     t.push_back(std::move(p));
 }

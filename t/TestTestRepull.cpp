@@ -5,6 +5,10 @@
 
 #include "gtest/gtest.h"
 
+#include <optional>
+#include <vector>
+
+#include "TestRun/DcTestObjectUse.h"
 #include "TestRun/DcTestRepull.h"
 
 using DcTestRepull::Action;
@@ -614,4 +618,105 @@ TEST(DcTestRepullTest, ASecondPullFollowsTheResetAndCountsOn)
     StartFirstPull(t);
     EXPECT_EQ(t.pulls, 2u);
     EXPECT_EQ(t.phase, Phase::Pulling);
+}
+
+TEST(DcTestRepullTest, AnAttackableFocusIsOnlyAskedForWhenRequired)
+{
+    // a summoned boss in its intro: immune to players, so engaging it would break the intro
+    Focus intro = BossHome();
+    intro.attackable = false;
+    EXPECT_TRUE(FocusReady(intro, false));
+
+    intro.requireAttackable = true;
+    EXPECT_FALSE(FocusReady(intro, false));
+    intro.attackable = true;
+    EXPECT_TRUE(FocusReady(intro, false));
+
+    // a gossip start that brings the focus in still opens with none on the map
+    Focus none;
+    none.requireAttackable = true;
+    EXPECT_TRUE(FocusReady(none, true));
+    EXPECT_FALSE(FocusReady(none, false));
+}
+
+TEST(DcTestRepullTest, AnUnattackableFocusHoldsTheStartUntilTheIntroEnds)
+{
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    Sample s = Ready();
+    s.focus.requireAttackable = true;
+    s.focus.attackable = false;
+    ASSERT_EQ(StepUntil(t, s, kSettleMs * 2), Action::None);
+    EXPECT_TRUE(t.Holds(s, false).focus);
+
+    s.focus.attackable = true;
+    EXPECT_FALSE(t.Holds(s, false).Any());
+    EXPECT_EQ(StepAggro(t, s), Action::Start);
+}
+
+TEST(DcTestRepullTest, APendingPreStepHoldsTheStartAndSaysSo)
+{
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    Sample s = Ready();
+    s.preStepPending = true;
+    ASSERT_EQ(StepUntil(t, s, kSettleMs * 2), Action::None);
+    StartHold const h = t.Holds(s, false);
+    EXPECT_TRUE(h.preStep);
+    EXPECT_FALSE(h.members);
+    EXPECT_FALSE(h.focus);
+    EXPECT_FALSE(h.gossip);
+    EXPECT_TRUE(h.Any());
+
+    // the refresh and settle ran meanwhile, so the start goes the moment the step has run
+    s.preStepPending = false;
+    EXPECT_FALSE(t.Holds(s, false).Any());
+    EXPECT_EQ(StepAggro(t, s), Action::Start);
+}
+
+namespace
+{
+    using DcDoorPolicy::LockSlot;
+
+    // Lock 579 (the 10-man planetarium console): either key
+    std::vector<LockSlot> TwoKeys()
+    {
+        return {LockSlot{LOCK_KEY_ITEM, 45796, 0}, LockSlot{LOCK_KEY_ITEM, 45798, 0}};
+    }
+}
+
+TEST(DcTestObjectUseTest, KeyItemsAreTheLocksItemSlotsInOrder)
+{
+    std::vector<LockSlot> const keys = TwoKeys();
+    EXPECT_EQ(DcTestObjectUse::KeyItems(keys.data(), keys.size()), (std::vector<std::uint32_t>{45796, 45798}));
+
+    // skill and spell slots, empty slots and an item slot without an item name no key
+    std::vector<LockSlot> const mixed = {LockSlot{LOCK_KEY_SKILL, 2, 100}, LockSlot{LOCK_KEY_SPELL, 7, 0},
+                                         LockSlot{LOCK_KEY_ITEM, 0, 0}, LockSlot{LOCK_KEY_NONE, 5, 0},
+                                         LockSlot{LOCK_KEY_ITEM, 45798, 0}};
+    EXPECT_EQ(DcTestObjectUse::KeyItems(mixed.data(), mixed.size()), (std::vector<std::uint32_t>{45798}));
+
+    EXPECT_TRUE(DcTestObjectUse::KeyItems(nullptr, 0).empty());
+}
+
+TEST(DcTestObjectUseTest, AUserWithoutAKeyIsLentTheFirstOne)
+{
+    std::vector<LockSlot> const keys = TwoKeys();
+    auto const none = [](std::uint32_t) { return false; };
+    EXPECT_EQ(DcTestObjectUse::KeyToGrant(keys.data(), keys.size(), none), std::optional<std::uint32_t>(45796));
+}
+
+TEST(DcTestObjectUseTest, AUserHoldingAnyKeyIsLentNothing)
+{
+    std::vector<LockSlot> const keys = TwoKeys();
+    auto const second = [](std::uint32_t item) { return item == 45798; };
+    EXPECT_FALSE(DcTestObjectUse::KeyToGrant(keys.data(), keys.size(), second).has_value());
+}
+
+TEST(DcTestObjectUseTest, ALockWithoutKeyItemsNeedsNoLoan)
+{
+    std::vector<LockSlot> const skill = {LockSlot{LOCK_KEY_SKILL, 1, 0}};
+    auto const none = [](std::uint32_t) { return false; };
+    EXPECT_FALSE(DcTestObjectUse::KeyToGrant(skill.data(), skill.size(), none).has_value());
+    EXPECT_FALSE(DcTestObjectUse::KeyToGrant(nullptr, 0, none).has_value());
 }

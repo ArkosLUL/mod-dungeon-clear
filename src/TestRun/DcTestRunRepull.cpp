@@ -18,6 +18,7 @@
 #include "CharmInfo.h"
 #include "Creature.h"
 #include "DBCStores.h"
+#include "GameObject.h"
 #include "GossipDef.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
@@ -42,6 +43,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
+#include "TestRun/DcTestObjectUse.h"
 #include "Util/DcProvisionBudget.h"
 
 using DcTestDungeonRegistry::GossipPick;
@@ -161,11 +163,14 @@ void DcTestRunJob::LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus
     if (hold.members)
         add("members not ready: " + MembersNotReady());
     if (hold.focus)
-        add(Acore::StringFormat("focus {}: present {}, alive {}, in combat {}, returning {}", JoinEntries(_focus),
-                                YesNo(focus.present), YesNo(focus.alive), YesNo(focus.inCombat),
-                                YesNo(focus.returning)));
+        add(Acore::StringFormat("focus {}: present {}, alive {}, in combat {}, returning {}, attackable {}{}",
+                                JoinEntries(_focus), YesNo(focus.present), YesNo(focus.alive),
+                                YesNo(focus.inCombat), YesNo(focus.returning), YesNo(focus.attackable),
+                                focus.requireAttackable ? " (required)" : ""));
     if (hold.gossip)
         add(DescribeGossipNpc(anchor));
+    if (hold.preStep)
+        add("the once-per-run object use has not run: " + _lastPreStepWhy);
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: start held {}s past the settle: {}", _record.runId,
              _pullTracker.pulls + 1, _pullCap, _pullTracker.SettledForMs() / 1000, why);
 }
@@ -238,6 +243,7 @@ std::string DcTestRunJob::DescribeGossipNpc(Player* anchor) const
 DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
 {
     DcTestRepull::Focus f;
+    f.requireAttackable = _start.attackableFocus;
     if (!anchor || !anchor->GetMap())
         return f;
 
@@ -249,6 +255,8 @@ DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
         if (!c->IsAlive())
             return;
         f.alive = true;
+        if (c->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || c->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
+            f.attackable = false;
         if (c->IsInCombat())
             f.inCombat = true;
         // not a distance to the spawn: a patroller evades to where it was pulled
@@ -309,6 +317,7 @@ DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) con
         s.gossipReady = npc && npc->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP);
     }
     s.refreshPending = !_refreshQueue.empty();
+    s.preStepPending = !_useObjects.empty() && !_objectsUsed;
     return s;
 }
 
@@ -335,14 +344,94 @@ bool DcTestRunJob::EngageFocus(Player* tank, std::string* why)
         *why = "no living tank";
         return false;
     }
-    for (uint32 entry : _focus)
-        if (Creature* boss = FindOnMap(tank, entry))
+    // the encounter may start from a creature other than the focus (Thorim's arena pack)
+    std::vector<uint32> const& entries = _start.engageEntries.empty() ? _focus : _start.engageEntries;
+    for (uint32 entry : entries)
+        if (Creature* target = FindOnMap(tank, entry))
         {
-            boss->EngageWithTarget(tank);
+            target->EngageWithTarget(tank);
             return true;
         }
-    *why = "no living focus creature on the map";
+    *why = "no living " + std::string(_start.engageEntries.empty() ? "focus" : "engage") +
+           " creature on the map";
     return false;
+}
+
+bool DcTestRunJob::RunTeleportStart(std::string* why)
+{
+    // all or nobody: a member left behind would stand outside the encounter's range
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        {
+            *why = "a member is not ready to be moved";
+            return false;
+        }
+    }
+    DcTestDungeonRegistry::StartPoint const& p = _start.point;
+    for (Slot const& slot : _slots)
+        if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
+            bot->TeleportTo(_mapId, p.x, p.y, p.z, p.o);
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} start: {} member(s) sent to ({:.1f}, {:.1f}, {:.1f})",
+             _record.runId, _slots.size(), p.x, p.y, p.z);
+    return true;
+}
+
+bool DcTestRunJob::UseObjects(Player* user, std::string* why)
+{
+    Map* map = user ? user->GetMap() : nullptr;
+    if (!map || !user->IsAlive())
+    {
+        *why = "no living member to use it";
+        return false;
+    }
+
+    GameObject* object = nullptr;
+    for (auto const& kv : map->GetGameObjectBySpawnIdStore())
+    {
+        GameObject* go = kv.second;
+        if (go && go->IsInWorld() &&
+            std::find(_useObjects.begin(), _useObjects.end(), go->GetEntry()) != _useObjects.end())
+        {
+            object = go;
+            break;
+        }
+    }
+    if (!object)
+    {
+        *why = "none of objects " + JoinEntries(_useObjects) + " is on the map";
+        return false;
+    }
+
+    // the key the lock asks for is lent for the use and taken back, so nobody keeps it
+    std::optional<uint32> loan;
+    if (LockEntry const* lock = sLockStore.LookupEntry(object->GetGOInfo()->GetLockId()))
+    {
+        DcDoorPolicy::LockSlot slots[DcDoorPolicy::LOCK_SLOT_COUNT];
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            slots[i].keyType = lock->Type[i];
+            slots[i].index = lock->Index[i];
+            slots[i].requiredSkill = lock->Skill[i];
+        }
+        loan = DcTestObjectUse::KeyToGrant(slots, DcDoorPolicy::LOCK_SLOT_COUNT,
+                                           [user](uint32 item) { return user->HasItemCount(item, 1); });
+    }
+    if (loan && !user->AddItem(*loan, 1))
+    {
+        *why = user->GetName() + " has no bag space for item " + std::to_string(*loan);
+        return false;
+    }
+
+    // Use() runs the object's script without the distance check the opcode makes
+    object->Use(user);
+    if (loan)
+        user->DestroyItemCount(*loan, 1, true);
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} used object {} ({}) as {}{}", _record.runId,
+             object->GetEntry(), object->GetName(), user->GetName(),
+             loan ? Acore::StringFormat(", lent item {}", *loan) : std::string());
+    return true;
 }
 
 void DcTestRunJob::ReviveAtDropPoint(Player* tank)
@@ -633,7 +722,22 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
         return;
     }
 
-    DcTestRepull::Sample const s = SampleRepull(anchor, mask);
+    DcTestRepull::Sample s = SampleRepull(anchor, mask);
+    // the once-per-run object use goes out as soon as the first pull's raid stands ready
+    if (s.preStepPending && s.allReady && _pullTracker.phase == DcTestRepull::Phase::Prepare)
+    {
+        std::string why;
+        if (UseObjects(tank, &why))
+        {
+            _objectsUsed = true;
+            s.preStepPending = false;
+        }
+        else if (why != _lastPreStepWhy)
+        {
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull 1: object use waits: {}", _record.runId, why);
+            _lastPreStepWhy = why;
+        }
+    }
     if (s.killSeen && !_pullKillMs)
     {
         _pullKillMs = NowEpochMs();
@@ -659,7 +763,9 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             // DC stays held through every pull: its pull logic and multipliers would stand in for the
             // encounter strategies under test, so an aggro start sets the boss on the tank instead
             std::string why;
-            bool const started = _start.IsGossip() ? RunGossipStart(tank, &why) : EngageFocus(tank, &why);
+            bool const started = _start.IsGossip()     ? RunGossipStart(tank, &why)
+                                 : _start.IsTeleport() ? RunTeleportStart(&why)
+                                                       : EngageFocus(tank, &why);
             if (!started)
             {
                 if (why != _lastStartWhy)

@@ -284,6 +284,10 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _preDoneMask = 0;
     _preDespawn = row.preDespawn;
     _preDespawnApplied = false;
+    _preData = row.preData;
+    _preDataApplied = false;
+    _useObjects = row.useObjects;
+    _objectsUsed = false;
     _pullTracker = DcTestRepull::Tracker{};
     _pullTracker.firstStartMs = row.firstPullAfterS * 1000;
 
@@ -1639,6 +1643,28 @@ void DcTestRunJob::TickStarting()
                  doomed.size());
     }
     _preDespawnApplied = true;
+
+    // Instance state the fight reads, written once after the pre-steps above: a script that read
+    // it in its Reset() already ran, so what needs a fresh read is the data's own handler.
+    if (!_preDataApplied && !_preData.empty())
+    {
+        if (!instance)
+        {
+            FailSetup("scenario '" + _dungeonToken + "' writes instance data, but map " +
+                      std::to_string(_mapId) + " has no instance script");
+            return;
+        }
+        for (DcTestDungeonRegistry::InstanceWrite const& w : _preData)
+        {
+            if (w.kind == DcTestDungeonRegistry::InstanceWrite::Kind::Persistent)
+                instance->StorePersistentData(w.id, w.value);
+            else
+                instance->SetData(w.id, w.value);
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} preData: {}", _record.runId,
+                     DcTestDungeonRegistry::DescribeWrite(w));
+        }
+    }
+    _preDataApplied = true;
 
     // The boss roster needs a tick or two to populate after the teleport;
     // retry inside the stage timeout.
