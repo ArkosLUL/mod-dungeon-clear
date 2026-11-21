@@ -381,10 +381,11 @@ namespace DcTestDungeonRegistry
             // drop in range would pull mid refresh. Drop is 12yd west of the chamber doors, 114yd
             // out, and the start moves the raid inside them. Keepers: Freya only, written as
             // instance data before the first pull.
-            { "uld-yogg",        "Ulduar: Yogg-Saron",            DcUlduar::MAP, 1866.0f, -24.0f, 335.0f, 0.0f, 80, "", 0,
+            { "uld-yogg",        "Ulduar: Yogg-Saron",            DcUlduar::MAP, 1866.0f, -24.0f, 334.2f, 0.0f, 80, "", 0,
               "uld", { DcUlduar::NPC_SARA }, BossStateEquals(DcUlduar::BOSS_YOGGSARON, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
-              {}, TeleportStart(1896.0f, -25.0f, 331.0f, 0.0f), RoomClear::Off,
+              // navprobe floor 332.31; still 84.3yd from Sara in 3D
+              {}, TeleportStart(1896.0f, -25.0f, 332.3f, 0.0f), RoomClear::Off,
               // every roster draft has the priest or shaman the strategy wants against fear
               { Sized(25, 2, 4), Sized(10, 2, 2) },
               {}, 0,
