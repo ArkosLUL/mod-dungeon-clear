@@ -34,6 +34,8 @@ namespace DcTestRepull
     // lets a kill's encounter credit land before a quiet encounter counts as a wipe
     inline constexpr std::uint32_t kEncounterOverMs = 5 * 1000;
     inline constexpr std::uint32_t kReviveRetryMs = 10 * 1000;
+    // a settled Prepare that still can't start logs why at most this often
+    inline constexpr std::uint32_t kStartHeldLogMs = 30 * 1000;
 
     inline constexpr char kOutcomeKill[] = "kill";
     inline constexpr char kOutcomeWipe[] = "wipe";
@@ -77,6 +79,16 @@ namespace DcTestRepull
         bool allReady = false;
         bool gossipReady = true; // gossip NPC up with its gossip flag; always true for aggro
         bool refreshPending = false;  // members the last Refresh queued are still waiting
+    };
+
+    // the start conditions a settled Prepare still waits on
+    struct StartHold
+    {
+        bool members = false;  // !allReady
+        bool focus = false;    // !FocusReady
+        bool gossip = false;   // !gossipReady
+
+        bool Any() const { return members || focus || gossip; }
     };
 
     enum class Phase : std::uint8_t
@@ -129,8 +141,23 @@ namespace DcTestRepull
 
         bool HoldsDc() const { return phase != Phase::Pulling; }
 
+        // Prepare with the refresh, its settle and any first-pull wait done
+        bool Settled() const;
+        std::uint32_t SettledForMs() const;
+        // nothing unless Settled
+        StartHold Holds(Sample const& s, bool gossipStart) const;
+
     private:
         void Enter(Phase p);
+    };
+
+    // lets a due report through, then nothing for periodMs, due or not
+    struct ReportGate
+    {
+        std::uint32_t sinceMs = 0;
+        bool passed = false;
+
+        bool Pass(bool due, std::uint32_t dtMs, std::uint32_t periodMs);
     };
 
     // A member's maintenance runs on the world thread, and every other raid on the
