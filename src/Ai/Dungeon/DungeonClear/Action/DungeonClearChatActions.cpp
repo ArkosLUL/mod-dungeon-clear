@@ -4,6 +4,7 @@
  */
 
 #include "DungeonClearChatActions.h"
+#include "DcTestRunsOnly.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 
 #include <map>
@@ -278,6 +279,13 @@ bool DcOnAction::Execute(Event event)
     if (!IsAuthorized(bot, event))
     {
         DcRefuse(botAI, bot, "Not authorized to enable dungeon clear");
+        return false;
+    }
+    // Ahead of the follower path below, which installs the strategies.
+    if (!DcTestRunsOnly::Allows(bot))
+    {
+        if (DcLeaderSignal::IsDungeonClearLeader(bot))
+            DcRefuse(botAI, bot, DcTestRunsOnly::RefusalText());
         return false;
     }
     // Party chat fans `dc on` out to every bot the master owns, so non-leader

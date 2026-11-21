@@ -199,15 +199,30 @@ TEST(DcTestRunRecordTest, BossRosterSerializesInProgressionOrder)
               std::string::npos);
 }
 
-TEST(DcTestRunRecordTest, SchemaIsFourteen)
+TEST(DcTestRunRecordTest, SchemaIsFifteen)
 {
     // 12: added combatHolders[].trigger, and with it a change of meaning in the
     // sibling `legitimate` field — a trigger creature now sinks the verdict.
     // 13: added the scenario block (scenario/scenarioOf/focus/successBy/
     // tailPending/extras).
     // 14: added loot.
-    EXPECT_NE(ToJsonl(SampleRecord()).find("\"schema\":14"), std::string::npos);
+    // 15: added difficulty.
+    EXPECT_NE(ToJsonl(SampleRecord()).find("\"schema\":15"), std::string::npos);
     EXPECT_NE(ToJsonl(SampleRecord()).find("\"size\":"), std::string::npos);
+}
+
+TEST(DcTestRunRecordTest, DifficultySitsBesideHeroic)
+{
+    // A run without diff= still writes the key, empty.
+    EXPECT_NE(ToJsonl(SampleRecord()).find("\"heroic\":false,\"difficulty\":\"\",\"size\":"),
+              std::string::npos);
+
+    Record r = SampleRecord();
+    r.heroic = true;
+    r.difficulty = "25h";
+    r.size = 25;
+    EXPECT_NE(ToJsonl(r).find("\"heroic\":true,\"difficulty\":\"25h\",\"size\":25"), std::string::npos)
+        << ToJsonl(r);
 }
 
 // A full-dungeon run still carries the scenario block, empty — readers key on

@@ -158,6 +158,9 @@ with a heroic default that differs from the normal one; the conf lists them, and
 `.dc config` marks them with an `H`. Resolution order is per-run override →
 `<key>.Heroic` → `<key>` → built-in default.
 
+`DungeonClear.TestRunsOnly = 1` keeps the module to `.dc test` runs: every other
+bot is left exactly as stock playerbots would run it, and `.dc on` refuses.
+
 A few mod-playerbots ranges also affect runs (`LootDistance`, `ReactDistance`,
 `SightDistance`, `FollowDistance`). The rest gate tracks playerbots' own eat and
 drink thresholds automatically, so no playerbots config change is required.
@@ -181,6 +184,10 @@ exact same party, and `.dc test plan` runs the same dungeon N times to give you
 a success *rate* rather than an anecdote. `.dc test plan start pool=a,b:heroic,…
 total=0` runs a whole pool of dungeons until stopped — the Test Deck's
 Continuous mode, which keeps every failure and its logs across restarts.
+A raid picks its difficulty with `diff=10n|10h|25n|25h` (`.dc test start uld
+diff=25n`, or `uld:25n` in a pool), which also fills the party to that
+difficulty's size. `heroic` stays the 5-man switch: a 5-man refuses `diff=`, and
+a raid refuses `heroic`.
 
 **[Test Runs](https://github.com/jrad7/mod-dungeon-clear/wiki/Test-Runs)** —
 the full command reference, gear and party options, plans, watching, the

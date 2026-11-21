@@ -100,6 +100,35 @@ TEST(DcTestDungeonRegistryTest, KarazhanIsATbcRaidRow)
     EXPECT_EQ(Find("532"), row);
 }
 
+TEST(DcTestDungeonRegistryTest, UlduarAndTrialOfTheCrusaderAreWrathRaidRows)
+{
+    // Entrances are areatrigger_teleport 5379 and 5503. Heroic comes from
+    // diff=, so heroicLevel stays 0 as on every raid row.
+    Row const* uld = Find("uld");
+    ASSERT_NE(uld, nullptr);
+    EXPECT_EQ(uld->mapId, 603u);
+    EXPECT_EQ(uld->recommendedLevel, 80u);
+    EXPECT_EQ(uld->heroicLevel, 0u);
+    EXPECT_STREQ(uld->wing, "");
+    EXPECT_NEAR(uld->x, -914.04f, 0.01f);
+    EXPECT_NEAR(uld->y, -148.98f, 0.01f);
+    EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*uld));
+    EXPECT_EQ(Find("603"), uld);
+
+    Row const* totc = Find("totc");
+    ASSERT_NE(totc, nullptr);
+    EXPECT_EQ(totc->mapId, 649u);
+    EXPECT_EQ(totc->recommendedLevel, 80u);
+    EXPECT_EQ(totc->heroicLevel, 0u);
+    EXPECT_NEAR(totc->x, 563.61f, 0.01f);
+    EXPECT_NEAR(totc->y, 80.68f, 0.01f);
+    EXPECT_EQ(Find("649"), totc);
+
+    // `toc` stays Trial of the Champion.
+    ASSERT_NE(Find("toc"), nullptr);
+    EXPECT_EQ(Find("toc")->mapId, 650u);
+}
+
 TEST(DcTestDungeonRegistryTest, SizeFitsHonoursTheMapCap)
 {
     // 0 = the stores do not know the map: no cap.

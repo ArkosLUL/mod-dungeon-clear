@@ -4,6 +4,7 @@
 
 #include "StayDeadAction.h"
 
+#include "DcTestRunsOnly.h"
 #include "Map.h"
 #include "Player.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
@@ -18,7 +19,7 @@ bool DungeonClearStayDeadAction::isUseful()
     // (DungeonClearPartyDiedTrigger), so by the time bots are corpses `enabled`
     // is already false and a run gate would never hold.
     Map const* map = bot ? bot->GetMap() : nullptr;
-    if (!map || !map->IsDungeon())
+    if (!map || !map->IsDungeon() || !DcTestRunsOnly::Allows(bot))
         return AutoReleaseSpiritAction::isUseful();
 
     // Read live (not cached) so `.reload config` and per-run overrides both take

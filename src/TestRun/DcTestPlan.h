@@ -7,10 +7,12 @@
 #define _PLAYERBOT_DCTESTPLAN_H
 
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
 
+#include "TestRun/DcTestDifficulty.h"
 #include "TestRun/DcTestGearTiers.h"
 
 // Pure kernel for `.dc test plan` campaigns: a plan keeps up to `concurrent`
@@ -34,9 +36,16 @@ namespace DcTestPlan
         bool heroic = false;
         std::uint32_t size = 0;       // 0 = classic 5-man
         bool resetSensitive = false;
+        // A raid entry's difficulty (`totc:25h`); the manager sizes the entry to it.
+        std::optional<DcTestDifficulty::Raid> diff;
 
-        // "rfc", "uk:heroic" — the stable key per-entry stats are filed under.
-        std::string Key() const { return heroic ? token + ":heroic" : token; }
+        // "rfc", "uk:heroic", "totc:25h": the stable key per-entry stats are filed under.
+        std::string Key() const
+        {
+            if (diff)
+                return token + ":" + DcTestDifficulty::Token(*diff);
+            return heroic ? token + ":heroic" : token;
+        }
     };
 
     // Bag (default): every entry runs once per cycle in shuffled order, then
@@ -70,6 +79,8 @@ namespace DcTestPlan
         std::uint32_t seedBase = 0;    // 0 = random comp per run;
                                        // N = child i replays seed N+i
         std::uint32_t size = 0;        // 0 = classic 5-man; 2-40 = raid comp size
+        // `diff=` of a single-dungeon raid plan. A pool marks it per entry.
+        std::optional<DcTestDifficulty::Raid> diff;
         // Gear ceiling every child run is geared to. Plan-wide rather than
         // per-child on purpose: a campaign exists to compare runs against each
         // other, which only means anything at one ceiling.
@@ -204,9 +215,10 @@ namespace DcTestPlan
     // Which entries may launch while the guard is (or is not) active.
     std::vector<bool> EligibleEntries(Spec const& s, bool guardActive);
 
-    // `.dc test plan start <token> [heroic] total=N [concurrent=N] [level=N]
-    // [seed=N] [size=N] [ilvl=N|none] [quality=N|epic|…]`, or
-    // `.dc test plan start pool=<token[:heroic|:hc]>,… [total=0|N] [pick=bag|random] …`.
+    // `.dc test plan start <token> [heroic] [diff=10n|10h|25n|25h] total=N
+    // [concurrent=N] [level=N] [seed=N] [size=N] [ilvl=N|none] [quality=N|epic|…]`, or
+    // `.dc test plan start pool=<token[:heroic|:hc|:10n|:10h|:25n|:25h]>,… [total=0|N]
+    // [pick=bag|random] …`.
     // Fills the whole Spec except planId (and the pool entries' size /
     // resetSensitive, which need the catalogue). ok is false with a
     // usage-shaped err on a missing token/total, a duplicate bare word or pool
@@ -220,9 +232,9 @@ namespace DcTestPlan
     };
     ParseResult ParseStartArgs(std::string const& args);
 
-    // `token[:heroic|:hc],…` → entries (size/resetSensitive left for the
-    // manager). ok false on an empty list, an empty entry, an unknown suffix or
-    // a duplicate entry.
+    // `token[:heroic|:hc|:10n|:10h|:25n|:25h],…` → entries (size/resetSensitive
+    // left for the manager). ok false on an empty list, an empty entry, an
+    // unknown suffix or a duplicate entry.
     struct PoolParse
     {
         bool ok = false;

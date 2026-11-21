@@ -5,6 +5,7 @@
 
 #include "DungeonClearDpsTargetValue.h"
 
+#include "DcTestRunsOnly.h"
 #include "Player.h"
 #include "Playerbots.h"
 #include "Unit.h"
@@ -22,7 +23,8 @@ namespace
 
         uint32 const mapId = bot->GetMapId();
         return DcTargetExclusionRegistry::HasRowsFor(mapId) &&
-               DcTargetExclusionRegistry::IsExcluded(bot, mapId, picked->GetEntry());
+               DcTargetExclusionRegistry::IsExcluded(bot, mapId, picked->GetEntry()) &&
+               DcTestRunsOnly::Allows(bot);
     }
 }
 

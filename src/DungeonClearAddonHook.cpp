@@ -28,6 +28,7 @@
 #include "PlayerbotAI.h"
 
 #include "DcModuleEnable.h"
+#include "DcTestRunsOnly.h"
 #include "DungeonClearDispatch.h"
 #include "StringFormat.h"
 #include "Util/DcSpectator.h"
@@ -293,6 +294,12 @@ public:
         // button stays in sync regardless of whether a tank bot is present.
         if (subCmd == "status")
             SendSpectateState(player);
+
+        if (subCmd == "on" && DcTestRunsOnly::Enabled())
+        {
+            SendAddonError(player, DcTestRunsOnly::RefusalText());
+            return;
+        }
 
         // Map subcommand strings to action names.
         std::string action;

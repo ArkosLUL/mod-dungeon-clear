@@ -19,6 +19,8 @@
 
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 
+#include "TestRun/DcTestComp.h"
+#include "TestRun/DcTestDifficulty.h"
 #include "TestRun/DcTestDriver.h"
 #include "TestRun/DcTestDungeonRegistry.h"
 #include "TestRun/DcTestPlanSummary.h"
@@ -54,10 +56,11 @@ namespace
     // An endless plan's summary lists only its most recent runs.
     constexpr std::size_t kEndlessRunIdCap = 200;
 
-    // Canonicalize each entry's token, apply the heroic gate, and fill the
+    // Canonicalize each entry's token, apply the difficulty gate, and fill the
     // catalogue-derived fields. raidDefaultSize: a pool= plan launches raid
     // entries at the catalogue default size (size 0 would field the classic
-    // 5-man comp); a positional plan keeps the size= it was given.
+    // 5-man comp); a positional plan keeps the size= it was given. An entry
+    // with a raid difficulty and no size fills that difficulty, either way.
     bool ResolvePool(std::vector<DcTestPlan::PoolEntry>& pool, bool raidDefaultSize,
                      std::string* err)
     {
@@ -73,16 +76,21 @@ namespace
 
             // Same gate as DcTestRunManager::Start — reject up front so the
             // plan doesn't burn its launch budget on runs that can never start.
-            if (e.heroic && row->heroicLevel == 0)
+            DcTestDifficulty::Resolved const difficulty =
+                DcTestDungeonRegistry::ResolveDifficulty(*row, e.heroic, e.diff);
+            if (!difficulty.err.empty())
             {
-                *err = "'" + std::string(row->token) +
-                       "' has no heroic mode (classic dungeons have none)";
+                *err = difficulty.err;
                 return false;
             }
 
             MapEntry const* mapEntry = sMapStore.LookupEntry(row->mapId);
             bool const raid = mapEntry && mapEntry->IsRaid();
-            if (raid && raidDefaultSize)
+            if (raid && e.diff && e.size == 0)
+                e.size = DcTestDifficulty::DefaultSize(
+                    0, e.diff, DcTestDungeonRegistry::MaxPlayers(*row, difficulty.value),
+                    static_cast<uint32>(DcTestComp::kMaxPartySize));
+            else if (raid && raidDefaultSize)
                 e.size = std::min(DcTestDungeonRegistry::kRaidDefaultSize,
                                   DcTestDungeonRegistry::RaidSizeMax(
                                       DcTestDungeonRegistry::MaxPlayers(*row)));
@@ -156,6 +164,7 @@ bool DcTestPlanManager::Start(DcTestPlan::Spec spec, Player* gm, std::string* ms
         only.token = spec.dungeonToken;
         only.heroic = spec.heroic;
         only.size = spec.size;
+        only.diff = spec.diff;
         spec.pool = {only};
     }
     std::string err;
@@ -199,6 +208,7 @@ bool DcTestPlanManager::Start(DcTestPlan::Spec spec, Player* gm, std::string* ms
         es.token = e.token;
         es.heroic = e.heroic;
         es.size = e.size;
+        es.diff = e.diff;
         if (spec.endless)
             es.acc = DcTestPlanSummary::Accumulator(kEndlessRunIdCap);
     }
@@ -209,15 +219,17 @@ bool DcTestPlanManager::Start(DcTestPlan::Spec spec, Player* gm, std::string* ms
 
     LOG_INFO("playerbots.dungeonclear",
              "TESTPLAN START {} dungeon={} total={} concurrent={} level={} heroic={} seedBase={} "
-             "gear={} gm={}",
+             "gear={} gm={} diff={}",
              spec.planId, target, totalText, spec.concurrent, spec.level,
              spec.heroic ? 1 : 0, spec.seedBase, DcTestGearTiers::Describe(spec.gear),
-             gm ? gm->GetName() : "<pending test driver>");
+             gm ? gm->GetName() : "<pending test driver>",
+             spec.diff ? DcTestDifficulty::Token(*spec.diff) : "-");
 
     if (msg)
         *msg = Acore::StringFormat("Test plan started: {} {}{} total={} concurrent={} gear={}{}{}{}",
                                    spec.planId, target,
-                                   spec.heroic ? std::string(" (heroic)") : std::string(),
+                                   spec.isPool ? std::string()
+                                               : DcTestDifficulty::Label(spec.heroic, spec.diff),
                                    totalText, spec.concurrent,
                                    DcTestGearTiers::Describe(spec.gear),
                                    spec.isPool ? std::string(spec.pick == DcTestPlan::PickMode::Bag
@@ -389,6 +401,7 @@ bool DcTestPlanManager::Edit(DcTestPlan::EditSpec const& edit, std::string* msg)
                 it->second.token = e.token;
                 it->second.heroic = e.heroic;
                 it->second.size = e.size;
+                it->second.diff = e.diff;
                 if (plan->spec.endless)
                     it->second.acc = DcTestPlanSummary::Accumulator(kEndlessRunIdCap);
             }
@@ -424,7 +437,7 @@ void DcTestPlanManager::StopAll(std::string const& reason)
 std::string DcTestPlanManager::PlanLabel(Plan const& plan)
 {
     if (!plan.spec.isPool)
-        return plan.spec.dungeonToken + (plan.spec.heroic ? " (heroic)" : "");
+        return plan.spec.dungeonToken + DcTestDifficulty::Label(plan.spec.heroic, plan.spec.diff);
     return "pool=" + PoolText(plan.spec.pool);
 }
 
@@ -473,7 +486,7 @@ std::vector<DcTestRunLive::PlanSnapshot> DcTestPlanManager::Snapshots() const
         s.failed = plan.counters.failed;
         s.activeNow = plan.counters.activeNow;
         s.concurrent = plan.spec.concurrent;
-        s.heroic = plan.spec.heroic;
+        s.heroic = plan.spec.heroic || (plan.spec.diff && DcTestDifficulty::IsHeroic(*plan.spec.diff));
         s.state = plan.stopping          ? "draining"
                   : plan.paused          ? (plan.pauseReason.empty() ? "paused"
                                                                      : "paused: " + plan.pauseReason)
@@ -491,7 +504,7 @@ std::vector<DcTestRunLive::PlanSnapshot> DcTestPlanManager::Snapshots() const
             {
                 DcTestRunLive::PlanPoolEntry pe;
                 pe.token = e.token;
-                pe.heroic = e.heroic;
+                pe.heroic = e.heroic || (e.diff && DcTestDifficulty::IsHeroic(*e.diff));
                 pe.size = e.size;
                 auto const it = plan.entries.find(e.Key());
                 if (it != plan.entries.end())
@@ -644,7 +657,7 @@ void DcTestPlanManager::TickPlan(Plan& plan, uint32 diff)
     bool const ok = DcTestRunManager::Instance().Start(gm, entry.token,
                                                        plan.spec.level, seed, entry.heroic,
                                                        plan.spec.gear, &msg, plan.spec.planId,
-                                                       &err, &runId, entry.size);
+                                                       &err, &runId, entry.size, entry.diff);
     if (ok)
     {
         ++plan.counters.launched;
@@ -780,6 +793,7 @@ void DcTestPlanManager::WriteSummary(Plan const& plan, bool checkpoint, uint64 n
     h.concurrent = plan.spec.concurrent;
     h.level = plan.spec.level;
     h.heroic = plan.spec.heroic;
+    h.difficulty = plan.spec.diff ? DcTestDifficulty::Token(*plan.spec.diff) : "";
     h.seedBase = plan.spec.seedBase;
     h.size = plan.spec.size;
     h.gearIlvl = plan.spec.gear.ilvl;
@@ -803,7 +817,8 @@ void DcTestPlanManager::WriteSummary(Plan const& plan, bool checkpoint, uint64 n
             auto const it = plan.entries.find(e.Key());
             if (it == plan.entries.end())
                 continue;
-            pool.push_back({e.token, e.heroic, e.size, true, it->second.acc.Build()});
+            pool.push_back({e.token, e.heroic, e.size, true, it->second.acc.Build(),
+                            e.diff ? DcTestDifficulty::Token(*e.diff) : ""});
         }
         for (auto const& entry : plan.entries)
         {
@@ -812,7 +827,8 @@ void DcTestPlanManager::WriteSummary(Plan const& plan, bool checkpoint, uint64 n
             bool const inPool = std::any_of(plan.spec.pool.begin(), plan.spec.pool.end(),
                                             [&](DcTestPlan::PoolEntry const& e) { return e.Key() == key; });
             if (!inPool && es.launched)
-                pool.push_back({es.token, es.heroic, es.size, false, es.acc.Build()});
+                pool.push_back({es.token, es.heroic, es.size, false, es.acc.Build(),
+                                es.diff ? DcTestDifficulty::Token(*es.diff) : ""});
         }
     }
     DcTestPlanSummary::Append(h, stats, pool);

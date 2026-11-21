@@ -4,6 +4,8 @@
 
 #include "BetterLootRollAction.h"
 
+#include "DcTestRunsOnly.h"
+
 #include <utility>
 #include <vector>
 
@@ -102,15 +104,20 @@ bool DungeonClearBetterLootRollAction::isUseful()
 {
     // Only intercept self-bots (master == bot). A bot driven for a separate
     // human master keeps stock rolling — its vote is its own GUID, no conflict.
-    if (DcPlayerbotCompat::IsSelfBot(bot) && DcSettings::GetBool(bot, "BetterLootRolling"))
+    if (DcPlayerbotCompat::IsSelfBot(bot) && BetterRollingOn())
         return false;  // bot-self: cast no vote so the human gets to roll
 
     return LootRollAction::isUseful();
 }
 
+bool DungeonClearBetterLootRollAction::BetterRollingOn() const
+{
+    return DcSettings::GetBool(bot, "BetterLootRolling") && DcTestRunsOnly::Allows(bot);
+}
+
 bool DungeonClearBetterLootRollAction::Execute(Event event)
 {
-    if (!DcSettings::GetBool(bot, "BetterLootRolling"))
+    if (!BetterRollingOn())
         return LootRollAction::Execute(event);
 
     // The self-bot suppression isUseful() already applies, repeated here

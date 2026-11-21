@@ -6,6 +6,7 @@
 #include "DungeonClearPartyMemberToHealValue.h"
 
 #include "Creature.h"
+#include "DcTestRunsOnly.h"
 #include "Playerbots.h"
 
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
@@ -17,6 +18,8 @@ Unit* DungeonClearPartyMemberToHealValue::Calculate()
     // raid/party rules, pets, charms, focus-heal-targets). This is exactly what a
     // non-DC bot would heal, and what a DC bot heals when no escort is running.
     Unit* stock = PartyMemberToHeal::Calculate();
+    if (!DcTestRunsOnly::Allows(bot))
+        return stock;
 
     Creature* escortee = DcLeaderSignal::GetLeaderEscortee(bot);
     if (!escortee || !escortee->IsAlive())

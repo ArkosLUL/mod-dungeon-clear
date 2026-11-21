@@ -48,7 +48,7 @@ bool DcTestRunManager::Start(Player* gm, std::string const& dungeonToken,
                              uint32 levelOverride, uint32 seed, bool heroic,
                              DcTestGearTiers::Spec const& gear, std::string* msg,
                              std::string const& planId, StartErr* errOut, std::string* runIdOut,
-                             uint32 size)
+                             uint32 size, std::optional<DcTestDifficulty::Raid> raidDiff)
 {
     if (errOut)
         *errOut = StartErr::None;
@@ -67,20 +67,22 @@ bool DcTestRunManager::Start(Player* gm, std::string const& dungeonToken,
         return fail(StartErr::UnknownDungeon,
                     "unknown dungeon '" + dungeonToken + "' — see .dc test list");
 
-    // heroicLevel 0 = heroic not offered: only classic dungeons, which have no
-    // heroic difficulty at all (TBC rows run at 70, WotLK at 80).
-    if (heroic && row->heroicLevel == 0)
-        return fail(StartErr::UnknownDungeon,
-                    "'" + std::string(row->token) + "' has no heroic mode (classic dungeons have none)");
+    DcTestDifficulty::Resolved const difficulty =
+        DcTestDungeonRegistry::ResolveDifficulty(*row, heroic, raidDiff);
+    if (!difficulty.err.empty())
+        return fail(StartErr::UnknownDungeon, difficulty.err);
 
-    // The instance's own player cap (Karazhan 10, Gruul 25): the core refuses
-    // entry past it, so an oversized run would strand the overflow at the door.
+    // The instance's own player cap at this difficulty (Karazhan 10, Gruul 25,
+    // Ulduar 10 or 25 by diff=): the core refuses entry past it, so an
+    // oversized run would strand the overflow at the door.
+    uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row, difficulty.value);
+    size = DcTestDifficulty::DefaultSize(size, raidDiff, cap, static_cast<uint32>(DcTestComp::kMaxPartySize));
     uint32 const runSize = size ? size : static_cast<uint32>(DcTestComp::kPartySize);
-    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row);
-        !DcTestDungeonRegistry::SizeFits(runSize, cap))
+    if (!DcTestDungeonRegistry::SizeFits(runSize, cap))
         return fail(StartErr::UnknownDungeon,
                     "'" + std::string(row->token) + "' admits at most " + std::to_string(cap) +
-                    " players (size=" + std::to_string(runSize) + ")");
+                    " players" + DcTestDifficulty::Label(false, raidDiff) +
+                    " (size=" + std::to_string(runSize) + ")");
 
     if (!gm || !GET_PLAYERBOT_MGR(gm))
         return fail(StartErr::NoMgr, "no playerbot manager on this account");
@@ -101,7 +103,7 @@ bool DcTestRunManager::Start(Player* gm, std::string const& dungeonToken,
     std::string err;
     std::unique_ptr<DcTestRunJob> job =
         DcTestRunJob::Create(gm, *row, levelOverride, seed, size, heroic, gear, _reservedGuids,
-                             planId, &err);
+                             planId, &err, raidDiff);
     if (!job)
         return fail(StartErr::PoolExhausted, err);
 
@@ -110,8 +112,7 @@ bool DcTestRunManager::Start(Player* gm, std::string const& dungeonToken,
 
     // Reserve the slot guids for the life of the run (covers both the async
     // login and the async logout windows — released only at job erase).
-    for (ObjectGuid const& g : job->BotGuids())
-        _reservedGuids.insert(g);
+    Reserve(job->BotGuids());
 
     std::string const started = "Test run started: " + job->StatusLine();
     {
@@ -145,7 +146,7 @@ bool DcTestRunManager::StartLab(Player* gm, std::string const& dungeonToken, uin
         return fail(StartErr::UnknownDungeon, "unknown dungeon '" + dungeonToken + "' — see .dc test list");
     if (heroic && row->heroicLevel == 0)
         return fail(StartErr::UnknownDungeon, "'" + std::string(row->token) + "' has no heroic mode");
-    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row);
+    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row, heroic ? 1u : 0u);
         !DcTestDungeonRegistry::SizeFits(static_cast<uint32>(comp.size()), cap))
         return fail(StartErr::UnknownDungeon, "'" + std::string(row->token) + "' admits at most " +
                                                   std::to_string(cap) + " players");
@@ -164,8 +165,7 @@ bool DcTestRunManager::StartLab(Player* gm, std::string const& dungeonToken, uin
         return fail(StartErr::PoolExhausted, err);
     if (runIdOut)
         *runIdOut = job->RunId();
-    for (ObjectGuid const& g : job->BotGuids())
-        _reservedGuids.insert(g);
+    Reserve(job->BotGuids());
     std::string const started = "Lab party started: " + job->StatusLine();
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
@@ -179,7 +179,8 @@ bool DcTestRunManager::StartLab(Player* gm, std::string const& dungeonToken, uin
 bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
                                    std::string const& partySpec, bool heroic, std::string* msg,
                                    std::string const& planId, StartErr* errOut,
-                                   std::string* runIdOut)
+                                   std::string* runIdOut,
+                                   std::optional<DcTestDifficulty::Raid> raidDiff)
 {
     if (errOut)
         *errOut = StartErr::None;
@@ -198,9 +199,10 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
         return fail(StartErr::UnknownDungeon,
                     "unknown dungeon '" + dungeonToken + "' — see .dc test list");
 
-    if (heroic && row->heroicLevel == 0)
-        return fail(StartErr::UnknownDungeon,
-                    "'" + std::string(row->token) + "' has no heroic mode (classic dungeons have none)");
+    DcTestDifficulty::Resolved const difficulty =
+        DcTestDungeonRegistry::ResolveDifficulty(*row, heroic, raidDiff);
+    if (!difficulty.err.empty())
+        return fail(StartErr::UnknownDungeon, difficulty.err);
 
     if (!gm || !GET_PLAYERBOT_MGR(gm))
         return fail(StartErr::NoMgr, "no playerbot manager on this account");
@@ -218,11 +220,12 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
     if (parsed.kind != DcTestRoster::Kind::Ok)
         return fail(StartErr::BadRoster, parsed.detail);
 
-    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row);
+    if (uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row, difficulty.value);
         !DcTestDungeonRegistry::SizeFits(parsed.members.size(), cap))
         return fail(StartErr::BadRoster,
                     "'" + std::string(row->token) + "' admits at most " + std::to_string(cap) +
-                    " players (the roster names " + std::to_string(parsed.members.size()) + ")");
+                    " players" + DcTestDifficulty::Label(false, raidDiff) + " (the roster names " +
+                    std::to_string(parsed.members.size()) + ")");
 
     std::vector<DcTestRunJob::RosterEntry> roster;
     roster.reserve(parsed.members.size());
@@ -267,15 +270,14 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
 
     std::string err;
     std::unique_ptr<DcTestRunJob> job =
-        DcTestRunJob::CreateFromRoster(gm, *row, heroic, roster, planId, &err);
+        DcTestRunJob::CreateFromRoster(gm, *row, heroic, roster, planId, &err, raidDiff);
     if (!job)
         return fail(StartErr::BadRoster, err);
 
     if (runIdOut)
         *runIdOut = job->RunId();
 
-    for (ObjectGuid const& g : job->BotGuids())
-        _reservedGuids.insert(g);
+    Reserve(job->BotGuids());
 
     std::string const started = "Test run started: " + job->StatusLine();
     {
@@ -435,6 +437,13 @@ bool DcTestRunManager::Stop(std::string const& selector, std::string* msg)
     return true;
 }
 
+void DcTestRunManager::Reserve(std::vector<ObjectGuid> const& guids)
+{
+    std::lock_guard<std::mutex> lock(_reservedMutex);
+    for (ObjectGuid const& g : guids)
+        _reservedGuids.insert(g);
+}
+
 std::string DcTestRunManager::ListActiveRuns() const
 {
     std::string out;
@@ -542,8 +551,11 @@ void DcTestRunManager::Tick(uint32 diff)
                     DcTestPlanManager::Instance().OnRunFinished((*it)->PlanId(),
                                                                 std::move(outcome));
                 }
-                for (ObjectGuid const& g : (*it)->BotGuids())
-                    _reservedGuids.erase(g);
+                {
+                    std::lock_guard<std::mutex> reservedLock(_reservedMutex);
+                    for (ObjectGuid const& g : (*it)->BotGuids())
+                        _reservedGuids.erase(g);
+                }
                 it = _runs.erase(it);
             }
             else

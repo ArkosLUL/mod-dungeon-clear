@@ -179,7 +179,9 @@ namespace DcTestPlanSummary
         // 5: added the campaign's gear ceiling (gearIlvl/gearQuality)
         // 6: pool plans — `endless`, `checkpoint`, `pick`, per-entry `pool`
         //    stats, `runIdsRecent`
-        std::uint32_t schema = 6;
+        // 7: added difficulty (a raid plan's diff= token), plan-wide and per
+        //    pool entry
+        std::uint32_t schema = 7;
         std::string planId;
         std::string dungeon;
         std::string dungeonName;
@@ -187,6 +189,7 @@ namespace DcTestPlanSummary
         std::uint32_t concurrent = 0;
         std::uint32_t level = 0;
         bool heroic = false;
+        std::string difficulty;      // diff= token, "" = none
         std::uint32_t seedBase = 0;
         std::uint32_t size = 0;      // 0 = classic 5-man comp
         // Gear ceiling asked for, as typed rather than resolved: 0 = "whatever
@@ -217,6 +220,7 @@ namespace DcTestPlanSummary
         std::uint32_t size = 0;
         bool inPool = true;       // false: edited out of the pool, still has runs
         Stats stats;
+        std::string difficulty;   // diff= token, "" = none; last for positional inits
     };
 
     // `pool` empty = a single-dungeon plan: the line carries no "pool" key.

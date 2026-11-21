@@ -24,9 +24,11 @@
 #include "StringFormat.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <sstream>
 #include <unordered_map>
 #include <vector>
@@ -34,10 +36,12 @@
 #include "PlayerbotAIConfig.h"
 
 #include "DcModuleEnable.h"
+#include "DcTestRunsOnly.h"
 #include "DungeonClearDispatch.h"
 #include "BgQueueFill/DcBgQueueFillManager.h"
 #include "DungeonQueueFill/DcDungeonQueueFillManager.h"
 #include "Lab/DcLabManager.h"
+#include "TestRun/DcTestDifficulty.h"
 #include "TestRun/DcTestDriver.h"
 #include "TestRun/DcTestDungeonRegistry.h"
 #include "TestRun/DcTestGearTiers.h"
@@ -379,7 +383,16 @@ public:
     // `.dc on [wing]` — the optional wing (lbrs / ubrs, brd-db / brd-uc) picks the
     // half of a map whose wings are chosen per run (Blackrock Spire/Depths).
     // `.dc wing [wing]` shows or changes it without toggling the run.
-    static bool HandleOn(ChatHandler* handler, Optional<std::string> wing) { return RunDcCommand(handler, "dc on", wing ? *wing : ""); }
+    static bool HandleOn(ChatHandler* handler, Optional<std::string> wing)
+    {
+        // The harness starts its own runs through the action, never this command.
+        if (DcModule::IsEnabled() && DcTestRunsOnly::Enabled())
+        {
+            handler->SendSysMessage(DcTestRunsOnly::RefusalText());
+            return true;
+        }
+        return RunDcCommand(handler, "dc on", wing ? *wing : "");
+    }
     static bool HandleOff(ChatHandler* handler)    { return RunDcCommand(handler, "dc off"); }
     static bool HandleSkip(ChatHandler* handler)   { return RunDcCommand(handler, "dc skip"); }
     static bool HandlePause(ChatHandler* handler)  { return RunDcCommand(handler, "dc pause"); }
@@ -429,15 +442,17 @@ public:
             return true;
 
         static constexpr char const* kUsage =
-            "Usage: .dc test start <dungeon> [heroic] [size=N|10|25] [level=N] [seed=N] "
-            "[ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [trace=1]\n"
-            "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [trace=1]";
+            "Usage: .dc test start <dungeon> [heroic] [diff=10n|10h|25n|25h] [size=N|10|25] [level=N] "
+            "[seed=N] [ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [trace=1]\n"
+            "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [diff=...] [trace=1]\n"
+            "heroic is for 5-man dungeons; a raid takes diff=, which also sets its default size.";
 
         std::string token;
         std::string party;
         uint32 level = 0;
         uint32 seed = 0;  // 0 = roll a random comp; seed=N replays a specific one
         uint32 size = 0;  // 0 = classic 5-man; size=N (or bare 10/25) fields a raid comp
+        std::optional<DcTestDifficulty::Raid> raidDiff;
         DcTestGearTiers::Spec gear;
         bool heroic = false;
         bool trace = false;  // Pull Lab trace + oracles (lab_traces/<runId>.jsonl)
@@ -473,6 +488,15 @@ public:
                 party = word.substr(6);
             else if (word.rfind("size=", 0) == 0)
                 size = static_cast<uint32>(std::strtoul(word.c_str() + 5, nullptr, 10));
+            else if (word.rfind("diff=", 0) == 0)
+            {
+                raidDiff = DcTestDifficulty::Parse(word.substr(5));
+                if (!raidDiff)
+                {
+                    handler->SendSysMessage("diff must be 10n, 10h, 25n or 25h.");
+                    return true;
+                }
+            }
             else if (word == "heroic")
                 heroic = true;
             else if (word.rfind("trace=", 0) == 0)
@@ -511,7 +535,8 @@ public:
                     "roster is the comp (its length is the size).");
                 return true;
             }
-            DcTestRunManager::Instance().StartRoster(issuer, token, party, heroic, &msg, "", nullptr, &runId);
+            DcTestRunManager::Instance().StartRoster(issuer, token, party, heroic, &msg, "", nullptr, &runId,
+                                                     raidDiff);
         }
         else
         {
@@ -521,7 +546,7 @@ public:
                 return true;
             }
             DcTestRunManager::Instance().Start(issuer, token, level, seed, heroic, gear, &msg,
-                                               "", nullptr, &runId, size);
+                                               "", nullptr, &runId, size, raidDiff);
         }
         if (trace && !runId.empty() && DcTestRunManager::Instance().EnableTrace(runId))
             msg += " [trace armed: oracles scored at teardown]";
@@ -1157,16 +1182,26 @@ public:
         if (DcDisabledNotice(handler))
             return true;
 
-        handler->SendSysMessage("Supported test dungeons (.dc test start <token> [heroic]):");
+        handler->SendSysMessage(
+            "Supported test dungeons (.dc test start <token> [heroic], raids [diff=10n|10h|25n|25h]):");
         for (DcTestDungeonRegistry::Row const& row : DcTestDungeonRegistry::All())
+        {
+            std::string diffs;
+            std::array<bool, 4> const offered = DcTestDungeonRegistry::RaidDifficultiesOf(row);
+            for (DcTestDifficulty::Raid d : {DcTestDifficulty::Raid::Normal10, DcTestDifficulty::Raid::Heroic10,
+                                             DcTestDifficulty::Raid::Normal25, DcTestDifficulty::Raid::Heroic25})
+                if (offered[DcTestDifficulty::Value(d)])
+                    diffs += (diffs.empty() ? ", diff " : "|") + std::string(DcTestDifficulty::Token(d));
             handler->SendSysMessage(Acore::StringFormat(
-                "  {:<16} {} (map {}, level {}{}{})", row.token, row.name, row.mapId,
+                "  {:<16} {} (map {}, level {}{}{}{})", row.token, row.name, row.mapId,
                 row.recommendedLevel,
                 row.heroicLevel ? Acore::StringFormat(", heroic {}", row.heroicLevel)
                                 : std::string(),
+                diffs,
                 DcTestDungeonRegistry::IsScenario(row)
                     ? Acore::StringFormat(", scenario of {}", row.scenarioOf)
                     : std::string()));
+        }
         return true;
     }
 

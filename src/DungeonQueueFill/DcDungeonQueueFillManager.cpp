@@ -17,6 +17,7 @@
 #include "Playerbots.h"
 
 #include "DcModuleEnable.h"
+#include "DcTestRunsOnly.h"
 #include "DungeonQueueFill/DcDungeonQueueFillJob.h"
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 
@@ -64,6 +65,8 @@ std::string DcDungeonQueueFillManager::RefuseReason(Player* player,
         return "module disabled";
     if (!DcSettings::GetBool(ObjectGuid::Empty, "DungeonQueueFill.Enable"))
         return "DungeonQueueFill.Enable is off";
+    if (DcTestRunsOnly::Enabled())
+        return "TestRunsOnly is on";
 
     // A bot queueing is the stock RandomBotJoinLfg behaviour and none of our
     // business; filling around one would also let two fills chase each other.
@@ -358,7 +361,7 @@ void DcDungeonQueueFillManager::Tick(std::uint32_t diff)
     // Turning the feature off mid-flight releases what is in flight rather
     // than stranding logged-in bots in a queue nobody is watching.
     if (!DcModule::IsEnabled() ||
-        !DcSettings::GetBool(ObjectGuid::Empty, "DungeonQueueFill.Enable"))
+        !DcSettings::GetBool(ObjectGuid::Empty, "DungeonQueueFill.Enable") || DcTestRunsOnly::Enabled())
     {
         _deferred.clear();
         ReleaseAll("feature turned off mid-flight");
@@ -382,6 +385,8 @@ std::string DcDungeonQueueFillManager::StatusText() const
     bool const on = DcSettings::GetBool(ObjectGuid::Empty, "DungeonQueueFill.Enable");
     if (!on)
         return "dungeon queue fill is OFF (DungeonClear.DungeonQueueFill.Enable = 0)";
+    if (DcTestRunsOnly::Enabled())
+        return "dungeon queue fill is OFF (DungeonClear.TestRunsOnly = 1)";
 
     // Deferred players are reported even when nothing is in flight: "ON, no
     // fills" while somebody sits refused in the queue is the exact report that

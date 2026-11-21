@@ -5,7 +5,10 @@
 
 #include "DcStrategyGate.h"
 #include "DcModuleEnable.h"
+#include "DcTestRunsOnly.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
+
+#include <string>
 
 #include "Map.h"
 #include "ObjectAccessor.h"
@@ -37,13 +40,14 @@ namespace
     //     follow-tank teardown tick.
     // Both are gated so the common case (a bot that never ran DC) does no work and
     // emits no addon chatter.
-    void TeardownOnStrip(PlayerbotAI* botAI, Player* bot)
+    void TeardownOnStrip(PlayerbotAI* botAI, Player* bot, bool inDungeon)
     {
         AiObjectContext* ctx = botAI->GetAiObjectContext();
 
         if (DcRun::Of(ctx).enabled)
             DcActionShared::DisableDungeonClear(
-                botAI, "Left the dungeon \xe2\x80\x94 dungeon clear disabled.");
+                botAI, inDungeon ? std::string(DcTestRunsOnly::RefusalText())
+                                 : std::string("Left the dungeon \xe2\x80\x94 dungeon clear disabled."));
 
         ObjectGuid& followed =
             ctx->GetValue<ObjectGuid>(DcKey::FollowedTank)->RefGet();
@@ -76,6 +80,7 @@ namespace DcStrategyGate
 
         Map* map = bot->GetMap();
         bool const inDungeon = map && map->IsDungeon();
+        bool const wanted = inDungeon && DcTestRunsOnly::Allows(bot);
 
         bool const hasNon = botAI->HasStrategy(kNonCombat, BOT_STATE_NON_COMBAT);
         bool const hasCmb = botAI->HasStrategy(kCombat, BOT_STATE_COMBAT);
@@ -89,7 +94,7 @@ namespace DcStrategyGate
         // Per-engine decision via the pure kernel. The two engines are installed
         // and stripped together, but each is checked independently so a partial
         // state (e.g. a reset that rebuilt only one engine) self-heals.
-        Plan const plan = MakePlan(inDungeon, hasNon, hasCmb, strayInCmb, strayInNon);
+        Plan const plan = MakePlan(wanted, hasNon, hasCmb, strayInCmb, strayInNon);
 
         if (plan.nonCombat == Action::None && plan.combat == Action::None &&
             !plan.stripStrayInCombat && !plan.stripStrayInNonCombat)
@@ -98,7 +103,7 @@ namespace DcStrategyGate
         // Run the strip cleanup once, before removing any strategy, so the run
         // state is torn down while its values/actions still exist.
         if (plan.teardown)
-            TeardownOnStrip(botAI, bot);
+            TeardownOnStrip(botAI, bot, inDungeon);
 
         switch (plan.nonCombat)
         {
@@ -129,7 +134,7 @@ namespace DcStrategyGate
             return;
 
         Map* map = bot->GetMap();
-        if (!map || !map->IsDungeon())
+        if (!map || !map->IsDungeon() || !DcTestRunsOnly::Allows(bot))
             return;
 
         // Eat/drink. A bot inside a dungeon that is missing playerbots' `food`

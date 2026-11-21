@@ -165,7 +165,9 @@ namespace DcTestRunRecord
         //     compare them with a full-dungeon run of the same map.
         // 14: added loot (rare-or-better items received, and how: need/greed
         //     roll or a direct pickup).
-        std::uint32_t schema = 14;
+        // 15: added difficulty (a raid run's diff= token), and `heroic` now
+        //     also reads true for a 10h/25h raid run.
+        std::uint32_t schema = 15;
         std::string runId;
         std::string planId;       // owning `.dc test plan`, "" for ad-hoc runs
         std::string dungeon;      // registry token
@@ -174,7 +176,8 @@ namespace DcTestRunRecord
         std::uint32_t mapId = 0;
         std::uint32_t instanceId = 0;
         std::uint32_t level = 0;  // requested level
-        bool heroic = false;      // run at DUNGEON_DIFFICULTY_HEROIC
+        bool heroic = false;      // 5-man heroic, or a 10h/25h raid
+        std::string difficulty;   // "10n" | "10h" | "25n" | "25h"; "" = no diff=
         // Party size the run fielded (raid-support Plan D). 0 in pre-11
         // records; read comp[].length there.
         std::uint32_t size = 0;

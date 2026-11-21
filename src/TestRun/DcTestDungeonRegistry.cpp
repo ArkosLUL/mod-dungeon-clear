@@ -20,6 +20,7 @@
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 
 #include "TestRun/DcTestComp.h"
+#include "TestRun/DcTestDifficulty.h"
 #include "TestRun/DcTestGearTiers.h"
 #include "TestRun/DcTestRunRecord.h"
 #include "Util/DcPlayerbotsConfig.h"
@@ -126,10 +127,12 @@ namespace DcTestDungeonRegistry
             { "hor",             "Halls of Reflection",           668,  5239.01f,  1932.64f,  707.70f, 0.801f, 80, "", 80 },
 
             // --- RAIDS (raid-support Plan D/E). Entrances are the world-DB
-            // areatrigger targets (MC 2886, BWL 3726, Gruul 4535, Kara 4131); no heroic
-            // mode (heroicLevel stays 0 — a raid's size is its difficulty); a
-            // raid run picks its size via `size=` (default 10 for iteration
-            // speed — see the raid-support plan). Classic rows run at 60.
+            // areatrigger targets (MC 2886, BWL 3726, Gruul 4535, Kara 4131);
+            // heroicLevel stays 0 on every raid row: a raid's difficulty and size
+            // come from `diff=` (DcTestDifficulty), checked against the map's own
+            // MapDifficulty rows. Without diff= a raid run is difficulty 0 and
+            // picks its size via `size=` (default 10 for iteration speed — see the
+            // raid-support plan). Classic rows run at 60.
             { "mc",              "Molten Core",                   409,  1091.89f,  -466.99f, -105.08f, 3.142f, 60, "" },
             { "bwl",             "Blackwing Lair",                469, -7673.03f, -1106.08f,  396.65f, 0.178f, 60, "" },
             // The other classic raids, from the same table (ZG 3928, AQ20 4008,
@@ -163,6 +166,10 @@ namespace DcTestDungeonRegistry
             // trigger (the chess objective plays the game instead), and
             // Nightbane lands only after the urn.
             { "kara",            "Karazhan",                      532, -11100.00f, -2003.98f,   49.89f, 0.577f, 70, "" },
+            // WotLK raids at 80, areatriggers 5379 (Ulduar) and 5503 (Trial of the
+            // Crusader). `toc` is already Trial of the Champion, hence `totc`.
+            { "uld",             "Ulduar",                        603,  -914.04f,  -148.98f,  463.14f, 6.280f, 80, "" },
+            { "totc",            "Trial of the Crusader",         649,   563.61f,    80.68f,  395.20f, 1.590f, 80, "" },
 
             // --- SCENARIOS (Karazhan chess plan, T1). A scenario is a slice of
             // a parent row: an in-map drop point, a focus roster and (usually)
@@ -354,13 +361,32 @@ namespace DcTestDungeonRegistry
         return mapEntry ? mapEntry->Expansion() : 0u;
     }
 
-    std::uint32_t MaxPlayers(Row const& row)
+    std::uint32_t MaxPlayers(Row const& row, std::uint32_t difficulty)
     {
-        if (MapDifficulty const* diff = GetMapDifficultyData(row.mapId, Difficulty(0)))
+        if (MapDifficulty const* diff = GetMapDifficultyData(row.mapId, Difficulty(difficulty)))
             if (diff->maxPlayers)
                 return diff->maxPlayers;
         MapEntry const* mapEntry = sMapStore.LookupEntry(row.mapId);
         return mapEntry ? mapEntry->maxPlayers : 0u;
+    }
+
+    std::array<bool, 4> RaidDifficultiesOf(Row const& row)
+    {
+        std::array<bool, 4> out{};
+        MapEntry const* mapEntry = sMapStore.LookupEntry(row.mapId);
+        if (!mapEntry || !mapEntry->IsRaid())
+            return out;
+        for (std::size_t d = 0; d < out.size(); ++d)
+            out[d] = GetMapDifficultyData(row.mapId, Difficulty(d)) != nullptr;
+        return out;
+    }
+
+    DcTestDifficulty::Resolved ResolveDifficulty(Row const& row, bool heroic,
+                                                 std::optional<DcTestDifficulty::Raid> raidDiff)
+    {
+        MapEntry const* mapEntry = sMapStore.LookupEntry(row.mapId);
+        return DcTestDifficulty::Resolve(row.token, mapEntry && mapEntry->IsRaid(), row.heroicLevel != 0,
+                                         heroic, raidDiff, RaidDifficultiesOf(row));
     }
 
     std::vector<std::uint32_t> RaidSizePresets(std::uint32_t cap)
@@ -474,6 +500,18 @@ namespace DcTestDungeonRegistry
                     firstPreset = false;
                 }
                 s << "],\"defaultSize\":" << std::min(kRaidDefaultSize, RaidSizeMax(cap));
+                // The diff= tokens this map takes; sizeMax above is difficulty 0's.
+                s << ",\"difficulties\":[";
+                std::array<bool, 4> const offered = RaidDifficultiesOf(row);
+                bool firstDiff = true;
+                for (DcTestDifficulty::Raid d : {DcTestDifficulty::Raid::Normal10, DcTestDifficulty::Raid::Heroic10,
+                                                 DcTestDifficulty::Raid::Normal25, DcTestDifficulty::Raid::Heroic25})
+                    if (offered[DcTestDifficulty::Value(d)])
+                    {
+                        s << (firstDiff ? "" : ",") << '"' << DcTestDifficulty::Token(d) << '"';
+                        firstDiff = false;
+                    }
+                s << ']';
             }
             s << ",\"gear\":";
             appendLadder(s, row.mapId, row.recommendedLevel);

@@ -106,6 +106,10 @@ inline constexpr DcSettingDef kDcSettings[] =
     // addon override may reach.
     { "Enable",                DcType::Bool,   1,   0,   1,  false },
 
+    // 1: DC acts only on bots a live `.dc test` run holds (DcTestRunsOnly.h).
+    // Server-only, read live.
+    { "TestRunsOnly",          DcType::Bool,   0,   0,   1,  false },
+
     { "LootMinQuality",        DcType::UInt,   0,   0,   6,  true  },
 
     // Better Loot Rolling. Master toggle for a set of fixes to mod-playerbots'

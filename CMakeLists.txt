@@ -15,6 +15,12 @@
 
 AC_ADD_SCRIPT("${CMAKE_CURRENT_LIST_DIR}/src")
 
+# New files added: src/DcTestRunsOnly.{h,cpp}, TestRun/DcTestDifficulty.{h,cpp}
+#   (DungeonClear.TestRunsOnly: the module acts only on bots a live `.dc test`
+#    run holds. `diff=10n|10h|25n|25h` for raid test runs, checked against the
+#    map's MapDifficulty rows. Kernels pinned by t/TestTestDifficulty.cpp and
+#    t/TestTestRunsOnly.cpp.)
+
 # New files added: Data/HealLeashRegistry.{h,cpp}
 #   (per-map camp leash for the healer LOS reposition — Karazhan's Banquet Hall,
 #    where healers chasing DPS onto the ballroom floor aggroed idle packs.)

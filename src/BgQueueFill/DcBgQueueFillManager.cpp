@@ -27,6 +27,7 @@
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "BgQueueFill/DcBgQueueFillJob.h"
 #include "DcModuleEnable.h"
+#include "DcTestRunsOnly.h"
 #include "Util/DcPoolBots.h"
 
 namespace
@@ -107,6 +108,8 @@ std::string DcBgQueueFillManager::RefuseReason(Player* player, std::uint8_t aren
         return "module disabled";
     if (!DcSettings::GetBool(ObjectGuid::Empty, "BgQueueFill.Enable"))
         return "BgQueueFill.Enable is off";
+    if (DcTestRunsOnly::Enabled())
+        return "TestRunsOnly is on";
     if (arenaType || isRated)
         return "arena or rated queue";
 
@@ -533,7 +536,8 @@ void DcBgQueueFillManager::Tick(std::uint32_t diff)
     if (_jobs.empty() && _deferred.empty() && _pending.empty() && _configChecked)
         return;
 
-    bool const on = DcModule::IsEnabled() && DcSettings::GetBool(ObjectGuid::Empty, "BgQueueFill.Enable");
+    bool const on = DcModule::IsEnabled() && DcSettings::GetBool(ObjectGuid::Empty, "BgQueueFill.Enable") &&
+                    !DcTestRunsOnly::Enabled();
 
     // Once, the first tick the feature is on — the playerbots config is
     // certainly loaded by then, which it may not be at script registration.
@@ -586,6 +590,10 @@ std::string DcBgQueueFillManager::StatusText() const
 {
     if (!DcSettings::GetBool(ObjectGuid::Empty, "BgQueueFill.Enable"))
         return "battleground queue fill is OFF (DungeonClear.BgQueueFill.Enable = 0)" +
+               (_orphans.empty() ? std::string()
+                                 : ", " + std::to_string(_orphans.size()) + " released bot(s) awaiting logout");
+    if (DcTestRunsOnly::Enabled())
+        return "battleground queue fill is OFF (DungeonClear.TestRunsOnly = 1)" +
                (_orphans.empty() ? std::string()
                                  : ", " + std::to_string(_orphans.size()) + " released bot(s) awaiting logout");
 

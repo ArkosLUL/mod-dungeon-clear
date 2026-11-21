@@ -32,9 +32,9 @@ namespace DcTestPlan
         {
             out.ok = false;
             out.err = why +
-                " — usage: .dc test plan start <dungeon> [heroic] total=N [concurrent=N] [level=N]"
-                " [seed=N] [size=N] [ilvl=N|none] [quality=rare|epic|…]"
-                "  |  .dc test plan start pool=<dungeon[:heroic]>,… [total=0|N] [pick=bag|random]"
+                " — usage: .dc test plan start <dungeon> [heroic] [diff=10n|10h|25n|25h] total=N"
+                " [concurrent=N] [level=N] [seed=N] [size=N] [ilvl=N|none] [quality=rare|epic|…]"
+                "  |  .dc test plan start pool=<dungeon[:heroic|:25n|…]>,… [total=0|N] [pick=bag|random]"
                 " [concurrent=N] [level=N] [seed=N] [ilvl=…] [quality=…] [paused]";
             return out;
         };
@@ -110,6 +110,13 @@ namespace DcTestPlan
                 out.spec.gear.quality = q;
                 continue;
             }
+            if (key == "diff")
+            {
+                out.spec.diff = DcTestDifficulty::Parse(val);
+                if (!out.spec.diff)
+                    return usage("bad difficulty in '" + word + "' (10n|10h|25n|25h)");
+                continue;
+            }
 
             char* end = nullptr;
             unsigned long const n = std::strtoul(val.c_str(), &end, 10);
@@ -146,6 +153,8 @@ namespace DcTestPlan
                 return usage("pool= replaces the dungeon token ('" + out.spec.dungeonToken + "')");
             if (out.spec.heroic)
                 return usage("with pool= mark heroic per entry (uk:heroic)");
+            if (out.spec.diff)
+                return usage("with pool= mark the raid difficulty per entry (totc:25h)");
             // Each raid entry launches at its catalogue default size.
             if (sawSize)
                 return usage("size= does not apply to pool= (raid entries use their default size)");
@@ -200,13 +209,18 @@ namespace DcTestPlan
                 if (mode == "heroic" || mode == "hc")
                     e.heroic = true;
                 else if (mode != "normal")
-                    return fail("bad difficulty in pool entry '" + item + "' (:heroic or :hc)");
+                {
+                    e.diff = DcTestDifficulty::Parse(mode);
+                    if (!e.diff)
+                        return fail("bad difficulty in pool entry '" + item +
+                                    "' (:heroic or :hc, or :10n|:10h|:25n|:25h on a raid)");
+                }
             }
             if (e.token.empty())
                 return fail("empty dungeon in pool entry '" + item + "'");
 
             for (PoolEntry const& prev : out.entries)
-                if (prev.token == e.token && prev.heroic == e.heroic)
+                if (prev.Key() == e.Key())
                     return fail("duplicate pool entry '" + e.Key() + "'");
             out.entries.push_back(std::move(e));
 
@@ -225,8 +239,8 @@ namespace DcTestPlan
         auto usage = [&](std::string const& why) -> EditParse&
         {
             out.ok = false;
-            out.err = why + " — usage: .dc test plan edit <planId> [pool=<dungeon[:heroic]>,…"
-                            " | add=<dungeon[:heroic]>,…] [concurrent=N]";
+            out.err = why + " — usage: .dc test plan edit <planId> [pool=<dungeon[:heroic|:25n|…]>,…"
+                            " | add=<dungeon[:heroic|:25n|…]>,…] [concurrent=N]";
             return out;
         };
 

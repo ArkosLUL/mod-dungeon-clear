@@ -106,6 +106,8 @@ public:
     bool Execute(Event event) override;
 
 private:
+    // DungeonClear.BetterLootRolling, for a bot DungeonClear.TestRunsOnly lets DC touch.
+    bool BetterRollingOn() const;
     bool IsFutureWearable(ItemTemplate const* proto) const;
     RollVote CalculateFutureVote(ItemTemplate const* proto, int32 randomProperty);
 };

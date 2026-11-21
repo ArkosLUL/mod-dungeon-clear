@@ -77,6 +77,27 @@
 
 DungeonClear.Enable = 1
 
+#
+#    DungeonClear.TestRunsOnly
+#        0 (default): dungeon clear works for everyone, as described above.
+#        1: the module only acts on bots that a live `.dc test` run holds (from
+#        the run's start until its party has logged out). Every other bot is
+#        left as if the module were absent: no "dungeon clear" strategies (any
+#        it carries are stripped), no `food` / `worldbuff` installed on
+#        dungeon entry, stock targeting, healing, loot rolling and spirit
+#        release, and no dungeon or battleground queue fills. `.dc on`, the
+#        `dc on` chat keyword and the addon's On button refuse with a message.
+#        `.dc test` runs and plans work unchanged. Use this on a server where
+#        bots play with humans and the module is only there to test.
+#
+#        Honoured live on `.reload config`; the strategy sweep catches up
+#        within a few seconds.
+#
+#        Default: 0
+#
+
+DungeonClear.TestRunsOnly = 0
+
 ########################################
 # GENERAL SETTINGS  (per-player overridable — see note above)
 ########################################

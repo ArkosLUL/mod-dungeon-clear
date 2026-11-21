@@ -225,7 +225,8 @@ void DcTestRunJob::ReassertMaster()
 }
 
 void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& row, uint32 level,
-                                bool heroic, uint32 seed, std::string const& planId)
+                                bool heroic, uint32 seed, std::string const& planId,
+                                std::optional<DcTestDifficulty::Raid> raidDiff)
 {
     _dungeonToken = row.token;
     _mapId = row.mapId;
@@ -234,6 +235,7 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _z = row.z;
     _o = row.o;
     _heroic = heroic;
+    _raidDiff = raidDiff;
     _level = level;
     _gmGuid = gm->GetGUID();
     MapEntry const* mapEntry = sMapStore.LookupEntry(_mapId);
@@ -287,7 +289,8 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _record.wing = row.wing;
     _record.mapId = row.mapId;
     _record.level = _level;
-    _record.heroic = heroic;
+    _record.heroic = heroic || (raidDiff && DcTestDifficulty::IsHeroic(*raidDiff));
+    _record.difficulty = raidDiff ? DcTestDifficulty::Token(*raidDiff) : "";
     _record.compSeed = seed;
     _record.startedAtMs = NowUnixMs();
     _record.pauseGraceS = _limits.pauseGraceMs / 1000;
@@ -301,10 +304,11 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::Create(Player* gm, DcTestDungeonRegi
                                                    bool heroic,
                                                    DcTestGearTiers::Spec const& gear,
                                                    std::unordered_set<ObjectGuid> const& reservedGuids,
-                                                   std::string const& planId, std::string* err)
+                                                   std::string const& planId, std::string* err,
+                                                   std::optional<DcTestDifficulty::Raid> raidDiff)
 {
     // Caller (DcTestRunManager::Start) has already validated the registry row
-    // (including that heroic is only requested where heroicLevel is set) and
+    // (including the difficulty, DcTestDungeonRegistry::ResolveDifficulty) and
     // that gm has a playerbot manager.
 
     // seed 0 = "roll one" — pick a nonzero seed so the comp varies per run yet
@@ -331,7 +335,7 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::Create(Player* gm, DcTestDungeonRegi
     }
     else
         comp = DcTestComp::BuildComp(seed, size, roster);
-    return CreateWithComp(gm, row, level, seed, heroic, gear, comp, reservedGuids, planId, err);
+    return CreateWithComp(gm, row, level, seed, heroic, gear, comp, reservedGuids, planId, err, raidDiff);
 }
 
 DcTestComp::Roster DcTestRunJob::RosterFor(DcTestDungeonRegistry::Row const& row, uint32 level)
@@ -347,10 +351,11 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateWithComp(Player* gm, DcTestDun
                                                            DcTestGearTiers::Spec const& gear,
                                                            std::vector<DcTestComp::Slot> const& comp,
                                                            std::unordered_set<ObjectGuid> const& reservedGuids,
-                                                           std::string const& planId, std::string* err)
+                                                           std::string const& planId, std::string* err,
+                                                           std::optional<DcTestDifficulty::Raid> raidDiff)
 {
     std::unique_ptr<DcTestRunJob> job(new DcTestRunJob());
-    job->InitIdentity(gm, row, level, heroic, seed, planId);
+    job->InitIdentity(gm, row, level, heroic, seed, planId, raidDiff);
 
     // Resolve the gear ceiling against the conf once, here: a run that took 40
     // minutes must be reproducible from its record even if somebody reloaded
@@ -472,9 +477,10 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateWithComp(Player* gm, DcTestDun
     }
 
     LOG_INFO("playerbots.dungeonclear",
-             "TESTRUN START {} dungeon={} map={} level={} heroic={} seed={} gm={}",
+             "TESTRUN START {} dungeon={} map={} level={} heroic={} seed={} gm={} diff={} size={}",
              job->_record.runId, job->_record.dungeon, job->_mapId, job->_level,
-             heroic ? 1 : 0, seed, gm->GetName());
+             heroic ? 1 : 0, seed, gm->GetName(),
+             raidDiff ? DcTestDifficulty::Token(*raidDiff) : "-", job->_slots.size());
 
     job->EnterStage(Stage::SpawningBots);
     return job;
@@ -495,7 +501,7 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateLab(Player* gm, DcTestDungeonR
         return nullptr;
     }
     std::unique_ptr<DcTestRunJob> job =
-        CreateWithComp(gm, row, level, seed ? seed : 1u, heroic, gear, comp, reservedGuids, "", err);
+        CreateWithComp(gm, row, level, seed ? seed : 1u, heroic, gear, comp, reservedGuids, "", err, std::nullopt);
     if (job)
         job->_lab = std::move(driver);
     return job;
@@ -545,7 +551,8 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateFromRoster(Player* gm,
                                                              bool heroic,
                                                              std::vector<RosterEntry> const& roster,
                                                              std::string const& planId,
-                                                             std::string* err)
+                                                             std::string* err,
+                                                             std::optional<DcTestDifficulty::Raid> raidDiff)
 {
     if (roster.size() < DcTestComp::kMinPartySize ||
         roster.size() > DcTestComp::kMaxPartySize)
@@ -568,7 +575,7 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateFromRoster(Player* gm,
         level = std::max<uint32>(level, sCharacterCache->GetCharacterLevelByGuid(e.guid));
 
     // seed 0: a roster IS the comp, so there is nothing to replay from a seed.
-    job->InitIdentity(gm, row, level, heroic, /*seed*/ 0, planId);
+    job->InitIdentity(gm, row, level, heroic, /*seed*/ 0, planId, raidDiff);
     job->_record.roster = true;
 
     for (RosterEntry const& e : roster)
@@ -616,9 +623,9 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateFromRoster(Player* gm,
         names += slot.rosterName + "(" + slot.role + ")";
     }
     LOG_INFO("playerbots.dungeonclear",
-             "TESTRUN START {} dungeon={} map={} heroic={} roster={} gm={}",
+             "TESTRUN START {} dungeon={} map={} heroic={} roster={} gm={} diff={}",
              job->_record.runId, job->_record.dungeon, job->_mapId, heroic ? 1 : 0,
-             names, gm->GetName());
+             names, gm->GetName(), raidDiff ? DcTestDifficulty::Token(*raidDiff) : "-");
 
     job->EnterStage(Stage::SpawningBots);
     return job;
@@ -639,8 +646,10 @@ void DcTestRunJob::AbortSetup(std::string const& reason)
 std::string DcTestRunJob::StatusLine() const
 {
     Stage const stage = _stage.load();
-    std::string out = _record.runId + " " + _record.dungeon + (_heroic ? " (heroic)" : "") +
+    std::string out = _record.runId + " " + _record.dungeon + DcTestDifficulty::Label(_heroic, _raidDiff) +
                       " [" + StageName(stage) + "] elapsed " + std::to_string(_totalMs / 1000) + "s";
+    if (IsRaidMap())
+        out += ", size " + std::to_string(_slots.size());
     // The gear ceiling belongs in the start confirmation: it is the one run
     // parameter with no visible effect until the party is already fighting.
     if (!_realChars)
@@ -669,7 +678,7 @@ DcTestRunLive::RunSnapshot DcTestRunJob::Snapshot() const
     s.dungeonName = _record.dungeonName;
     s.stage = StageName(_stage.load());
     s.level = _level;
-    s.heroic = _heroic;
+    s.heroic = _record.heroic;
     s.elapsedS = _totalMs / 1000;
     s.bossesKilled = _record.bossesKilled;
     s.bossesTotal = _record.bossesTotal;
@@ -1140,10 +1149,10 @@ void DcTestRunJob::TickGrouping()
             group->SetGroupMemberFlag(tank->GetGUID(), true, MEMBER_FLAG_MAINTANK);
         }
         if (IsRaidMap())
-            // Classic raids run at raid difficulty 0 (10-man normal); the
-            // heroic flag is a dungeon-mode concept and never reaches here for
-            // a raid row (the registry validation refuses it).
-            group->SetRaidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL);
+            // diff= was checked against the map's MapDifficulty rows at start;
+            // `heroic` never reaches a raid row.
+            group->SetRaidDifficulty(Difficulty(
+                DcTestDifficulty::Value(_raidDiff.value_or(DcTestDifficulty::Raid::Normal10))));
         else
             group->SetDungeonDifficulty(_heroic ? DUNGEON_DIFFICULTY_HEROIC
                                                 : DUNGEON_DIFFICULTY_NORMAL);
@@ -1242,7 +1251,8 @@ bool DcTestRunJob::CheckInstanceBudget()
     // count in SQL. Instance id 0 = "a brand-new instance", which is what an
     // unbound party is about to create.
     uint32 const perHour = sWorld->getIntConfig(CONFIG_MAX_INSTANCES_PER_HOUR);
-    if (perHour == 0)
+    // The core only caps 5-man entries (IsNonRaidDungeon); raids just count toward it.
+    if (perHour == 0 || IsRaidMap())
         return true;
 
     for (Slot const& slot : _slots)

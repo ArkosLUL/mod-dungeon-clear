@@ -6,10 +6,14 @@
 #ifndef _PLAYERBOT_DCTESTDUNGEONREGISTRY_H
 #define _PLAYERBOT_DCTESTDUNGEONREGISTRY_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "TestRun/DcTestDifficulty.h"
 
 // Hand-authored catalogue of the dungeons the `.dc test` harness can run:
 // every map with a curated clear definition (roster patch / event file), one
@@ -182,14 +186,23 @@ namespace DcTestDungeonRegistry
     inline constexpr std::uint32_t kExpansionWrath = 2;
     std::uint32_t ExpansionOf(Row const& row);
 
-    // The player cap of the instance a run actually enters (difficulty 0 —
-    // DcTestRunJob always sets RAID_DIFFICULTY_10MAN_NORMAL / normal dungeon
-    // difficulty): MapDifficulty.dbc's maxPlayers, falling back to Map.dbc's,
-    // exactly as InstanceMap::GetMaxPlayers resolves it. The core refuses
-    // entry past it (CANNOT_ENTER_MAX_PLAYERS), so a bigger run strands the
-    // overflow at the door. Karazhan is 10, Gruul 25, Molten Core 40. 0 when
+    // The player cap of the instance a run enters at `difficulty` (the core
+    // Difficulty value: DcTestDifficulty::Resolved::value): MapDifficulty.dbc's
+    // maxPlayers, falling back to Map.dbc's, exactly as InstanceMap::
+    // GetMaxPlayers resolves it. The core refuses entry past it
+    // (CANNOT_ENTER_MAX_PLAYERS), so a bigger run strands the overflow at the
+    // door. Karazhan is 10, Gruul 25, Molten Core 40, Ulduar 10 or 25. 0 when
     // the stores do not know the map (unit tests): no cap.
-    std::uint32_t MaxPlayers(Row const& row);
+    std::uint32_t MaxPlayers(Row const& row, std::uint32_t difficulty = 0);
+
+    // Which raid difficulties (indexed by DcTestDifficulty::Raid) the row's map
+    // has a MapDifficulty row for. All false off a raid map.
+    std::array<bool, 4> RaidDifficultiesOf(Row const& row);
+
+    // DcTestDifficulty::Resolve fed from the stores: the gate every start
+    // (run, roster, plan entry) puts `heroic` / `diff=` through.
+    DcTestDifficulty::Resolved ResolveDifficulty(Row const& row, bool heroic,
+                                                 std::optional<DcTestDifficulty::Raid> raidDiff);
 
     // Whether a run of `size` members fits a map capped at `cap` (0 = no cap).
     inline bool SizeFits(std::size_t size, std::uint32_t cap)
@@ -199,7 +212,8 @@ namespace DcTestDungeonRegistry
 
     // Size a raid row launches at when nobody asked for one (the launch form's
     // defaultSize, and every raid entry of a `pool=` plan) — 10 for iteration
-    // speed; RaidSizeMax still caps it by the map.
+    // speed; RaidSizeMax still caps it by the map. A run that names diff= fills
+    // that difficulty instead (DcTestDifficulty::DefaultSize).
     inline constexpr std::uint32_t kRaidDefaultSize = 10;
 
     // The launch form's raid-size presets (10/25) that fit `cap`, and the

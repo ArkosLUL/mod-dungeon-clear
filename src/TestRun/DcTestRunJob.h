@@ -9,6 +9,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -19,6 +20,7 @@
 #include "TestRun/DcTestGearTiers.h"
 #include "TestRun/DcTestAreaTriggers.h"
 #include "TestRun/DcTestComp.h"
+#include "TestRun/DcTestDifficulty.h"
 #include "TestRun/DcTestRunLiveJson.h"
 #include "TestRun/DcTestRunRecord.h"
 #include "TestRun/DcTestRunVerdict.h"
@@ -107,12 +109,15 @@ public:
     // `size` = party size (raid-support Plan D): 0 keeps the classic 5-man
     // comp; 2-40 draws a sized comp with role quotas (DcTestComp::RoleQuota),
     // grouped as a RAID past 5 members.
+    // `raidDiff` = a raid run's `diff=`, already checked against the map by the
+    // manager; unset runs difficulty 0.
     static std::unique_ptr<DcTestRunJob> Create(Player* gm, DcTestDungeonRegistry::Row const& row,
                                                  uint32 levelOverride, uint32 seed, uint32 size,
                                                  bool heroic,
                                                  DcTestGearTiers::Spec const& gear,
                                                  std::unordered_set<ObjectGuid> const& reservedGuids,
-                                                 std::string const& planId, std::string* err);
+                                                 std::string const& planId, std::string* err,
+                                                 std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt);
 
     // One hand-picked party slot: a real player character and the role the human
     // marked it for. Resolved (name -> guid, faction/liveness checked) by
@@ -147,7 +152,9 @@ public:
                                                           bool heroic,
                                                           std::vector<RosterEntry> const& roster,
                                                           std::string const& planId,
-                                                          std::string* err);
+                                                          std::string* err,
+                                                          std::optional<DcTestDifficulty::Raid> raidDiff =
+                                                              std::nullopt);
 
     // Drive from the world thread. The one heavyweight PlayerbotFactory::
     // Randomize roll a run performs claims DcProvisionBudget, the realm-wide
@@ -249,7 +256,8 @@ private:
                                                         DcTestGearTiers::Spec const& gear,
                                                         std::vector<DcTestComp::Slot> const& comp,
                                                         std::unordered_set<ObjectGuid> const& reservedGuids,
-                                                        std::string const& planId, std::string* err);
+                                                        std::string const& planId, std::string* err,
+                                                        std::optional<DcTestDifficulty::Raid> raidDiff);
 
     // Lab stage: hand the party to the driver each tick.
     void TickLab(uint32 diff);
@@ -259,7 +267,8 @@ private:
     // Shared prologue of both factories: identity, watchdog limits, record
     // header. Everything that does not depend on how the party was chosen.
     void InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& row, uint32 level,
-                      bool heroic, uint32 seed, std::string const& planId);
+                      bool heroic, uint32 seed, std::string const& planId,
+                      std::optional<DcTestDifficulty::Raid> raidDiff);
 
     void EnterStage(Stage s);
     static char const* StageName(Stage s);
@@ -391,7 +400,9 @@ private:
     uint32 _mapId = 0;
     float _x = 0.f, _y = 0.f, _z = 0.f, _o = 0.f;
     uint32 _level = 0;
-    bool _heroic = false;  // run at DUNGEON_DIFFICULTY_HEROIC
+    bool _heroic = false;  // 5-man run at DUNGEON_DIFFICULTY_HEROIC
+    // Raid difficulty from diff=; unset = difficulty 0.
+    std::optional<DcTestDifficulty::Raid> _raidDiff;
 
     // Is the run's map a RAID map (drives raid grouping, raid difficulty,
     // bind hygiene and the budget check's difficulty read)? Derived once from

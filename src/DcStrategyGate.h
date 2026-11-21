@@ -18,7 +18,9 @@ class Player;
 // This gate replaces the global install with a single per-bot invariant:
 //
 //     a bot has "dungeon clear" (non-combat) and "dungeon clear combat" (combat)
-//     installed  <=>  it is currently on a dungeon/raid map (Map::IsDungeon()).
+//     installed  <=>  it is currently on a dungeon/raid map (Map::IsDungeon()),
+//                     and DungeonClear.TestRunsOnly is off or a live `.dc test`
+//                     run holds it (DcTestRunsOnly.h).
 //
 // The invariant is enforced from three drivers (all in DungeonClearModule.cpp),
 // every one of which funnels through Reconcile():
@@ -47,6 +49,8 @@ namespace DcStrategyGate
         Strip     // outside a dungeon, strategy present -> remove it
     };
 
+    // Reconcile passes `inDungeon` false for a bot DcTestRunsOnly keeps DC
+    // away from, so such a bot reads as "outside" and gets stripped.
     constexpr Action Decide(bool inDungeon, bool hasStrategy)
     {
         if (inDungeon && !hasStrategy)
@@ -117,7 +121,8 @@ namespace DcStrategyGate
     void Reconcile(Player* bot);
 
     // One-shot consumable defaults applied when a bot enters (or logs in on) a
-    // dungeon/raid map: `food` everywhere, `worldbuff` in raids. Install-only and
+    // dungeon/raid map: `food` everywhere, `worldbuff` in raids. Skipped for a
+    // bot DungeonClear.TestRunsOnly keeps DC away from. Install-only and
     // deliberately NOT part of Reconcile() — the sweep would otherwise undo any
     // manual `nc -food` / `nc -worldbuff` within one interval. Call only from the
     // login / map-changed hooks.

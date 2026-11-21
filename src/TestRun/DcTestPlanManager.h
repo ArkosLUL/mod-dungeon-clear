@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,7 @@ private:
         std::string token;
         bool heroic = false;
         uint32 size = 0;
+        std::optional<DcTestDifficulty::Raid> diff;
         uint32 launched = 0;
         DcTestPlanSummary::Accumulator acc;
     };

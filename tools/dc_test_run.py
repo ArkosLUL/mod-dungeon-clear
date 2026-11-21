@@ -4,7 +4,7 @@ dc_test_run.py — everything known about one test run, by its id.
 
 `.dc test` scatters a single run's evidence across five places:
 
-  dc_testruns.jsonl        the finished-run record (schema v7-v14): comp, result,
+  dc_testruns.jsonl        the finished-run record (schema v7-v15): comp, result,
                            fail reason, boss timeline, deaths, loot, pulls, status
                            timeline, pauses, watchdog config, and the teardown
                            DcDiag snapshot
@@ -553,7 +553,10 @@ def render_header(rec, live_rec, plan, plan_live, start_s, end_s):
     bits = [f"{name} ({slug})"]
     if rec.get("wing"):
         bits.append(f"wing {rec['wing']}")
-    bits.append("heroic" if (rec.get("heroic") or (live_rec or {}).get("heroic")) else "normal")
+    if rec.get("difficulty"):
+        bits.append(rec["difficulty"])
+    else:
+        bits.append("heroic" if (rec.get("heroic") or (live_rec or {}).get("heroic")) else "normal")
     bits.append(f"level {rec.get('level') or (live_rec or {}).get('level') or '?'}")
     bits.append(f"map {rec.get('mapId') or (live_rec or {}).get('mapId') or '?'}")
     if rec.get("instanceId"):

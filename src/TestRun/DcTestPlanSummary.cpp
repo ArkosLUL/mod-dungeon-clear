@@ -304,6 +304,7 @@ namespace DcTestPlanSummary
           << ",\"concurrent\":" << h.concurrent
           << ",\"level\":" << h.level
           << ",\"heroic\":" << (h.heroic ? "true" : "false")
+          << ",\"difficulty\":" << Str(h.difficulty)
           << ",\"seedBase\":" << h.seedBase
           << ",\"size\":" << h.size
           << ",\"gearIlvl\":" << h.gearIlvl
@@ -345,6 +346,7 @@ namespace DcTestPlanSummary
                     o << ',';
                 o << "{\"token\":" << Str(e.token)
                   << ",\"heroic\":" << (e.heroic ? "true" : "false")
+                  << ",\"difficulty\":" << Str(e.difficulty)
                   << ",\"size\":" << e.size
                   << ",\"inPool\":" << (e.inPool ? "true" : "false") << ',';
                 WriteStatsBody(o, e.stats);

@@ -121,6 +121,31 @@ TEST(DcTestPlanPoolParseTest, PoolExcludesTheSingleDungeonKnobs)
     EXPECT_FALSE(ParseStartArgs("pool=rfc,mc size=20").ok);
 }
 
+TEST(DcTestPlanPoolParseTest, RaidDifficultyPerEntryAndPositional)
+{
+    ParseResult const pool = ParseStartArgs("pool=uld:25n,totc:10h,totc:25h,uk:heroic total=6");
+    ASSERT_TRUE(pool.ok) << pool.err;
+    ASSERT_EQ(pool.spec.pool.size(), 4u);
+    ASSERT_TRUE(pool.spec.pool[0].diff.has_value());
+    EXPECT_EQ(*pool.spec.pool[0].diff, DcTestDifficulty::Raid::Normal25);
+    EXPECT_FALSE(pool.spec.pool[0].heroic);
+    EXPECT_EQ(pool.spec.pool[1].Key(), "totc:10h");
+    EXPECT_EQ(pool.spec.pool[2].Key(), "totc:25h");
+    EXPECT_FALSE(pool.spec.pool[3].diff.has_value());
+    EXPECT_EQ(pool.spec.pool[3].Key(), "uk:heroic");
+
+    // Two spellings of one difficulty are one entry; an unknown one is refused.
+    EXPECT_FALSE(ParseStartArgs("pool=totc:25h,totc:25H").ok);
+    EXPECT_FALSE(ParseStartArgs("pool=totc:40n").ok);
+
+    ParseResult const single = ParseStartArgs("uld diff=25N total=3");
+    ASSERT_TRUE(single.ok) << single.err;
+    ASSERT_TRUE(single.spec.diff.has_value());
+    EXPECT_EQ(*single.spec.diff, DcTestDifficulty::Raid::Normal25);
+    EXPECT_FALSE(ParseStartArgs("uld diff=25 total=3").ok);
+    EXPECT_FALSE(ParseStartArgs("pool=uld,totc diff=25n").ok);
+}
+
 TEST(DcTestPlanPoolParseTest, PickMode)
 {
     ParseResult const r = ParseStartArgs("pool=rfc,wc pick=random seed=5");
@@ -429,10 +454,13 @@ TEST(DcTestPlanAccumulatorTest, PoolLineCarriesPerEntryStats)
     o.durationS = 300;
     rfc.Add(o);
     std::string const line = DcTestPlanSummary::ToJsonl(
-        h, rfc.Build(), {{"rfc", false, 0, true, rfc.Build()}});
+        h, rfc.Build(), {{"rfc", false, 0, true, rfc.Build()}, {"totc", false, 25, true, rfc.Build(), "25h"}});
     EXPECT_NE(line.find("\"endless\":true,\"checkpoint\":true,\"pick\":\"bag\",\"pool\":["
-                        "{\"token\":\"rfc\",\"heroic\":false,\"size\":0,\"inPool\":true,"
+                        "{\"token\":\"rfc\",\"heroic\":false,\"difficulty\":\"\",\"size\":0,\"inPool\":true,"
                         "\"runs\":{\"launched\":1,\"succeeded\":1,\"failed\":0}"),
+              std::string::npos)
+        << line;
+    EXPECT_NE(line.find("{\"token\":\"totc\",\"heroic\":false,\"difficulty\":\"25h\",\"size\":25,"),
               std::string::npos)
         << line;
     EXPECT_EQ(line.find('\n'), std::string::npos);

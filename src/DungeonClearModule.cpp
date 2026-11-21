@@ -52,6 +52,7 @@
 #include "ScriptMgr.h"
 #include "AllCreatureScript.h"
 #include "Cell.h"
+#include "Chat.h"
 #include "CellImpl.h"
 #include "Creature.h"
 #include "CreatureAI.h"
@@ -73,6 +74,8 @@
 #include "AiObjectContextAccess.h"
 #include "DcModuleEnable.h"
 #include "DcStrategyGate.h"
+#include "DcTestRunsOnly.h"
+#include "Ai/Dungeon/DungeonClear/Util/DcPlayerbotCompat.h"
 
 // Per-class context registries — each owns its own shared static lists.
 #include "DKAiObjectContext.h"
@@ -337,6 +340,63 @@ public:
     }
 };
 
+// `dc on` in party/raid chat or whispered to a bot. With DungeonClear.TestRunsOnly
+// on, the bots it is meant for carry no DC strategy and would ignore it silently.
+class DungeonClearTestRunsOnlyChatScript : public PlayerScript
+{
+public:
+    DungeonClearTestRunsOnlyChatScript()
+        : PlayerScript("DungeonClearTestRunsOnlyChatScript", {
+            PLAYERHOOK_CAN_PLAYER_USE_PRIVATE_CHAT,
+            PLAYERHOOK_CAN_PLAYER_USE_GROUP_CHAT
+        }) {}
+
+    using PlayerScript::OnPlayerCanUseChat;
+
+    bool OnPlayerCanUseChat(Player* player, uint32 /*type*/, uint32 lang, std::string& msg,
+                            Player* receiver) override
+    {
+        if (IsRefusedStart(player, lang, msg) && IsKeptBackBot(receiver))
+            Refuse(player);
+        return true;
+    }
+
+    bool OnPlayerCanUseChat(Player* player, uint32 /*type*/, uint32 lang, std::string& msg,
+                            Group* group) override
+    {
+        if (!group || !IsRefusedStart(player, lang, msg))
+            return true;
+        for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+            if (IsKeptBackBot(ref->GetSource()))
+            {
+                Refuse(player);
+                break;
+            }
+        return true;
+    }
+
+private:
+    static bool IsRefusedStart(Player* player, uint32 lang, std::string const& msg)
+    {
+        if (!player || lang == LANG_ADDON || !DcModule::IsEnabled() || !DcTestRunsOnly::IsStartKeyword(msg) ||
+            !DcTestRunsOnly::Enabled())
+            return false;
+        return !GET_PLAYERBOT_AI(player) || DcPlayerbotCompat::IsSelfBot(player);
+    }
+
+    static bool IsKeptBackBot(Player* member)
+    {
+        return member && GET_PLAYERBOT_AI(member) && !DcPlayerbotCompat::IsSelfBot(member) &&
+               !DcTestRunsOnly::Allows(member);
+    }
+
+    static void Refuse(Player* player)
+    {
+        if (WorldSession* session = player->GetSession())
+            ChatHandler(session).SendSysMessage(DcTestRunsOnly::RefusalText());
+    }
+};
+
 // `.dc test` loot log: every rare-or-better item a test party member receives,
 // and how — a won need/greed roll, or a direct pickup. The manager routes it to
 // the monitoring run whose party holds the looter; a no-op for anyone else.
@@ -407,7 +467,7 @@ public:
 
     void OnPlayerEnterCombat(Player* player, Unit* enemy) override
     {
-        if (!DcModule::IsEnabled())
+        if (!DcModule::IsEnabled() || !DcTestRunsOnly::Allows(player))
             return;
 
         DcPullBrake::OnEnterCombat(player);
@@ -903,6 +963,7 @@ void AddSC_dungeon_clear_module()
 {
     new DungeonClearRegistrarWorldScript();
     new DungeonClearLoginPlayerScript();
+    new DungeonClearTestRunsOnlyChatScript();
     new DungeonClearTestRunLootScript();
     new DungeonClearPullBrakeScript();
     new DungeonClearLateJoinerScript();

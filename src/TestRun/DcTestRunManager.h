@@ -9,12 +9,14 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
 #include "ObjectGuid.h"
 #include "TestRun/DcTestComp.h"
+#include "TestRun/DcTestDifficulty.h"
 #include "TestRun/DcTestGearTiers.h"
 #include "TestRun/DcTestRunJob.h"
 
@@ -38,7 +40,8 @@ class Player;
 //     erased out from under a map thread mid-callback). WriteLiveStatus locks
 //     it while gathering per-job snapshots. World-thread reads (Tick iteration,
 //     StatusText, Stop, cap/budget checks in Start) need no lock.
-//   * _reservedGuids and _provisionRR are world-thread only.
+//   * _reservedGuids and _provisionRR are written on the world thread only.
+//     Writes also take _reservedMutex, so HoldsBot can answer any thread.
 //   * Each job owns its own _obsMutex for its observer-written fields, so N
 //     runs' observers never contend with each other.
 class DcTestRunManager
@@ -64,11 +67,11 @@ public:
 
     // Validate + launch a run. On success sets *msg to the start confirmation
     // and returns true; on failure sets *msg to the reason and returns false.
-    // Rejections: unknown dungeon, heroic on a row without a heroic mode, no
-    // playerbot manager, concurrency cap hit, or no free pool character for a
-    // comp class.
+    // Rejections: unknown dungeon, a difficulty the row or its map does not
+    // offer (DcTestDifficulty::Resolve), no playerbot manager, concurrency cap
+    // hit, or no free pool character for a comp class.
     // seed 0 rolls a random comp; a nonzero seed reproduces a specific comp.
-    // heroic runs the instance at DUNGEON_DIFFICULTY_HEROIC with the row's
+    // heroic runs a 5-man at DUNGEON_DIFFICULTY_HEROIC with the row's
     // heroicLevel as the default bot level (level override still wins).
     // planId ties the run to a `.dc test plan` campaign ("" = ad-hoc); errOut /
     // runIdOut are optional feedback for the plan scheduler.
@@ -76,10 +79,14 @@ public:
     // Spec inherits the Playerbots.AutoGear* conf values.
     // size 0 = the classic 5-man comp; 2-40 fields a sized (raid) comp — see
     // DcTestComp::RoleQuota / DcTestRunJob::Create.
+    // raidDiff is a raid run's `diff=`: it sets the raid difficulty, caps the
+    // size by that difficulty's MapDifficulty row, and turns size 0 into that
+    // cap. Unset, a raid runs difficulty 0.
     bool Start(Player* gm, std::string const& dungeonToken, uint32 levelOverride, uint32 seed,
                bool heroic, DcTestGearTiers::Spec const& gear, std::string* msg,
                std::string const& planId = "", StartErr* errOut = nullptr,
-               std::string* runIdOut = nullptr, uint32 size = 0);
+               std::string* runIdOut = nullptr, uint32 size = 0,
+               std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt);
 
     // Validate + launch a HAND-PICKED party (`.dc test start <d> party=a,b,c,d,e`).
     // `partySpec` is the raw comma-separated name list; roles are positional
@@ -94,7 +101,8 @@ public:
     // DcTestRunJob::CreateFromRoster.
     bool StartRoster(Player* gm, std::string const& dungeonToken, std::string const& partySpec,
                      bool heroic, std::string* msg, std::string const& planId = "",
-                     StartErr* errOut = nullptr, std::string* runIdOut = nullptr);
+                     StartErr* errOut = nullptr, std::string* runIdOut = nullptr,
+                     std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt);
 
     // Launch a Pull Lab party (src/Lab): the ordinary pool party of exactly
     // `comp`, handed to `driver` once it is standing in a fresh instance of
@@ -156,6 +164,14 @@ public:
         return _reservedGuids.find(guid) != _reservedGuids.end();
     }
 
+    // Is this bot part of a live run, from its login to its logout? Any
+    // thread: the DungeonClear.TestRunsOnly gate asks from map threads.
+    bool HoldsBot(ObjectGuid guid) const
+    {
+        std::lock_guard<std::mutex> lock(_reservedMutex);
+        return _reservedGuids.find(guid) != _reservedGuids.end();
+    }
+
     // Drive every live job from the global playerbots tick (world thread).
     void Tick(uint32 diff);
 
@@ -181,9 +197,13 @@ private:
     // Newline-joined StatusLine per run, for ambiguous/not-found messages.
     std::string ListActiveRuns() const;
 
+    // Claim a new job's slot guids until its erase (world thread).
+    void Reserve(std::vector<ObjectGuid> const& guids);
+
     std::vector<std::unique_ptr<DcTestRunJob>> _runs;
     mutable std::mutex _runsMutex;                  // guards _runs vs observer threads
-    std::unordered_set<ObjectGuid> _reservedGuids;  // world-thread only
+    std::unordered_set<ObjectGuid> _reservedGuids;  // world-thread writes
+    mutable std::mutex _reservedMutex;              // guards writes vs HoldsBot
     uint32 _liveAccumMs = 0;                        // live-file throttle
     bool _liveWasActive = false;                    // for the final active:false write
     std::size_t _provisionRR = 0;                   // round-robin tick offset
