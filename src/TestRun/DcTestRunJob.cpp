@@ -905,27 +905,36 @@ void DcTestRunJob::TickSpawning()
 
     if (_stageMs >= Scaled(SPAWN_TIMEOUT_MS))
     {
+        // Name each slot that never arrived and the check it fails; a bot stuck
+        // mid-teleport is connected but not in the world.
+        std::string missing;
+        for (Slot const& slot : _slots)
+        {
+            Player* bot = ObjectAccessor::FindConnectedPlayer(slot.guid);
+            char const* why = !bot ? "offline"
+                            : !bot->IsInWorld() ? "not in world"
+                            : !GET_PLAYERBOT_AI(bot) ? "no AI"
+                            : nullptr;
+            if (!why)
+                continue;
+            std::string name = slot.rosterName;
+            if (name.empty() && !sCharacterCache->GetCharacterNameByGuid(slot.guid, name))
+                name = std::to_string(slot.guid.GetCounter());
+            if (!missing.empty())
+                missing += ", ";
+            missing += name + " " + why;
+        }
         if (_realChars)
         {
-            // Name the character that never arrived: for a hand-picked party the
-            // usual cause is somebody logging in on it between the pre-flight
-            // check and the login, which the pool path cannot experience.
-            std::string missing;
-            for (Slot const& slot : _slots)
-            {
-                Player* bot = ObjectAccessor::FindPlayer(slot.guid);
-                if (bot && bot->IsInWorld() && GET_PLAYERBOT_AI(bot))
-                    continue;
-                if (!missing.empty())
-                    missing += ", ";
-                missing += slot.rosterName;
-            }
+            // For a hand-picked party the usual cause is somebody logging in on
+            // it between the pre-flight check and the login, which the pool
+            // path cannot experience.
             FailSetup("roster characters did not finish logging in (" + missing +
                       ") — logged in as a real player, or a login failure (see server log)");
             return;
         }
-        FailSetup("bots did not finish logging in (addclass pool empty, "
-                  "maxAddedBots cap, or login failure — see server log)");
+        FailSetup("bots did not finish logging in (" + missing +
+                  "; addclass pool empty, maxAddedBots cap, or login failure — see server log)");
     }
 }
 
