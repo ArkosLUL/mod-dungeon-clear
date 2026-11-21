@@ -156,7 +156,7 @@ namespace DcTestRepull
     {
         std::uint32_t queued = 0;
         std::uint32_t refreshed = 0;
-        std::uint32_t skipped = 0;  // gone or dead when their turn came
+        std::uint32_t skipped = 0;  // gone when their turn came
         std::uint64_t totalMs = 0;
         std::uint32_t slowestMs = 0;
         std::string slowest;

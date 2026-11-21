@@ -310,12 +310,12 @@ void DcTestRunJob::TickRefresh()
     if (_refreshQueue.empty() || !g_refreshPacer.Ready(SteadyMs()))
         return;
 
-    // nobody waits on a member who is gone, and a dead one gets the tracker's
-    // revive and a fresh refresh of the whole raid
+    // nobody waits on a member who is gone
+    Player* bot = nullptr;
     while (!_refreshQueue.empty())
     {
-        Player* bot = ObjectAccessor::FindPlayer(_refreshQueue.front());
-        if (bot && bot->IsInWorld() && bot->IsAlive())
+        bot = ObjectAccessor::FindPlayer(_refreshQueue.front());
+        if (bot && bot->IsInWorld())
             break;
         _refreshQueue.pop_front();
         ++_refreshTally.skipped;
@@ -326,11 +326,15 @@ void DcTestRunJob::TickRefresh()
         return;
     }
 
+    // a dead one holds the queue till the tracker's revive requeues the raid,
+    // skipping him lets a healer's rez send him into the pull unrefreshed
+    if (!bot->IsAlive())
+        return;
+
     // never in the same tick as a provisioning roll
     if (!DcProvisionBudget::Take())
         return;
 
-    Player* const bot = ObjectAccessor::FindPlayer(_refreshQueue.front());
     _refreshQueue.pop_front();
     uint64 const startMs = SteadyMs();
     RefreshMember(bot, FindGm());
