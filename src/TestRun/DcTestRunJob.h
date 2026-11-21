@@ -464,8 +464,8 @@ private:
     void TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::Observation& obs);
     DcTestRepull::Sample SampleRepull(Player* anchor, uint32 mask) const;
     DcTestRepull::Focus SampleFocus(Player* anchor) const;
-    // spawn store first, then a grid search for script summons
-    static Creature* FindOnMap(Player* anchor, uint32 entry, bool aliveOnly);
+    // a living one: spawn store first, then a grid search for script summons
+    static Creature* FindOnMap(Player* anchor, uint32 entry);
     // the tank if it stands in the run's instance, else any member that does
     Player* AnchorInInstance() const;
     void HoldDc(Player* tank, std::string const& why);

@@ -84,7 +84,8 @@ namespace DcTestDungeonRegistry
     std::string DescribePredicate(SuccessPredicate const& p);
 
     // optionId is gossip_menu_option.OptionID, what the protocol carries, not
-    // the option's position in the menu
+    // the option's position in the menu. DB menus only: a C++ scripted menu
+    // never sets the menu id the pick is matched on.
     struct GossipPick
     {
         std::uint32_t menuId = 0;

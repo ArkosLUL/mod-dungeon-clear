@@ -88,7 +88,7 @@ Player* DcTestRunJob::AnchorInInstance() const
     return nullptr;
 }
 
-Creature* DcTestRunJob::FindOnMap(Player* anchor, uint32 entry, bool aliveOnly)
+Creature* DcTestRunJob::FindOnMap(Player* anchor, uint32 entry)
 {
     if (!anchor || !entry)
         return nullptr;
@@ -96,22 +96,13 @@ Creature* DcTestRunJob::FindOnMap(Player* anchor, uint32 entry, bool aliveOnly)
     if (!map)
         return nullptr;
 
-    Creature* corpse = nullptr;
     for (auto const& kv : map->GetCreatureBySpawnIdStore())
     {
         Creature* c = kv.second;
-        if (!c || c->GetEntry() != entry || !c->IsInWorld())
-            continue;
-        if (c->IsAlive())
+        if (c && c->GetEntry() == entry && c->IsInWorld() && c->IsAlive())
             return c;
-        if (!corpse)
-            corpse = c;
     }
-    if (Creature* c = anchor->FindNearestCreature(entry, kSummonScanRange, /*alive*/ true))
-        return c;
-    if (aliveOnly)
-        return nullptr;
-    return corpse ? corpse : anchor->FindNearestCreature(entry, kSummonScanRange, /*alive*/ false);
+    return anchor->FindNearestCreature(entry, kSummonScanRange, /*alive*/ true);
 }
 
 DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
@@ -182,7 +173,7 @@ DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) con
 
     if (_start.IsGossip())
     {
-        Creature* npc = FindOnMap(anchor, _start.npcEntry, /*aliveOnly*/ true);
+        Creature* npc = FindOnMap(anchor, _start.npcEntry);
         s.gossipReady = npc && npc->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP);
     }
     return s;
@@ -335,7 +326,7 @@ void DcTestRunJob::RefreshParty()
 
 bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
 {
-    Creature* npc = FindOnMap(leader, _start.npcEntry, /*aliveOnly*/ true);
+    Creature* npc = FindOnMap(leader, _start.npcEntry);
     if (!npc)
     {
         *why = "NPC " + std::to_string(_start.npcEntry) + " is not up";
@@ -472,6 +463,11 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
                 }
             }
             _lastGossipWhy.clear();
+            // a pet the refresh resummoned loads async, with the cooldowns it was saved with
+            for (Slot const& slot : _slots)
+                if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
+                    if (Pet* pet = bot->GetPet())
+                        pet->m_CreatureSpellCooldowns.clear();
             _pullTracker.PullStarted();
             ReleaseDc(tank);
             OpenBossPull(mask);
