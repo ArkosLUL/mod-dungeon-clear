@@ -100,6 +100,8 @@ namespace DcTestRepull
         Phase phase = Phase::Prepare;
         std::uint32_t pulls = 0;  // pulls started, the current one included
         std::uint32_t phaseMs = 0;
+        // the first pull starts no earlier into its Prepare (the row's firstPullAfterS)
+        std::uint32_t firstStartMs = 0;
 
         // Prepare
         bool revived = false;

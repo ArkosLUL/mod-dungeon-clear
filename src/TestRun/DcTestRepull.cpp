@@ -94,6 +94,8 @@ namespace DcTestRepull
                 }
                 if (phaseMs - refreshedAtMs < kSettleMs)
                     return Action::None;
+                if (pulls == 0 && phaseMs < firstStartMs)
+                    return Action::None;
                 if (!FocusReady(s.focus, gossipStart) || !s.gossipReady)
                     return Action::None;
                 return Action::Start;

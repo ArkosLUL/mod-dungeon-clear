@@ -282,7 +282,10 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _roomClear = row.clearRoomBeforeBoss;
     _preDoneApplied = false;
     _preDoneMask = 0;
+    _preDespawn = row.preDespawn;
+    _preDespawnApplied = false;
     _pullTracker = DcTestRepull::Tracker{};
+    _pullTracker.firstStartMs = row.firstPullAfterS * 1000;
 
     _record = DcTestRunRecord::Record{};
     if (_isScenario)
@@ -1598,6 +1601,33 @@ void DcTestRunJob::TickStarting()
     }
     _preDoneApplied = true;
 
+    // Trash the row wants gone, removed once on the fresh instance. Only loaded
+    // grids are searched, the drop's own grid among them.
+    if (!_preDespawnApplied && !_preDespawn.empty())
+    {
+        Map* map = tank->FindMap();
+        if (!map || map->GetId() != _mapId)
+        {
+            if (_stageMs >= START_TIMEOUT_MS)
+                FailSetup("scenario '" + _dungeonToken + "' despawns creatures, but the tank never reached map " +
+                          std::to_string(_mapId));
+            return;
+        }
+        // collected first, a despawn can take the creature out of the store
+        std::vector<Creature*> doomed;
+        for (auto const& kv : map->GetCreatureBySpawnIdStore())
+        {
+            Creature* c = kv.second;
+            if (c && c->IsAlive() && std::find(_preDespawn.begin(), _preDespawn.end(), c->GetEntry()) != _preDespawn.end())
+                doomed.push_back(c);
+        }
+        for (Creature* c : doomed)
+            c->DespawnOrUnsummon();
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} preDespawn: {} creature(s) removed", _record.runId,
+                 doomed.size());
+    }
+    _preDespawnApplied = true;
+
     // The boss roster needs a tick or two to populate after the teleport;
     // retry inside the stage timeout.
     std::vector<DungeonBossInfo> const bosses =
@@ -1735,9 +1765,12 @@ void DcTestRunJob::TickStarting()
             DcRun::Of(ctx).externalWipeRecovery = true;
             HoldDc(tank, "test run: preparing pull 1");
             LOG_INFO("playerbots.dungeonclear",
-                     "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}, DC held through each pull",
+                     "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}{}, DC held through each pull",
                      _record.runId, _pullCap, DcTestDungeonRegistry::StartStepName(_start),
-                     _start.IsGossip() ? " (NPC " + GossipNpcList() + ")" : std::string());
+                     _start.IsGossip() ? " (NPC " + GossipNpcList() + ")" : std::string(),
+                     _pullTracker.firstStartMs
+                         ? ", first pull after " + std::to_string(_pullTracker.firstStartMs / 1000) + "s"
+                         : std::string());
         }
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
             _lastMask = inst->GetCompletedEncounterMask();

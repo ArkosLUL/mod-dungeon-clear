@@ -241,6 +241,15 @@ namespace DcTestDungeonRegistry
         // The party a `roster=<pool>` run fields, per party size, any row. A size with
         // none gets DcRosterPick::DefaultComp.
         std::vector<DcRosterPick::SizedComp> comps{};
+
+        // Creature entries despawned once on the fresh instance before the first
+        // pull: trash patrolling through the fight, which a run never clears.
+        std::vector<std::uint32_t> preDespawn{};
+
+        // A re-pulled row's first pull waits at least this long into its preparation,
+        // for an instance scene that a preDone kill starts and that runs past the
+        // usual settle. 0: no wait beyond it.
+        std::uint32_t firstPullAfterS = 0;
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }
@@ -280,11 +289,12 @@ namespace DcTestDungeonRegistry
     // names a data id; the grace only makes sense with a predicate; preDone has
     // no repeats; a gossip start names NPCs and well-formed chains, and only on
     // a row whose success is the focus kill (the rows that re-pull); a clicker
-    // achievement or a summoned focus only on a gossip start; on any row, each
-    // comp fits its size and no size has two. `rosterEntries`, when given, is
-    // the parent map's roster, and every focus entry must be on it, or at least
-    // one when the start summons the focus — the harness passes the live roster
-    // at Starting, gtests a fixture.
+    // achievement or a summoned focus only on a gossip start; preDespawn names
+    // no zero, repeated or focus entry; a first-pull wait only on a row that
+    // re-pulls; on any row, each comp fits its size and no size has two.
+    // `rosterEntries`, when given, is the parent map's roster, and every focus
+    // entry must be on it, or at least one when the start summons the focus —
+    // the harness passes the live roster at Starting, gtests a fixture.
     std::string ValidateScenario(Row const& row, std::vector<Row> const& rows,
                                  std::vector<std::uint32_t> const* rosterEntries = nullptr);
 
