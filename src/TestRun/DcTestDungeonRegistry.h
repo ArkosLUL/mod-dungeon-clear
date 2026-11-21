@@ -230,7 +230,9 @@ namespace DcTestDungeonRegistry
         std::uint32_t noProgressS = 0;
 
         // InstanceScript boss ids set DONE on the fresh instance before the
-        // start; the stale-instance check ignores what they set.
+        // start, in order, each running the script's own DONE handling like a
+        // kill would (ToC's next-stage scene). The stale-instance check ignores
+        // what they set.
         std::vector<std::uint32_t> preDone{};
 
         // read only by runs that re-pull (DcTestRepull::Applies, SuccessIsKill)

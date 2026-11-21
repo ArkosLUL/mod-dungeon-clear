@@ -10,11 +10,17 @@
 
 #include <algorithm>
 #include <chrono>
+#include <list>
+#include <utility>
+#include <vector>
 
+#include "CellImpl.h"
 #include "CharmInfo.h"
 #include "Creature.h"
 #include "DBCStores.h"
 #include "GossipDef.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
@@ -22,6 +28,7 @@
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "StringFormat.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -47,6 +54,22 @@ namespace
 
     // grid search range for script summons, the spawn store never holds them
     constexpr float kSummonScanRange = 200.0f;
+    // a held gossip start names the gossip NPCs this close to the raid
+    constexpr float kGossipScanRange = 50.0f;
+    constexpr std::size_t kMaxNamedInHold = 5;
+
+    std::string JoinEntries(std::vector<uint32> const& entries)
+    {
+        std::string out;
+        for (uint32 entry : entries)
+            out += (out.empty() ? "" : "/") + std::to_string(entry);
+        return out;
+    }
+
+    char const* YesNo(bool b)
+    {
+        return b ? "yes" : "no";
+    }
 
     // shared by every run's refresh; world thread only, like every job tick
     DcTestRepull::RefreshPacer g_refreshPacer;
@@ -127,9 +150,88 @@ Creature* DcTestRunJob::FindGossipNpc(Player* anchor) const
 
 std::string DcTestRunJob::GossipNpcList() const
 {
+    return JoinEntries(_start.npcEntries);
+}
+
+void DcTestRunJob::LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus,
+                                DcTestRepull::StartHold const& hold) const
+{
+    std::string why;
+    auto const add = [&why](std::string const& part) { why += (why.empty() ? "" : "; ") + part; };
+    if (hold.members)
+        add("members not ready: " + MembersNotReady());
+    if (hold.focus)
+        add(Acore::StringFormat("focus {}: present {}, alive {}, in combat {}, returning {}", JoinEntries(_focus),
+                                YesNo(focus.present), YesNo(focus.alive), YesNo(focus.inCombat),
+                                YesNo(focus.returning)));
+    if (hold.gossip)
+        add(DescribeGossipNpc(anchor));
+    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: start held {}s past the settle: {}", _record.runId,
+             _pullTracker.pulls + 1, _pullCap, _pullTracker.SettledForMs() / 1000, why);
+}
+
+std::string DcTestRunJob::MembersNotReady() const
+{
     std::string out;
-    for (uint32 entry : _start.npcEntries)
-        out += (out.empty() ? "" : "/") + std::to_string(entry);
+    std::size_t named = 0;
+    std::size_t unnamed = 0;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        std::string state;
+        if (!bot)
+            state = "offline or not in world";
+        else if (!bot->IsAlive() || bot->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+            state = "dead";
+        else if (bot->GetMapId() != _mapId || bot->GetInstanceId() != _destInstanceId)
+            state = Acore::StringFormat("map {} instance {}", bot->GetMapId(), bot->GetInstanceId());
+        else if (bot->IsBeingTeleported())
+            state = "mid-teleport";
+        else
+            continue;
+
+        if (named == kMaxNamedInHold)
+        {
+            ++unnamed;
+            continue;
+        }
+        ++named;
+        std::string const name =
+            bot ? bot->GetName() : (slot.rosterName.empty() ? slot.guid.ToString() : slot.rosterName);
+        out += (out.empty() ? "" : ", ") + name + " (" + state + ")";
+    }
+    if (unnamed)
+        out += Acore::StringFormat(" and {} more", unnamed);
+    return out.empty() ? std::string("none found") : out;
+}
+
+std::string DcTestRunJob::DescribeGossipNpc(Player* anchor) const
+{
+    std::string out = "gossip NPC " + GossipNpcList();
+    if (Creature* npc = FindGossipNpc(anchor))
+        return out + Acore::StringFormat(": {} {} {}, {:.1f}yd from {}, {}", npc->GetEntry(), npc->GetName(),
+                                         npc->GetGUID().ToString(), anchor->GetDistance(npc), anchor->GetName(),
+                                         npc->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP) ? "gossip flag set" : "no gossip flag");
+
+    // an earlier stage's NPC standing there instead tells where the instance got stuck
+    std::list<Creature*> nearby;
+    Acore::AnyUnitInObjectRangeCheck check(anchor, kGossipScanRange);
+    Acore::CreatureListSearcher<Acore::AnyUnitInObjectRangeCheck> searcher(anchor, nearby, check);
+    Cell::VisitObjects(anchor, searcher, kGossipScanRange);
+    std::vector<std::pair<float, Creature*>> gossipers;
+    for (Creature* c : nearby)
+        if (c->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
+            gossipers.emplace_back(anchor->GetDistance(c), c);
+    std::sort(gossipers.begin(), gossipers.end(),
+              [](auto const& a, auto const& b) { return a.first < b.first; });
+
+    out += Acore::StringFormat(": none alive on the map or within {:.0f}yd of {}; gossip NPCs within {:.0f}yd:",
+                               kSummonScanRange, anchor->GetName(), kGossipScanRange);
+    if (gossipers.empty())
+        return out + " none";
+    for (std::size_t i = 0; i < gossipers.size() && i < kMaxNamedInHold; ++i)
+        out += Acore::StringFormat("{} {} {} {:.1f}yd", i ? "," : "", gossipers[i].second->GetEntry(),
+                                   gossipers[i].second->GetName(), gossipers[i].first);
     return out;
 }
 
@@ -523,7 +625,13 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
 {
     Player* const anchor = AnchorInInstance();
     if (!anchor)
+    {
+        if (_startHeldGate.Pass(_pullTracker.Settled(), dt, DcTestRepull::kStartHeldLogMs))
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} pull {}/{}: start held: no member stands in instance {} of map {}; members: {}",
+                     _record.runId, _pullTracker.pulls + 1, _pullCap, _destInstanceId, _mapId, MembersNotReady());
         return;
+    }
 
     DcTestRepull::Sample const s = SampleRepull(anchor, mask);
     if (s.killSeen && !_pullKillMs)
@@ -592,4 +700,9 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
                      _pullTracker.pulls, _pullCap);
             break;
     }
+
+    // a start step that runs but fails has its own "start waits" line
+    DcTestRepull::StartHold const hold = _pullTracker.Holds(s, _start.IsGossip());
+    if (_startHeldGate.Pass(hold.Any(), dt, DcTestRepull::kStartHeldLogMs))
+        LogStartHeld(anchor, s.focus, hold);
 }

@@ -13,11 +13,14 @@ using DcTestRepull::FocusReady;
 using DcTestRepull::kEncounterOverMs;
 using DcTestRepull::kReviveRetryMs;
 using DcTestRepull::kSettleMs;
+using DcTestRepull::kStartHeldLogMs;
 using DcTestRepull::ParsePullCap;
 using DcTestRepull::Phase;
 using DcTestRepull::RefreshPacer;
 using DcTestRepull::RefreshTally;
+using DcTestRepull::ReportGate;
 using DcTestRepull::Sample;
+using DcTestRepull::StartHold;
 using DcTestRepull::Tracker;
 
 namespace
@@ -241,6 +244,110 @@ TEST(DcTestRepullTest, GossipStartWaitsForTheNpcAndNeedsNoBoss)
         ASSERT_EQ(t.Step(s, kStep, kCap, true, kWipeGrace), Action::None);
     s.gossipReady = true;
     EXPECT_EQ(t.Step(s, kStep, kCap, true, kWipeGrace), Action::Start);
+}
+
+// ---- saying why a settled start waits -------------------------------------------------
+
+TEST(DcTestRepullTest, ASettledGossipStartSaysWhatHoldsIt)
+{
+    // Lord Jaraxxus: the raid is up and settled, but the stage's Barrett never came
+    auto const step = [](Tracker& t, Sample const& s)
+    { return t.Step(s, kStep, kCap, /*gossipStart*/ true, kWipeGrace); };
+
+    Tracker t;
+    Sample s = Ready();
+    s.focus = Focus{};
+    s.gossipReady = false;
+    ASSERT_EQ(step(t, s), Action::Refresh);
+    // the settle holds the start by itself, nothing to report
+    for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
+    {
+        ASSERT_EQ(step(t, s), Action::None) << ms;
+        ASSERT_FALSE(t.Holds(s, true).Any()) << ms;
+    }
+
+    ASSERT_EQ(step(t, s), Action::None);
+    StartHold h = t.Holds(s, true);
+    EXPECT_TRUE(h.gossip);
+    EXPECT_FALSE(h.members);
+    EXPECT_FALSE(h.focus);  // the gossip brings the boss
+    EXPECT_EQ(t.SettledForMs(), 0u);
+    ASSERT_EQ(step(t, s), Action::None);
+    EXPECT_EQ(t.SettledForMs(), kStep);
+
+    // a member off the map past the settle is named too
+    Sample away = s;
+    away.allReady = false;
+    ASSERT_EQ(step(t, away), Action::None);
+    h = t.Holds(away, true);
+    EXPECT_TRUE(h.members);
+    EXPECT_TRUE(h.gossip);
+
+    Sample up = s;
+    up.gossipReady = true;
+    ASSERT_EQ(step(t, up), Action::Start);
+    EXPECT_FALSE(t.Holds(up, true).Any());
+    t.PullStarted();
+    EXPECT_FALSE(t.Holds(s, true).Any());
+}
+
+TEST(DcTestRepullTest, AnAggroStartHeldByItsBossSaysSo)
+{
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    Sample s = Ready();
+    s.focus.returning = true;
+    ASSERT_EQ(StepUntil(t, s, kSettleMs * 2), Action::None);
+    StartHold const h = t.Holds(s, false);
+    EXPECT_TRUE(h.focus);
+    EXPECT_FALSE(h.members);
+    EXPECT_FALSE(h.gossip);
+
+    // no boss on the map at all holds an aggro start just the same
+    Sample gone = Ready();
+    gone.focus = Focus{};
+    EXPECT_TRUE(t.Holds(gone, false).focus);
+}
+
+TEST(DcTestRepullTest, AFirstPullWaitIsNoHold)
+{
+    auto const step = [](Tracker& t, Sample const& s)
+    { return t.Step(s, kStep, kCap, /*gossipStart*/ true, kWipeGrace); };
+
+    Tracker t;
+    t.firstStartMs = 60000;
+    Sample s = Ready();
+    s.gossipReady = false;
+    ASSERT_EQ(step(t, s), Action::Refresh);
+    for (std::uint32_t ms = 2 * kStep; ms < t.firstStartMs; ms += kStep)
+    {
+        ASSERT_EQ(step(t, s), Action::None) << ms;
+        ASSERT_FALSE(t.Holds(s, true).Any()) << ms;
+    }
+
+    // held from the end of the wait, not from the end of the settle inside it
+    ASSERT_EQ(step(t, s), Action::None);
+    EXPECT_TRUE(t.Holds(s, true).gossip);
+    EXPECT_EQ(t.SettledForMs(), 0u);
+}
+
+TEST(DcTestRepullTest, AHeldStartIsReportedAtOnceThenAtMostOncePerPeriod)
+{
+    ReportGate g;
+    EXPECT_FALSE(g.Pass(false, kStep, kStartHeldLogMs));
+    EXPECT_TRUE(g.Pass(true, kStep, kStartHeldLogMs));
+    for (std::uint32_t ms = kStep; ms < kStartHeldLogMs; ms += kStep)
+        ASSERT_FALSE(g.Pass(true, kStep, kStartHeldLogMs)) << ms;
+    EXPECT_TRUE(g.Pass(true, kStep, kStartHeldLogMs));
+
+    // a hold that lifts and comes back inside the period stays quiet
+    EXPECT_FALSE(g.Pass(false, kStep, kStartHeldLogMs));
+    EXPECT_FALSE(g.Pass(true, kStep, kStartHeldLogMs));
+
+    // and is reported as soon as the period is up, however long it was quiet
+    for (std::uint32_t ms = 0; ms < 10 * kStartHeldLogMs; ms += kStep)
+        g.Pass(false, kStep, kStartHeldLogMs);
+    EXPECT_TRUE(g.Pass(true, kStep, kStartHeldLogMs));
 }
 
 TEST(DcTestRepullTest, ABossThatEngagesFirstIsThePull)

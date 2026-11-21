@@ -5,6 +5,8 @@
 
 #include "TestRun/DcTestRepull.h"
 
+#include <algorithm>
+
 namespace DcTestRepull
 {
     std::optional<std::uint32_t> ParsePullCap(std::string_view text)
@@ -101,9 +103,7 @@ namespace DcTestRepull
                     refreshing = false;
                     refreshedAtMs = phaseMs;
                 }
-                if (phaseMs - refreshedAtMs < kSettleMs)
-                    return Action::None;
-                if (pulls == 0 && phaseMs < firstStartMs)
+                if (!Settled())
                     return Action::None;
                 if (!FocusReady(s.focus, gossipStart) || !s.gossipReady)
                     return Action::None;
@@ -140,6 +140,40 @@ namespace DcTestRepull
             }
         }
         return Action::None;
+    }
+
+    bool Tracker::Settled() const
+    {
+        return phase == Phase::Prepare && refreshed && !refreshing && phaseMs - refreshedAtMs >= kSettleMs &&
+               (pulls > 0 || phaseMs >= firstStartMs);
+    }
+
+    std::uint32_t Tracker::SettledForMs() const
+    {
+        if (!Settled())
+            return 0;
+        return phaseMs - std::max(refreshedAtMs + kSettleMs, pulls > 0 ? 0u : firstStartMs);
+    }
+
+    StartHold Tracker::Holds(Sample const& s, bool gossipStart) const
+    {
+        StartHold h;
+        if (!Settled())
+            return h;
+        h.members = !s.allReady;
+        h.focus = !FocusReady(s.focus, gossipStart);
+        h.gossip = !s.gossipReady;
+        return h;
+    }
+
+    bool ReportGate::Pass(bool due, std::uint32_t dtMs, std::uint32_t periodMs)
+    {
+        sinceMs = std::min(periodMs, sinceMs + dtMs);
+        if (!due || (passed && sinceMs < periodMs))
+            return false;
+        passed = true;
+        sinceMs = 0;
+        return true;
     }
 
     void RefreshTally::Add(std::string const& member, std::uint32_t costMs)

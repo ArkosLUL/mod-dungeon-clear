@@ -470,6 +470,7 @@ private:
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
     std::string _lastStartWhy;   // logged once per distinct reason
+    DcTestRepull::ReportGate _startHeldGate;
     std::deque<ObjectGuid> _refreshQueue;  // members the open refresh has yet to reach
     DcTestRepull::RefreshTally _refreshTally;
     uint64 _refreshStartMs = 0;  // steady-clock ms the open refresh was queued
@@ -482,6 +483,9 @@ private:
     // the first of the start step's NPC entries that is up
     Creature* FindGossipNpc(Player* anchor) const;
     std::string GossipNpcList() const;
+    void LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus, DcTestRepull::StartHold const& hold) const;
+    std::string MembersNotReady() const;
+    std::string DescribeGossipNpc(Player* anchor) const;
     // the tank if it stands in the run's instance, else any member that does
     Player* AnchorInInstance() const;
     void HoldDc(Player* tank, std::string const& why);
