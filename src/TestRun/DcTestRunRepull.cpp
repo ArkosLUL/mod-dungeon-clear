@@ -404,6 +404,13 @@ bool DcTestRunJob::UseObjects(Player* user, std::string* why)
         return false;
     }
 
+    // Use() returns silently on these, which would mark the use as done with nothing started
+    if (object->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE) || object->HasGameObjectFlag(GO_FLAG_IN_USE))
+    {
+        *why = "object " + std::to_string(object->GetEntry()) + " is not usable right now";
+        return false;
+    }
+
     // the key the lock asks for is lent for the use and taken back, so nobody keeps it
     std::optional<uint32> loan;
     if (LockEntry const* lock = sLockStore.LookupEntry(object->GetGOInfo()->GetLockId()))

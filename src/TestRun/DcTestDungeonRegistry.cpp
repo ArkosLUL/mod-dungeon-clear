@@ -367,7 +367,7 @@ namespace DcTestDungeonRegistry
             // Ulduar: Thorim. Damage to any of the arena's start pack starts him, so the start
             // engages the Behemoth. Drop is inside the arena, 18yd or more from the pack, so the
             // fence closes behind the raid. The stands' Dark Runes are immune. Two patrols outside
-            // the fence pass 36yd off, a floor down, and go anyway.
+            // the fence pass 36yd off, a floor down, and are removed as a precaution.
             { "uld-thorim",      "Ulduar: Thorim",                DcUlduar::MAP, 2135.0f, -235.0f, 419.85f, 4.712f, 80, "", 0,
               "uld", { DcUlduar::NPC_THORIM }, BossStateEquals(DcUlduar::BOSS_THORIM, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
