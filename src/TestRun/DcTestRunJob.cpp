@@ -1579,6 +1579,7 @@ void DcTestRunJob::TickStarting()
             return;
         }
         uint32 const before = instance->GetCompletedEncounterMask();
+        uint32 primed = 0;
         for (uint32 id : _preDone)
         {
             if (id >= instance->GetEncounterCount())
@@ -1587,6 +1588,13 @@ void DcTestRunJob::TickStarting()
                           " is out of range (the instance script has " +
                           std::to_string(instance->GetEncounterCount()) + " bosses)");
                 return;
+            }
+            // A fresh instance reads TO_BE_DECIDED, and the core only stores the first state set over it,
+            // skipping the script's own handling (ToC's next stage and its Barrett). NOT_STARTED uses that up.
+            if (instance->GetBossState(id) == TO_BE_DECIDED)
+            {
+                instance->SetBossState(id, NOT_STARTED);
+                ++primed;
             }
             if (instance->GetBossState(id) != DONE)
                 instance->SetBossState(id, DONE);
@@ -1599,8 +1607,9 @@ void DcTestRunJob::TickStarting()
             }
         }
         _preDoneMask = instance->GetCompletedEncounterMask() & ~before;
-        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} preDone: {} boss id(s) set DONE (encounter bits {})",
-                 _record.runId, _preDone.size(), _preDoneMask);
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} preDone: {} boss id(s) set DONE (encounter bits {}), {} moved off TO_BE_DECIDED first",
+                 _record.runId, _preDone.size(), _preDoneMask, primed);
     }
     _preDoneApplied = true;
 
