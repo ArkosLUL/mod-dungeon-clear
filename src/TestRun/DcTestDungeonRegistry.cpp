@@ -344,6 +344,54 @@ namespace DcTestDungeonRegistry
               // Aspect of the Wild against his nature damage
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) } },
+
+            // Ulduar: Razorscale, started from her Expedition Commander's gossip. Dropped at
+            // the camp beside him, nothing hostile within 140yd. A wipe despawns her and the
+            // whole expedition, harpoons included, for 20s; his gossip coming back is the reset.
+            { "uld-razorscale",  "Ulduar: Razorscale",            DcUlduar::MAP, 585.67f, -100.0f, 391.6f, 4.712f, 80, "", 0,
+              "uld", { DcUlduar::NPC_RAZORSCALE }, BossStateEquals(DcUlduar::BOSS_RAZORSCALE, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, GossipStart(DcUlduar::NPC_EXPEDITION_COMMANDER, {{{DcUlduar::MENU_EXPEDITION_COMMANDER, 0}}}),
+              RoomClear::Off,
+              // the harpoon crews are ranged dps, which every pool's picks have plenty of
+              { Sized(25, 2, 4), Sized(10, 2, 2) } },
+
+            // Ulduar: the Assembly of Iron. Engaging Steelbreaker pulls the other two. Dropped
+            // 40yd east of him on the hall's axis, inside the door that shuts during the fight.
+            // A wipe despawns all three for 20s, under the 30s settle; one killed in the pull
+            // comes back at once.
+            { "uld-assembly",    "Ulduar: Assembly of Iron",      DcUlduar::MAP, 1627.18f, 121.03f, 427.27f, 3.142f, 80, "", 0,
+              "uld", { DcUlduar::NPC_STEELBREAKER, DcUlduar::NPC_MOLGEIM, DcUlduar::NPC_BRUNDIR },
+              BossStateEquals(DcUlduar::BOSS_ASSEMBLY, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              // a tank per member at 25; Aspect of the Wild against the nature damage
+              { Sized(25, 3, 4, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) } },
+
+            // Ulduar: Auriaya. She patrols the ring's north, east and south arcs with her
+            // sentries, so the drop is up the corridor off its north-west corner, 41yd from her
+            // path and 45yd short of the Twilight pack. A keeper pair stands on her tank spots,
+            // and all four pairs share its two entries.
+            { "uld-auriaya",     "Ulduar: Auriaya",               DcUlduar::MAP, 1922.0f, 80.0f, 412.4f, 5.502f, 80, "", 0,
+              "uld", { DcUlduar::NPC_AURIAYA }, BossStateEquals(DcUlduar::BOSS_AURIAYA, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              // Fear Ward against her Terrifying Screech
+              { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_PRIEST, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PRIEST, 1)}) },
+              { DcUlduar::NPC_STORM_TEMPERED_KEEPER, DcUlduar::NPC_STORM_TEMPERED_KEEPER_2 } },
+
+            // Ulduar: Hodir. He never aggroes on sight. Dropped in his room 20yd south of the
+            // frozen helpers (hitting an ice block pulls him) and 52yd from where the Winter
+            // Revenant pack turns outside his door. A wipe brings him back 20s later with fresh
+            // frozen helpers and the Rare Cache.
+            { "uld-hodir",       "Ulduar: Hodir",                 DcUlduar::MAP, 1998.0f, -262.0f, 432.7f, 1.571f, 80, "", 0,
+              "uld", { DcUlduar::NPC_HODIR }, BossStateEquals(DcUlduar::BOSS_HODIR, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              // Frost Resistance Aura against Frozen Blows
+              { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}) } },
         };
         return rows;
     }
