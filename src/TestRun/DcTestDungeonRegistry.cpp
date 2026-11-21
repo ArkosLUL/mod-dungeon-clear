@@ -346,8 +346,9 @@ namespace DcTestDungeonRegistry
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) } },
 
             // Ulduar: Razorscale, started from her Expedition Commander's gossip. Dropped at
-            // the camp beside him, nothing hostile within 140yd. A wipe despawns her and the
-            // whole expedition, harpoons included, for 20s; his gossip coming back is the reset.
+            // the camp beside him, nothing hostile on the ground within 140yd. A wipe despawns
+            // her and the whole expedition, harpoons included, for 20s; his gossip coming back
+            // is the reset.
             { "uld-razorscale",  "Ulduar: Razorscale",            DcUlduar::MAP, 585.67f, -100.0f, 391.6f, 4.712f, 80, "", 0,
               "uld", { DcUlduar::NPC_RAZORSCALE }, BossStateEquals(DcUlduar::BOSS_RAZORSCALE, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
@@ -358,8 +359,8 @@ namespace DcTestDungeonRegistry
 
             // Ulduar: the Assembly of Iron. Engaging Steelbreaker pulls the other two. Dropped
             // 40yd east of him on the hall's axis, inside the door that shuts during the fight.
-            // A wipe despawns all three for 20s, under the 30s settle; one killed in the pull
-            // comes back at once.
+            // On a wipe the last member to reset brings the other two back at once, one killed
+            // in the pull too, and stays gone 20s himself, under the 30s settle.
             { "uld-assembly",    "Ulduar: Assembly of Iron",      DcUlduar::MAP, 1627.18f, 121.03f, 427.27f, 3.142f, 80, "", 0,
               "uld", { DcUlduar::NPC_STEELBREAKER, DcUlduar::NPC_MOLGEIM, DcUlduar::NPC_BRUNDIR },
               BossStateEquals(DcUlduar::BOSS_ASSEMBLY, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
@@ -382,9 +383,9 @@ namespace DcTestDungeonRegistry
               { DcUlduar::NPC_STORM_TEMPERED_KEEPER, DcUlduar::NPC_STORM_TEMPERED_KEEPER_2 } },
 
             // Ulduar: Hodir. He never aggroes on sight. Dropped in his room 20yd south of the
-            // frozen helpers (hitting an ice block pulls him) and 52yd from where the Winter
-            // Revenant pack turns outside his door. A wipe brings him back 20s later with fresh
-            // frozen helpers and the Rare Cache.
+            // frozen helpers (hitting an ice block pulls him). The Winter Revenant pack turns
+            // outside his door, its rear Rumbler about 36yd off at the closest. A wipe brings him
+            // back 20s later with fresh frozen helpers and the Rare Cache.
             { "uld-hodir",       "Ulduar: Hodir",                 DcUlduar::MAP, 1998.0f, -262.0f, 432.7f, 1.571f, 80, "", 0,
               "uld", { DcUlduar::NPC_HODIR }, BossStateEquals(DcUlduar::BOSS_HODIR, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
