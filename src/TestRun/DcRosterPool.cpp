@@ -575,7 +575,7 @@ namespace DcRosterPool
         WorkPlan plan;
         for (MemberRecord const& m : rec.members)
             if (m.guid)
-                plan.work.push_back({m.index, false, false});
+                plan.work.push_back({m.index, false, !m.provisioned});
         if (plan.work.empty())
         {
             plan.err = "pool '" + rec.pool + "' has no characters yet, run `.dc test roster create " + rec.pool + "`";

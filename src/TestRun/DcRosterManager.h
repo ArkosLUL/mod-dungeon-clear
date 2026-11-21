@@ -21,7 +21,8 @@
 // Files live in DungeonClear.TestRun.RosterDir (default: the worldserver's working
 // directory): the template dc_roster_<pool>.conf and the record dc_roster_<pool>.json, which
 // is the pool once created. A create run again resumes where it stopped and adds members the
-// template gained; the record's target ilvl wins over the template's once set.
+// template gained; the record's target ilvl wins over the template's once set, its tier
+// follows the template.
 class DcRosterManager
 {
 public:

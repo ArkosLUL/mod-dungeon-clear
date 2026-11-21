@@ -577,7 +577,8 @@ namespace
                 DcBotProvisioning::Roll(bot, j.rec.level, j.rec.quality, GearLimit(it.search.cap, j.rec.quality),
                                         it.specNo);
                 Park(bot);
-                // Randomize clears every rewarded quest, the tier quests too
+                // Randomize clears every rewarded quest, the tier quests too, and puts the bot in a bot guild
+                DcBotProvisioning::UndoLoginGuild(bot, 0, j.Tag());
                 DcProgressionTier::Hold(bot, tier);
                 Measure(j, it, bot);
                 return;
@@ -666,6 +667,18 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
     if (!parsed.ok)
         return fail(tmplPath + ", " + parsed.err);
 
+    // The record keeps the resolved name, so a partial spec ("prot") compared as typed would
+    // re-roll its member on every create.
+    for (std::size_t i = 0; i < parsed.tmpl.members.size(); ++i)
+    {
+        DcRosterPool::TemplateMember& m = parsed.tmpl.members[i];
+        std::string picked;
+        if (DcBotProvisioning::ResolveSpecNo(m.classId, m.spec.c_str(), m.spec.c_str(), &picked) < 0)
+            return fail(tmplPath + ", member " + std::to_string(i + 1) + ": no Playerbots.PremadeSpecName '" +
+                        m.spec + "' for " + DcRosterPool::ClassName(m.classId));
+        m.spec = picked;
+    }
+
     std::string const prefix = DC_PB_CONFIG(RandomBotAccountPrefix, randomBotAccountPrefix);
     for (std::size_t i = 0; i < parsed.tmpl.members.size(); i += DcRosterPool::kCharsPerAccount)
     {
@@ -695,10 +708,21 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
         return fail(plan.err);
     if (plan.work.empty())
     {
+        // runs hold the record's tier at every login, so a tier fixed in the template needs no regear
+        std::string tierNote;
+        if (job->rec.tier != parsed.tmpl.tier)
+        {
+            job->rec.tier = parsed.tmpl.tier;
+            job->rec.updatedAtMs = NowUnixMs();
+            std::string why;
+            if (!WriteFileAtomic(recPath, DcRosterPool::ToJson(job->rec), &why))
+                return fail(why);
+            tierNote = Acore::StringFormat(", tier now {}", job->rec.tier);
+        }
         if (msg)
-            *msg = Acore::StringFormat("Roster pool '{}' already has all {} members geared; "
+            *msg = Acore::StringFormat("Roster pool '{}' already has all {} members geared{}; "
                                        ".dc test roster gear {} <ilvl> re-gears it.",
-                                       pool, parsed.tmpl.members.size(), pool);
+                                       pool, parsed.tmpl.members.size(), tierNote, pool);
         return true;
     }
 

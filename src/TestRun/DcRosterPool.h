@@ -150,7 +150,8 @@ namespace DcRosterPool
     // spec changed get a full roll. A recorded member whose class, race or gender no longer
     // matches its template line is refused: that's a different character.
     WorkPlan PlanCreate(Template const& tmpl, Record const& rec);
-    // Gear: every member that has a character.
+    // Gear: every member that has a character. One a create never finished gets the full roll
+    // too, or the gear pass would mark a level-1 character provisioned.
     WorkPlan PlanGear(Record const& rec);
 }
 

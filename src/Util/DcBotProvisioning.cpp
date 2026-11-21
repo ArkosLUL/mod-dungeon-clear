@@ -213,7 +213,7 @@ namespace DcBotProvisioning
 
         guild->DeleteMember(bot->GetGUID(), /*isDisbanding*/ false, /*isKicked*/ false, /*canDeleteGuild*/ true);
         LOG_INFO("playerbots.dungeonclear",
-                 "{} removed {} from guild '{}' ({}) it was auto-joined to at login — "
+                 "{} removed {} from guild '{}' ({}) it was auto-joined to — "
                  "character was guildless (leader={}, playerbots classed it {}); "
                  "stock RandomBotGuildCount behaviour",
                  logTag, bot->GetName(), guildName, now, wasLeader ? "yes" : "no", classedReal ? "real" : "bot");

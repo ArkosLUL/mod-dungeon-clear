@@ -65,8 +65,9 @@ namespace DcBotProvisioning
                          std::uint8_t classId, std::uint8_t gender, ObjectGuid* guidOut, std::string* why);
 
     // Stock playerbots joins a guildless bot to a bot guild when the masterless holder logs
-    // it in (RandomPlayerbotMgr::OnBotLoginInternal, no random-bot check). Undoes that for a
-    // character that was guildless before its login. `logTag` prefixes the log line.
+    // it in (RandomPlayerbotMgr::OnBotLoginInternal, no random-bot check) and in Randomize.
+    // Undoes that for a character that was guildless before (`guildBefore` 0). `logTag`
+    // prefixes the log line.
     void UndoLoginGuild(Player* bot, std::uint32_t guildBefore, std::string const& logTag);
 
     // DcRosterGear::AverageItemLevel over what the bot wears now.

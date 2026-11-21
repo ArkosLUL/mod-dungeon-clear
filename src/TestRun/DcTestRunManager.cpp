@@ -310,6 +310,9 @@ bool DcTestRunManager::StartPool(Player* gm, std::string const& dungeonToken, st
         return false;
     };
 
+    if (std::string const bad = DcRosterPool::ValidatePoolName(pool); !bad.empty())
+        return fail(StartErr::BadPool, bad);
+
     DcTestDungeonRegistry::Row const* row = DcTestDungeonRegistry::Find(dungeonToken);
     if (!row)
         return fail(StartErr::UnknownDungeon,

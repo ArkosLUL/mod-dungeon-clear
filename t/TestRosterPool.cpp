@@ -338,6 +338,7 @@ TEST(DcRosterPool, GearTakesEveryMemberWithACharacter)
     ASSERT_EQ(plan.work.size(), 2u);
     EXPECT_FALSE(plan.work[0].fullRoll);
     EXPECT_FALSE(plan.work[1].needsCharacter);
+    EXPECT_TRUE(plan.work[1].fullRoll);  // never finished its create
 
     rec.members.clear();
     EXPECT_FALSE(PlanGear(rec).ok);
