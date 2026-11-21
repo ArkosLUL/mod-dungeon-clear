@@ -76,13 +76,36 @@ namespace
 
 // ---- which runs re-pull -------------------------------------------------------------
 
-TEST(DcTestRepullTest, OnlyRaidScenariosWithoutAPredicateRepull)
+TEST(DcTestRepullTest, OnlyRaidScenariosWhoseSuccessIsTheKillRepull)
 {
-    EXPECT_TRUE(DcTestRepull::Applies(/*scenario*/ true, /*raid*/ true, /*predicate*/ false));
-    EXPECT_FALSE(DcTestRepull::Applies(true, true, true));    // chess
-    EXPECT_FALSE(DcTestRepull::Applies(true, false, false));  // a 5-man scenario
-    EXPECT_FALSE(DcTestRepull::Applies(false, true, false));  // a full raid clear
+    // successIsKill: no predicate, or a boss state reaching DONE (Northrend Beasts)
+    EXPECT_TRUE(DcTestRepull::Applies(/*scenario*/ true, /*raid*/ true, /*successIsKill*/ true));
+    EXPECT_FALSE(DcTestRepull::Applies(true, true, false));  // chess
+    EXPECT_FALSE(DcTestRepull::Applies(true, false, true));  // a 5-man scenario
+    EXPECT_FALSE(DcTestRepull::Applies(false, true, true));  // a full raid clear
     EXPECT_FALSE(DcTestRepull::Applies(false, false, false));
+}
+
+TEST(DcTestRepullTest, AKillPredicateEndsThePullWithoutAWipe)
+{
+    // A summoned focus leaves no boss creature home after the kill, and the
+    // encounter is over: only killSeen keeps that from reading as a wipe.
+    auto const step = [](Tracker& t, Sample const& s)
+    { return t.Step(s, kStep, kCap, /*gossipStart*/ true, kWipeGrace); };
+
+    Tracker t;
+    t.PullStarted();
+    Sample fight = Ready();
+    fight.focus = Focus{};
+    fight.encounterInProgress = true;
+    ASSERT_EQ(step(t, fight), Action::None);
+
+    Sample done = Ready();
+    done.focus = Focus{};
+    done.killSeen = true;
+    for (std::uint32_t ms = 0; ms < kEncounterOverMs * 10; ms += kStep)
+        ASSERT_EQ(step(t, done), Action::None) << ms;
+    EXPECT_EQ(t.phase, Phase::Pulling);
 }
 
 TEST(DcTestRepullTest, PullCapParses)

@@ -14,6 +14,7 @@
 #include "DBCStores.h"
 #include "Log.h"
 #include "PlayerbotAIConfig.h"
+#include "SharedDefines.h"
 
 #include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
 #include "Ai/Dungeon/DungeonClear/Overrides/BossRosterRegistry.h"
@@ -27,6 +28,40 @@
 
 namespace DcTestDungeonRegistry
 {
+    namespace
+    {
+        // 25-man spawns keep this entry, difficulty_entry_1 (33885) only swaps the template
+        constexpr std::uint32_t kXt002 = 33293;
+
+        DcRosterPick::SizedComp Sized(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
+                                      std::vector<DcRosterPick::Need> needs = {})
+        {
+            DcRosterPick::SizedComp c;
+            c.size = size;
+            c.comp.tanks = tanks;
+            c.comp.healers = healers;
+            c.comp.needs = std::move(needs);
+            return c;
+        }
+
+        // Barrett Ramsey, one entry per difficulty, each with a first pull and a
+        // retry chain (the retry shows once the Beasts read FAIL). The heroic
+        // first pull is offered only to a holder of Call of the Crusade.
+        StartStep NorthrendBeastsStart()
+        {
+            namespace T = DcTrialOfTheCrusader;
+            StartStep s = GossipStart(
+                {T::NPC_BARRETT_BEASTS, T::NPC_BARRETT_BEASTS_HC},
+                {{{T::MENU_BEASTS, 0}, {T::MENU_BEASTS_START, 0}},
+                 {{T::MENU_BEASTS, 1}, {T::MENU_BEASTS_START, 1}},
+                 {{T::MENU_BEASTS_HC, 0}, {T::MENU_BEASTS_HC_FIRST, 0}, {T::MENU_BEASTS_START, 0}},
+                 {{T::MENU_BEASTS_HC, 2}, {T::MENU_BEASTS_START, 1}}});
+            s.clickerAchievements = {T::ACHIEVEMENT_CALL_OF_THE_CRUSADE_25};
+            s.summonsFocus = true;
+            return s;
+        }
+    }
+
     std::vector<Row> const& All()
     {
         // Entrances = areatrigger_teleport targets (acore_world). Stratholme
@@ -181,9 +216,9 @@ namespace DcTestDungeonRegistry
             //     graceS, overallTimeoutS, noProgressS,
             //     { preDone boss ids }, GossipStart(...) or {} for aggro,
             //     RoomClear::Off|On },
-            // A raid boss row (no predicate) re-pulls in place until the kill
-            // (DcTestRepull); it takes kRaidScenarioOverallTimeoutS and
-            // RoomClear::Off.
+            // A raid boss row (no predicate, or a boss state reaching DONE)
+            // re-pulls in place until the kill (DcTestRepull); it takes
+            // kRaidScenarioOverallTimeoutS and RoomClear::Off, then its comps.
             // ValidateScenario (gtest-pinned over this table) rejects a row
             // whose parent, map or focus does not line up.
 
@@ -203,6 +238,31 @@ namespace DcTestDungeonRegistry
               "kara", { BossRosterRegistry::ObjectiveEntry(DcKarazhan::OBJ_CHESS) },
               InstanceDataEquals(DcKarazhan::DATA_CHESS_EVENT, DcKarazhan::CHESS_EVENT_DONE),
               60, 1800, 300 },
+
+            // Ulduar: XT-002 Deconstructor. Navprobe-clean drop ~37yd off his
+            // patrol (path 1360540) and ~55yd off the scrapyard trash.
+            { "uld-xt002",       "Ulduar: XT-002 Deconstructor",  603,   815.0f,   -10.0f,  409.803f, 0.0f, 80, "", 0,
+              "uld", { kXt002 }, {}, 0, kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              { Sized(25, 2, 4), Sized(10, 2, 2) } },
+
+            // Trial of the Crusader: Northrend Beasts, summoned by Barrett's
+            // gossip, passed once boss 0 reads DONE. The drop is Barrett's own
+            // spot: navprobe can't check it (the arena floor is a GameObject),
+            // and nothing may stand south of the portcullis at y 78. A wipe
+            // resolves through the instance's cleanup, which resummons Barrett.
+            { "totc-beasts",     "Trial of the Crusader: Northrend Beasts", DcTrialOfTheCrusader::MAP,
+              DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
+              1.571f, 80, "", 0,
+              "totc",
+              { DcTrialOfTheCrusader::NPC_GORMOK, DcTrialOfTheCrusader::NPC_DREADSCALE,
+                DcTrialOfTheCrusader::NPC_ACIDMAW, DcTrialOfTheCrusader::NPC_ICEHOWL },
+              BossStateEquals(DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, NorthrendBeastsStart(), RoomClear::Off,
+              // a paladin's Hand of Protection resets Gormok's Impale stacks
+              { Sized(25, 3, 4, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}) } },
         };
         return rows;
     }
@@ -278,6 +338,8 @@ namespace DcTestDungeonRegistry
         {
             case SuccessPredicate::Kind::InstanceDataEquals:
                 return "instanceData(" + std::to_string(p.dataId) + ")==" + std::to_string(p.value);
+            case SuccessPredicate::Kind::BossStateEquals:
+                return "bossState(" + std::to_string(p.dataId) + ")==" + std::to_string(p.value);
             case SuccessPredicate::Kind::None:
                 break;
         }
@@ -304,8 +366,8 @@ namespace DcTestDungeonRegistry
             // The scenario-only knobs mean nothing on a full-dungeon row, and a
             // focus there would silently skip most of the dungeon.
             if (!row.focusEntries.empty() || row.success.IsSet() || row.successGraceS ||
-                !row.preDone.empty() || row.start.IsGossip() ||
-                row.clearRoomBeforeBoss != RoomClear::Default)
+                !row.preDone.empty() || row.start.IsGossip() || row.start.summonsFocus ||
+                !row.start.clickerAchievements.empty() || row.clearRoomBeforeBoss != RoomClear::Default)
                 return "focus/success/preDone/start/room clear set on a row that is not a scenario "
                        "(no scenarioOf)";
             return "";
@@ -338,20 +400,26 @@ namespace DcTestDungeonRegistry
         if (row.focusEntries.empty())
             return "scenario has no focusEntries";
         std::set<std::uint32_t> seen;
+        std::size_t onRoster = 0;
         for (std::uint32_t entry : row.focusEntries)
         {
             if (entry == 0)
                 return "focus entry 0";
             if (!seen.insert(entry).second)
                 return "duplicate focus entry " + std::to_string(entry);
-            if (rosterEntries &&
-                std::find(rosterEntries->begin(), rosterEntries->end(), entry) ==
-                    rosterEntries->end())
+            if (!rosterEntries)
+                continue;
+            if (std::find(rosterEntries->begin(), rosterEntries->end(), entry) != rosterEntries->end())
+                ++onRoster;
+            else if (!row.start.summonsFocus)
                 return "focus entry " + std::to_string(entry) + " is not on map " +
                        std::to_string(row.mapId) + "'s roster";
         }
+        // the run is scoped to the roster entries it focuses, so it needs one
+        if (rosterEntries && onRoster == 0)
+            return "no focus entry is on map " + std::to_string(row.mapId) + "'s roster";
 
-        if (row.success.IsSet() && row.success.dataId == 0)
+        if (row.success.kind == SuccessPredicate::Kind::InstanceDataEquals && row.success.dataId == 0)
             return "success predicate names no instance data id";
         if (row.successGraceS && !row.success.IsSet())
             return "successGraceS without a success predicate";
@@ -363,11 +431,20 @@ namespace DcTestDungeonRegistry
 
         if (row.start.IsGossip())
         {
-            // A predicate row never re-pulls, so its start step would never run.
-            if (row.success.IsSet())
-                return "a gossip start needs a row whose success is the focus kill (no predicate)";
-            if (row.start.npcEntry == 0)
+            // Only a kill row re-pulls, so anywhere else the start step would never run.
+            if (!SuccessIsKill(row.success))
+                return "a gossip start needs a row whose success is the focus kill "
+                       "(no predicate, or a boss state reaching DONE)";
+            if (row.start.npcEntries.empty())
                 return "gossip start names no NPC";
+            std::set<std::uint32_t> npcs;
+            for (std::uint32_t entry : row.start.npcEntries)
+            {
+                if (entry == 0)
+                    return "gossip NPC entry 0";
+                if (!npcs.insert(entry).second)
+                    return "duplicate gossip NPC entry " + std::to_string(entry);
+            }
             if (row.start.chains.empty())
                 return "gossip start has no option chain";
             for (std::vector<GossipPick> const& chain : row.start.chains)
@@ -378,9 +455,18 @@ namespace DcTestDungeonRegistry
                     if (pick.menuId == 0)
                         return "gossip pick names menu 0";
             }
+            std::set<std::uint32_t> achievements;
+            for (std::uint32_t id : row.start.clickerAchievements)
+            {
+                if (id == 0)
+                    return "clicker achievement 0";
+                if (!achievements.insert(id).second)
+                    return "duplicate clicker achievement " + std::to_string(id);
+            }
         }
-        else if (row.start.npcEntry || !row.start.chains.empty())
-            return "an aggro start takes no NPC or option chain";
+        else if (!row.start.npcEntries.empty() || !row.start.chains.empty() ||
+                 !row.start.clickerAchievements.empty() || row.start.summonsFocus)
+            return "an aggro start takes no NPC, option chain, clicker achievement or summoned focus";
         return "";
     }
 

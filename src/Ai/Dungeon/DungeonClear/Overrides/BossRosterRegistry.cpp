@@ -77,6 +77,7 @@ namespace
             RegisterTrialOfTheChampionRoster(t);
             RegisterOculusRoster(t);
             RegisterKarazhanRoster(t);
+            RegisterTrialOfTheCrusaderRoster(t);
             return t;
         }();
         return kPatches;

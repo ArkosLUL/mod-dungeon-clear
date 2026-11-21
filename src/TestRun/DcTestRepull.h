@@ -16,8 +16,9 @@
 //
 //   Prepare   DC held at the drop point: revive, refresh, settle, then start
 //             once the boss is home. A boss that engages first is the pull.
-//   Pulling   DC runs the fight. A kill ends the run the normal way; a wipe is
-//             everyone dead past the grace, or the encounter over with no kill.
+//   Pulling   DC runs the fight, or stays held when the start summons the
+//             focus. A kill ends the run; a wipe is everyone dead past the
+//             grace, or the encounter over with no kill.
 //   Resolving nobody is revived until the encounter lets go, the boss is home
 //             and a gossip start's NPC is back, or the boss gets fresh targets.
 namespace DcTestRepull
@@ -34,10 +35,11 @@ namespace DcTestRepull
     inline constexpr char kOutcomeKill[] = "kill";
     inline constexpr char kOutcomeWipe[] = "wipe";
 
-    // 5-mans, full clears and predicate scenarios (chess) still end on their first wipe
-    inline bool Applies(bool isScenario, bool isRaidMap, bool hasSuccessPredicate)
+    // 5-mans, full clears and scenarios whose success is an event's state (chess)
+    // still end on their first wipe. successIsKill: DcTestDungeonRegistry::SuccessIsKill.
+    inline bool Applies(bool isScenario, bool isRaidMap, bool successIsKill)
     {
-        return isScenario && isRaidMap && !hasSuccessPredicate;
+        return isScenario && isRaidMap && successIsKill;
     }
 
     // `pulls=N`: 1..kMaxPullCap, digits only
@@ -58,7 +60,7 @@ namespace DcTestRepull
     {
         bool encounterInProgress = false;
         Focus focus;
-        bool killSeen = false;   // encounter credit landed since the pull started
+        bool killSeen = false;   // encounter credit landed or the kill predicate held, this pull
         bool anyAlive = true;    // a member in the run's instance is alive
         bool anyDead = false;    // a member is dead or a ghost
         // every member alive, in world, in the run's instance, not mid-teleport

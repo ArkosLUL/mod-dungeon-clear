@@ -1246,7 +1246,7 @@ public:
                                           DcTestRepull::Applies(true,
                                                                 std::find(offered.begin(), offered.end(), true) !=
                                                                     offered.end(),
-                                                                row.success.IsSet())
+                                                                DcTestDungeonRegistry::SuccessIsKill(row.success))
                                               ? Acore::StringFormat(", re-pulls, {} start",
                                                                     DcTestDungeonRegistry::StartStepName(row.start))
                                               : std::string())

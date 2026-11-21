@@ -473,6 +473,9 @@ private:
     DcTestRepull::Focus SampleFocus(Player* anchor) const;
     // a living one: spawn store first, then a grid search for script summons
     static Creature* FindOnMap(Player* anchor, uint32 entry);
+    // the first of the start step's NPC entries that is up
+    Creature* FindGossipNpc(Player* anchor) const;
+    std::string GossipNpcList() const;
     // the tank if it stands in the run's instance, else any member that does
     Player* AnchorInInstance() const;
     void HoldDc(Player* tank, std::string const& why);

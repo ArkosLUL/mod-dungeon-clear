@@ -275,7 +275,7 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _grace = DcTestRun::ScenarioGrace{};
     _progressClock = DcTestRun::ProgressClock{};
 
-    _repull = DcTestRepull::Applies(_isScenario, _isRaidMap, row.success.IsSet());
+    _repull = DcTestRepull::Applies(_isScenario, _isRaidMap, DcTestDungeonRegistry::SuccessIsKill(row.success));
     _pullCap = DcTestRepull::kDefaultPullCap;
     _start = row.start;
     _preDone = row.preDone;
@@ -1738,9 +1738,10 @@ void DcTestRunJob::TickStarting()
         {
             DcRun::Of(ctx).externalWipeRecovery = true;
             HoldDc(tank, "test run: preparing pull 1");
-            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}",
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}{}",
                      _record.runId, _pullCap, DcTestDungeonRegistry::StartStepName(_start),
-                     _start.IsGossip() ? " (NPC " + std::to_string(_start.npcEntry) + ")" : std::string());
+                     _start.IsGossip() ? " (NPC " + GossipNpcList() + ")" : std::string(),
+                     _start.summonsFocus ? ", DC held through each pull" : "");
         }
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
             _lastMask = inst->GetCompletedEncounterMask();
@@ -2121,8 +2122,12 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
                 bool holds = wasHeld;  // latched: no need to re-read once met
                 if (!wasHeld)
                     if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
-                        holds = DcTestDungeonRegistry::PredicateHolds(
-                            _success, inst->GetData(_success.dataId));
+                    {
+                        uint32 const observed = DcTestDungeonRegistry::ReadsBossState(_success)
+                                                    ? static_cast<uint32>(inst->GetBossState(_success.dataId))
+                                                    : inst->GetData(_success.dataId);
+                        holds = DcTestDungeonRegistry::PredicateHolds(_success, observed);
+                    }
                 _grace.Step(holds, dt, _totalMs);
                 if (!wasHeld && _grace.held)
                     LOG_INFO("playerbots.dungeonclear",
@@ -2308,7 +2313,7 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
 
         // Pause / stall trackers. The hold a re-pulling run keeps between its
         // pulls is the harness's own: not logged, and no pause or stall clock runs.
-        bool const harnessHold = _repull && _pullTracker.HoldsDc();
+        bool const harnessHold = _repull && (_pullTracker.HoldsDc() || _start.summonsFocus);
         bool const dcPaused = rs.paused && !harnessHold;
         if (dcPaused)
         {
@@ -2388,7 +2393,8 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
     if (DcTestRun::IsSuccess(verdict))
     {
         _record.successBy = DcTestRun::SuccessBy(obs, verdict);
-        _record.tailPending = _record.successBy != "allCleared";
+        // a kill predicate has no grace, so no tail to wait for
+        _record.tailPending = _record.successBy != "allCleared" && _successGraceMs > 0;
         if (_isScenario)
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} scenario success by {}{}",
                      _record.runId, _record.successBy,

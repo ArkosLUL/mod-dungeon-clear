@@ -44,20 +44,26 @@ namespace DcTestDungeonRegistry
     //                          whose focus boss is a plain kill).
     //   InstanceDataEquals  -> InstanceScript::GetData(dataId) == value, e.g.
     //                          Karazhan's DATA_CHESS_EVENT (8) reading DONE (3).
+    //   BossStateEquals     -> InstanceScript::GetBossState(dataId) == value, e.g.
+    //                          Trial of the Crusader's boss 0 reading DONE.
     struct SuccessPredicate
     {
         enum class Kind : std::uint8_t
         {
             None,
-            InstanceDataEquals
+            InstanceDataEquals,
+            BossStateEquals
         };
 
         Kind kind = Kind::None;
-        std::uint32_t dataId = 0;
+        std::uint32_t dataId = 0;  // the boss id for BossStateEquals
         std::uint32_t value = 0;
 
         bool IsSet() const { return kind != Kind::None; }
     };
+
+    // EncounterState DONE, spelled here so the catalogue needs no core header
+    inline constexpr std::uint32_t kEncounterDone = 3;
 
     // Row-literal spelling: `InstanceDataEquals(9, 3)`.
     constexpr SuccessPredicate InstanceDataEquals(std::uint32_t dataId, std::uint32_t value)
@@ -65,20 +71,40 @@ namespace DcTestDungeonRegistry
         return SuccessPredicate{SuccessPredicate::Kind::InstanceDataEquals, dataId, value};
     }
 
-    // Whether the predicate holds for the instance-data value the harness read
-    // off the live instance (GetData(p.dataId)). Pure so the kernel's half of
-    // the contract is pinned in gtest; an unset predicate never holds — it
-    // means "wait for all-cleared", not "already done".
+    // Row-literal spelling: `BossStateEquals(0, kEncounterDone)`. Boss id 0 is a real one.
+    constexpr SuccessPredicate BossStateEquals(std::uint32_t bossId, std::uint32_t state)
+    {
+        return SuccessPredicate{SuccessPredicate::Kind::BossStateEquals, bossId, state};
+    }
+
+    // true: the harness feeds PredicateHolds GetBossState(dataId), else GetData(dataId)
+    inline bool ReadsBossState(SuccessPredicate const& p)
+    {
+        return p.kind == SuccessPredicate::Kind::BossStateEquals;
+    }
+
+    // Whether the predicate holds for the value the harness read off the live
+    // instance (see ReadsBossState). Pure so the kernel's half of the contract is
+    // pinned in gtest; an unset predicate never holds — it means "wait for
+    // all-cleared", not "already done".
     inline bool PredicateHolds(SuccessPredicate const& p, std::uint32_t observed)
     {
         switch (p.kind)
         {
             case SuccessPredicate::Kind::InstanceDataEquals:
+            case SuccessPredicate::Kind::BossStateEquals:
                 return observed == p.value;
             case SuccessPredicate::Kind::None:
                 break;
         }
         return false;
+    }
+
+    // Is the row's success the focus kill? No predicate (DC's all-cleared) or a
+    // boss reaching DONE is; an event's state (chess) is not. Only kill rows re-pull.
+    inline bool SuccessIsKill(SuccessPredicate const& p)
+    {
+        return !p.IsSet() || (p.kind == SuccessPredicate::Kind::BossStateEquals && p.value == kEncounterDone);
     }
 
     // Stable token for logs / the record ("instanceData(8)==3"); "" when unset.
@@ -94,9 +120,10 @@ namespace DcTestDungeonRegistry
     };
 
     // How each pull of a re-pulled scenario starts. Aggro: DC engages the focus
-    // boss. Gossip: the raid leader picks one option per menu from npcEntry;
-    // the first chain whose opening pick is on offer runs, so a first pull and
-    // a retry that show different options (Barrett Ramsey) are two chains.
+    // boss. Gossip: the raid leader picks one option per menu from the first of
+    // npcEntries that is up (an NPC whose entry differs per difficulty lists
+    // each); the first chain whose opening pick is on offer runs, so a first pull
+    // and a retry that show different options (Barrett Ramsey) are two chains.
     struct StartStep
     {
         enum class Kind : std::uint8_t
@@ -106,22 +133,35 @@ namespace DcTestDungeonRegistry
         };
 
         Kind kind = Kind::Aggro;
-        std::uint32_t npcEntry = 0;
+        std::vector<std::uint32_t> npcEntries{};
         std::vector<std::vector<GossipPick>> chains{};
+        // granted to the clicker before the gossip when it lacks them, for an
+        // option gated on an achievement (Barrett's heroic first pull)
+        std::vector<std::uint32_t> clickerAchievements{};
+        // The start brings the focus in (script summons): focus entries need not
+        // be on the map's roster, and DC stays held through the pull, since it
+        // has nothing to walk to or engage.
+        bool summonsFocus = false;
 
         bool IsGossip() const { return kind == Kind::Gossip; }
     };
 
     // Row-literal spelling: `GossipStart(34816, {{{10599, 0}, {10600, 0}},
-    // {{10599, 1}, {10600, 1}}})`.
-    inline StartStep GossipStart(std::uint32_t npcEntry,
+    // {{10599, 1}, {10600, 1}}})`, or `GossipStart({34816, 35909}, ...)`.
+    inline StartStep GossipStart(std::vector<std::uint32_t> npcEntries,
                                  std::vector<std::vector<GossipPick>> chains)
     {
         StartStep s;
         s.kind = StartStep::Kind::Gossip;
-        s.npcEntry = npcEntry;
+        s.npcEntries = std::move(npcEntries);
         s.chains = std::move(chains);
         return s;
+    }
+
+    inline StartStep GossipStart(std::uint32_t npcEntry,
+                                 std::vector<std::vector<GossipPick>> chains)
+    {
+        return GossipStart(std::vector<std::uint32_t>{npcEntry}, std::move(chains));
     }
 
     // "aggro" / "gossip", for logs and the run record.
@@ -193,7 +233,7 @@ namespace DcTestDungeonRegistry
         // start; the stale-instance check ignores what they set.
         std::vector<std::uint32_t> preDone{};
 
-        // read only by runs that re-pull (DcTestRepull::Applies)
+        // read only by runs that re-pull (DcTestRepull::Applies, SuccessIsKill)
         StartStep start{};
 
         RoomClear clearRoomBeforeBoss = RoomClear::Default;
@@ -236,13 +276,15 @@ namespace DcTestDungeonRegistry
     // Why a scenario row is malformed, or "" when it is fine (and for every
     // non-scenario row). Checks what is knowable without a live world: the
     // parent exists, is not itself a scenario and is on the same map; the focus
-    // is non-empty with no zero / duplicate entries; a set predicate names a
-    // data id; the grace only makes sense with a predicate; preDone has no
-    // repeats; a gossip start names an NPC and well-formed chains, and only
-    // on a row without a predicate (the rows that re-pull); on any row, each
-    // comp fits its size and no size has two. `rosterEntries`,
-    // when given, is the parent map's roster, and every focus entry must be on
-    // it — the harness passes the live roster at Starting, gtests a fixture.
+    // is non-empty with no zero / duplicate entries; an instance-data predicate
+    // names a data id; the grace only makes sense with a predicate; preDone has
+    // no repeats; a gossip start names NPCs and well-formed chains, and only on
+    // a row whose success is the focus kill (the rows that re-pull); a clicker
+    // achievement or a summoned focus only on a gossip start; on any row, each
+    // comp fits its size and no size has two. `rosterEntries`, when given, is
+    // the parent map's roster, and every focus entry must be on it, or at least
+    // one when the start summons the focus — the harness passes the live roster
+    // at Starting, gtests a fixture.
     std::string ValidateScenario(Row const& row, std::vector<Row> const& rows,
                                  std::vector<std::uint32_t> const* rosterEntries = nullptr);
 

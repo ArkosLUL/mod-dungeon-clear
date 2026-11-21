@@ -13,6 +13,7 @@
 
 #include "CharmInfo.h"
 #include "Creature.h"
+#include "DBCStores.h"
 #include "GossipDef.h"
 #include "InstanceScript.h"
 #include "Log.h"
@@ -105,6 +106,22 @@ Creature* DcTestRunJob::FindOnMap(Player* anchor, uint32 entry)
     return anchor->FindNearestCreature(entry, kSummonScanRange, /*alive*/ true);
 }
 
+Creature* DcTestRunJob::FindGossipNpc(Player* anchor) const
+{
+    for (uint32 entry : _start.npcEntries)
+        if (Creature* npc = FindOnMap(anchor, entry))
+            return npc;
+    return nullptr;
+}
+
+std::string DcTestRunJob::GossipNpcList() const
+{
+    std::string out;
+    for (uint32 entry : _start.npcEntries)
+        out += (out.empty() ? "" : "/") + std::to_string(entry);
+    return out;
+}
+
 DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
 {
     DcTestRepull::Focus f;
@@ -148,8 +165,9 @@ DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) con
     if (InstanceScript* inst = DcTargeting::GetInstanceScript(anchor))
         s.encounterInProgress = inst->IsEncounterInProgress();
     s.focus = SampleFocus(anchor);
+    // _grace.held: a kill predicate (a boss reaching DONE) has held
     s.killSeen = _pullTracker.phase == DcTestRepull::Phase::Pulling &&
-                 (mask & ~_pullStartMask & (_wingMask ? _wingMask : ~0u)) != 0;
+                 ((mask & ~_pullStartMask & (_wingMask ? _wingMask : ~0u)) != 0 || _grace.held);
 
     s.anyAlive = false;
     s.allReady = !_slots.empty();
@@ -173,7 +191,7 @@ DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) con
 
     if (_start.IsGossip())
     {
-        Creature* npc = FindOnMap(anchor, _start.npcEntry);
+        Creature* npc = FindGossipNpc(anchor);
         s.gossipReady = npc && npc->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP);
     }
     return s;
@@ -326,10 +344,10 @@ void DcTestRunJob::RefreshParty()
 
 bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
 {
-    Creature* npc = FindOnMap(leader, _start.npcEntry);
+    Creature* npc = FindGossipNpc(leader);
     if (!npc)
     {
-        *why = "NPC " + std::to_string(_start.npcEntry) + " is not up";
+        *why = "NPC " + GossipNpcList() + " is not up";
         return false;
     }
     if (!npc->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
@@ -347,6 +365,21 @@ bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
         }
         *why = "bringing " + leader->GetName() + " into reach of " + npc->GetName();
         return false;
+    }
+
+    // the gossip conditions read the clicker's achievements live, so this lands before the hello
+    std::string unheld;
+    for (uint32 id : _start.clickerAchievements)
+    {
+        if (leader->HasAchieved(id))
+            continue;
+        if (AchievementEntry const* entry = sAchievementStore.LookupEntry(id))
+            leader->CompletedAchievement(entry);
+        if (leader->HasAchieved(id))
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} granted {} achievement {} for {}'s gossip",
+                     _record.runId, leader->GetName(), id, npc->GetName());
+        else
+            unheld += " " + std::to_string(id);
     }
 
     // the core drops a select whose guid isn't the open menu's sender, so each
@@ -374,7 +407,8 @@ bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
     {
         *why = npc->GetName() + "'s menu " +
                std::to_string(leader->PlayerTalkClass->GetGossipMenu().GetMenuId()) +
-               " offers none of the row's opening options";
+               " offers none of the row's opening options" +
+               (unheld.empty() ? std::string() : " (" + leader->GetName() + " lacks achievement" + unheld + ")");
         leader->PlayerTalkClass->SendCloseGossip();
         return false;
     }
@@ -469,14 +503,16 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
                     if (Pet* pet = bot->GetPet())
                         pet->m_CreatureSpellCooldowns.clear();
             _pullTracker.PullStarted();
-            ReleaseDc(tank);
+            if (!_start.summonsFocus)
+                ReleaseDc(tank);
             OpenBossPull(mask);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} started ({})", _record.runId,
                      _pullTracker.pulls, _pullCap, DcTestDungeonRegistry::StartStepName(_start));
             break;
         }
         case DcTestRepull::Action::Engaged:
-            ReleaseDc(tank);
+            if (!_start.summonsFocus)
+                ReleaseDc(tank);
             OpenBossPull(mask);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: the boss engaged before the start step",
                      _record.runId, _pullTracker.pulls, _pullCap);

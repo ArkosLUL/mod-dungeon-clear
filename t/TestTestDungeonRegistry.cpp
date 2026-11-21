@@ -435,8 +435,22 @@ TEST(DcTestDungeonRegistryTest, MalformedRaidBossScenariosAreRefused)
     EXPECT_NE(ValidateScenario(r, rows), "");  // repeated preDone id
 
     r = BossRow();
-    r.start.npcEntry = 0;
+    r.start.npcEntries.clear();
     EXPECT_NE(ValidateScenario(r, rows), "");  // gossip with nobody
+
+    r = BossRow();
+    r.start.npcEntries = {0};
+    EXPECT_NE(ValidateScenario(r, rows), "");
+
+    r = BossRow();
+    r.start.npcEntries = {16812, 16812};
+    EXPECT_NE(ValidateScenario(r, rows), "");
+
+    r = BossRow();
+    r.start.clickerAchievements = {3916, 3916};
+    EXPECT_NE(ValidateScenario(r, rows), "");
+    r.start.clickerAchievements = {0};
+    EXPECT_NE(ValidateScenario(r, rows), "");
 
     r = BossRow();
     r.start.chains.clear();
@@ -457,8 +471,18 @@ TEST(DcTestDungeonRegistryTest, MalformedRaidBossScenariosAreRefused)
 
     r = BossRow();
     r.start = StartStep{};
-    r.start.npcEntry = 16812;
+    r.start.npcEntries = {16812};
     EXPECT_NE(ValidateScenario(r, rows), "");  // an aggro start names no NPC
+
+    r = BossRow();
+    r.start = StartStep{};
+    r.start.summonsFocus = true;
+    EXPECT_NE(ValidateScenario(r, rows), "");  // an aggro start has nothing that brings the boss in
+
+    r = BossRow();
+    r.start = StartStep{};
+    r.start.clickerAchievements = {3916};
+    EXPECT_NE(ValidateScenario(r, rows), "");  // and nobody clicks
 
     // The new knobs belong to scenarios only.
     Row plain = rows[0];
@@ -470,6 +494,45 @@ TEST(DcTestDungeonRegistryTest, MalformedRaidBossScenariosAreRefused)
     plain = rows[0];
     plain.clearRoomBeforeBoss = RoomClear::Off;
     EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.start.summonsFocus = true;
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, AGossipStartTakesSeveralNpcsAndABossDonePredicate)
+{
+    std::vector<Row> const rows = ScenarioFixture();
+
+    // one NPC entry per difficulty
+    Row r = BossRow();
+    r.start = GossipStart({16812, 16813}, {{{7421, 0}}, {{7500, 2}, {7422, 1}}});
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    EXPECT_EQ(r.start.npcEntries, (std::vector<std::uint32_t>{16812, 16813}));
+
+    // the encounter's DONE is the focus kill, so the row still re-pulls; boss id 0 is real
+    r.success = DcTestDungeonRegistry::BossStateEquals(0, DcTestDungeonRegistry::kEncounterDone);
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    // any other boss state is not a kill
+    r.success = DcTestDungeonRegistry::BossStateEquals(0, 2);
+    EXPECT_NE(ValidateScenario(r, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, ASummonedFocusNeedsOneEntryOnTheRoster)
+{
+    std::vector<Row> const rows = ScenarioFixture();
+    Row r = BossRow();
+    r.focusEntries = {16812, 17535, 17603};
+    std::vector<std::uint32_t> const roster = {15687, 16812};
+
+    // without the flag every focus entry must be on the roster
+    EXPECT_NE(ValidateScenario(r, rows, &roster).find("17535"), std::string::npos);
+
+    r.start.summonsFocus = true;
+    EXPECT_EQ(ValidateScenario(r, rows, &roster), "");
+
+    std::vector<std::uint32_t> const none = {15687};
+    EXPECT_NE(ValidateScenario(r, rows, &none), "");
 }
 
 TEST(DcTestDungeonRegistryTest, RowCompsValidatePerSize)
@@ -547,6 +610,109 @@ TEST(DcTestDungeonRegistryTest, InstanceDataPredicate)
     EXPECT_FALSE(none.IsSet());
     EXPECT_FALSE(PredicateHolds(none, 0));
     EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(none), "");
+}
+
+TEST(DcTestDungeonRegistryTest, BossStatePredicateAndWhatCountsAsAKill)
+{
+    using DcTestDungeonRegistry::BossStateEquals;
+    using DcTestDungeonRegistry::kEncounterDone;
+    using DcTestDungeonRegistry::ReadsBossState;
+    using DcTestDungeonRegistry::SuccessIsKill;
+
+    SuccessPredicate const done = BossStateEquals(0, kEncounterDone);
+    EXPECT_TRUE(done.IsSet());
+    EXPECT_TRUE(ReadsBossState(done));
+    EXPECT_TRUE(PredicateHolds(done, 3));
+    EXPECT_FALSE(PredicateHolds(done, 2));  // FAIL, a wipe
+    EXPECT_FALSE(PredicateHolds(done, 1));  // IN_PROGRESS
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(done), "bossState(0)==3");
+
+    EXPECT_TRUE(SuccessIsKill(SuccessPredicate{}));
+    EXPECT_TRUE(SuccessIsKill(done));
+    EXPECT_FALSE(SuccessIsKill(BossStateEquals(0, 2)));
+    EXPECT_FALSE(SuccessIsKill(InstanceDataEquals(8, 3)));  // chess
+    EXPECT_FALSE(ReadsBossState(InstanceDataEquals(8, 3)));
+}
+
+TEST(DcTestDungeonRegistryTest, XtDeconstructorScenarioRow)
+{
+    Row const* row = Find("uld-xt002");
+    ASSERT_NE(row, nullptr);
+    EXPECT_STREQ(row->scenarioOf, "uld");
+    EXPECT_EQ(row->mapId, 603u);
+    EXPECT_NEAR(row->x, 815.0f, 0.01f);
+    EXPECT_NEAR(row->y, -10.0f, 0.01f);
+    EXPECT_NEAR(row->z, 409.803f, 0.01f);
+    EXPECT_EQ(row->focusEntries, (std::vector<std::uint32_t>{33293}));
+    EXPECT_FALSE(row->success.IsSet());
+    EXPECT_FALSE(row->start.IsGossip());
+    EXPECT_EQ(row->overallTimeoutS, DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(row->clearRoomBeforeBoss, DcTestDungeonRegistry::RoomClear::Off);
+
+    DcRosterPick::Comp const* c25 = DcRosterPick::CompFor(row->comps, 25);
+    DcRosterPick::Comp const* c10 = DcRosterPick::CompFor(row->comps, 10);
+    ASSERT_NE(c25, nullptr);
+    ASSERT_NE(c10, nullptr);
+    EXPECT_EQ(c25->tanks, 2u);
+    EXPECT_EQ(c25->healers, 4u);
+    EXPECT_TRUE(c25->needs.empty());
+    EXPECT_EQ(c10->tanks, 2u);
+    EXPECT_EQ(c10->healers, 2u);
+    EXPECT_TRUE(c10->needs.empty());
+}
+
+TEST(DcTestDungeonRegistryTest, NorthrendBeastsScenarioRow)
+{
+    Row const* row = Find("totc-beasts");
+    ASSERT_NE(row, nullptr);
+    EXPECT_STREQ(row->scenarioOf, "totc");
+    EXPECT_EQ(row->mapId, 649u);
+    // Barrett's spot, north of the portcullis
+    EXPECT_NEAR(row->x, 559.1528f, 0.01f);
+    EXPECT_NEAR(row->y, 90.55729f, 0.01f);
+    EXPECT_GT(row->y, 78.2f);
+    EXPECT_EQ(row->focusEntries, (std::vector<std::uint32_t>{34796, 34799, 35144, 34797}));
+
+    EXPECT_TRUE(DcTestDungeonRegistry::ReadsBossState(row->success));
+    EXPECT_EQ(row->success.dataId, 0u);
+    EXPECT_TRUE(DcTestDungeonRegistry::SuccessIsKill(row->success));
+    EXPECT_EQ(row->successGraceS, 0u);
+
+    // normal Barrett 34816 and heroic 35909, first pull and retry chains for each
+    ASSERT_TRUE(row->start.IsGossip());
+    EXPECT_EQ(row->start.npcEntries, (std::vector<std::uint32_t>{34816, 35909}));
+    EXPECT_TRUE(row->start.summonsFocus);
+    EXPECT_EQ(row->start.clickerAchievements, (std::vector<std::uint32_t>{3916}));
+    ASSERT_EQ(row->start.chains.size(), 4u);
+    auto const opens = [&](std::size_t i, std::uint32_t menu, std::uint32_t option)
+    {
+        return row->start.chains[i].front().menuId == menu && row->start.chains[i].front().optionId == option;
+    };
+    EXPECT_TRUE(opens(0, 10599, 0));
+    EXPECT_TRUE(opens(1, 10599, 1));
+    EXPECT_TRUE(opens(2, 10704, 0));
+    EXPECT_TRUE(opens(3, 10704, 2));
+    EXPECT_EQ(row->start.chains[2].size(), 3u);  // 10704 -> 10706 -> 10600
+    for (auto const& chain : row->start.chains)
+        EXPECT_EQ(chain.back().menuId, 10600u);
+
+    EXPECT_EQ(row->overallTimeoutS, DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(row->clearRoomBeforeBoss, DcTestDungeonRegistry::RoomClear::Off);
+
+    DcRosterPick::Comp const* c25 = DcRosterPick::CompFor(row->comps, 25);
+    DcRosterPick::Comp const* c10 = DcRosterPick::CompFor(row->comps, 10);
+    ASSERT_NE(c25, nullptr);
+    ASSERT_NE(c10, nullptr);
+    EXPECT_EQ(c25->tanks, 3u);
+    EXPECT_EQ(c25->healers, 4u);
+    EXPECT_EQ(c10->tanks, 2u);
+    EXPECT_EQ(c10->healers, 2u);
+    for (DcRosterPick::Comp const* c : {c25, c10})
+    {
+        ASSERT_EQ(c->needs.size(), 1u);
+        EXPECT_EQ(c->needs[0].classId, 2u);  // paladin
+        EXPECT_EQ(c->needs[0].count, 1u);
+    }
 }
 
 TEST(DcTestDungeonRegistryTest, ScenarioSidecarShape)

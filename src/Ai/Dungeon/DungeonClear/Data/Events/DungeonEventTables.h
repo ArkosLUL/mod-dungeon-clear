@@ -5866,6 +5866,39 @@ std::vector<uint32> const& VioletHoldKeeperEntries();
 // dungeon and hand the wave driver the tick before the party had even entered.
 std::vector<uint32> const& VioletHoldPrisonerEntries();
 
+// Trial of the Crusader (map 649), off the core's trial_of_the_crusader.h and the
+// world DB. Shared by the roster patch and the test harness's Beasts scenario.
+namespace DcTrialOfTheCrusader
+{
+    constexpr uint32 MAP = 649;
+
+    // TrialOfTheCrusaderBossIds: the boss-state slots, equal to the DBC bits
+    constexpr uint32 BOSS_NORTHREND_BEASTS = 0;
+
+    constexpr uint32 NPC_GORMOK     = 34796;
+    constexpr uint32 NPC_DREADSCALE = 34799;
+    constexpr uint32 NPC_ACIDMAW    = 35144;
+    constexpr uint32 NPC_ICEHOWL    = 34797;  // the encounter's kill credit
+
+    // Barrett Ramsey, summoned per stage on Locs[LOC_BARRETT]
+    constexpr uint32 NPC_BARRETT_BEASTS    = 34816;
+    constexpr uint32 NPC_BARRETT_BEASTS_HC = 35909;
+    constexpr float BARRETT_X = 559.1528f, BARRETT_Y = 90.55729f, BARRETT_Z = 395.2734f;
+
+    // His gossip_menu ids. Normal: 10599 -> 10600. Heroic: 10704 -> 10706 -> 10600
+    // on a first pull, 10704 -> 10600 on a retry.
+    constexpr uint32 MENU_BEASTS          = 10599;
+    constexpr uint32 MENU_BEASTS_HC       = 10704;
+    constexpr uint32 MENU_BEASTS_HC_FIRST = 10706;
+    constexpr uint32 MENU_BEASTS_START    = 10600;
+
+    // Call of the Crusade (25 player). Either size's unlocks the heroic first pull on both.
+    constexpr uint32 ACHIEVEMENT_CALL_OF_THE_CRUSADE_25 = 3916;
+
+    // Locs[LOC_CENTER]
+    constexpr float ARENA_CENTER_X = 563.672974f, ARENA_CENTER_Y = 139.571f, ARENA_CENTER_Z = 393.837006f;
+}
+
 // --- roster patches (one appender per dungeon that corrects the boss list) -
 // Each relocates that dungeon's BossRosterPatch out of BossRosterRegistry.cpp
 // so a dungeon's whole clear definition lives in one file. Aggregated by
@@ -5971,6 +6004,9 @@ void RegisterOculusRoster(std::vector<BossRosterPatch>& t);
 // spawn), skips Chess and Prince, and replaces Barnes and the Nightbane perch
 // with the event anchors that summon them. See KarazhanEvents.cpp.
 void RegisterKarazhanRoster(std::vector<BossRosterPatch>& t);
+// Trial of the Crusader (649) — every boss is a script summon, so the derived list
+// is empty and `dc on` refuses the map. Adds the Northrend Beasts.
+void RegisterTrialOfTheCrusaderRoster(std::vector<BossRosterPatch>& t);
 
 // --- wing layouts (one appender per split map) ---------------------------
 // Records which boss credit-entries belong to which wing of a multi-wing map;
