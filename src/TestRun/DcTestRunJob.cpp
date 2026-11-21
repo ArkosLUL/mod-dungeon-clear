@@ -290,6 +290,7 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _objectsUsed = false;
     _pullTracker = DcTestRepull::Tracker{};
     _pullTracker.firstStartMs = row.firstPullAfterS * 1000;
+    _pullTracker.engageAfterGossip = row.start.engageAfterGossip;
 
     _record = DcTestRunRecord::Record{};
     if (_isScenario)
@@ -1803,12 +1804,14 @@ void DcTestRunJob::TickStarting()
             DcRun::Of(ctx).externalWipeRecovery = true;
             HoldDc(tank, "test run: preparing pull 1");
             LOG_INFO("playerbots.dungeonclear",
-                     "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}{}, DC held through each pull",
+                     "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}{}{}, DC held through each pull",
                      _record.runId, _pullCap, DcTestDungeonRegistry::StartStepName(_start),
                      _start.IsGossip() ? " (NPC " + GossipNpcList() + ")" : std::string(),
                      _pullTracker.firstStartMs
                          ? ", first pull after " + std::to_string(_pullTracker.firstStartMs / 1000) + "s"
-                         : std::string());
+                         : std::string(),
+                     _pullTracker.engageAfterGossip ? ", focus engaged on the tank once attackable"
+                                                    : "");
         }
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
             _lastMask = inst->GetCompletedEncounterMask();

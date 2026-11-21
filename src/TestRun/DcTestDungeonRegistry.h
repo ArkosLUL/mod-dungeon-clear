@@ -151,9 +151,13 @@ namespace DcTestDungeonRegistry
         std::vector<std::uint32_t> engageEntries{};
         // teleport only
         StartPoint point{};
-        // The start also waits until the focus is attackable (no immune-to-players or
-        // not-selectable flag): a summoned boss plays an intro that engaging breaks.
+        // The start also waits until the focus is attackable (no non-attackable, immune-to-players
+        // or not-selectable flag): a summoned boss plays an intro that engaging breaks.
         bool attackableFocus = false;
+        // Gossip only, for an intro that leaves the focus waiting for a player's pull: once every
+        // living focus creature is attackable and none fights, the first focus entry up is set on
+        // the tank, once per pull. DC stays held.
+        bool engageAfterGossip = false;
         std::vector<std::uint32_t> npcEntries{};
         std::vector<std::vector<GossipPick>> chains{};
         // granted to the clicker before the gossip when it lacks them, for an
@@ -202,6 +206,13 @@ namespace DcTestDungeonRegistry
                                  std::vector<std::vector<GossipPick>> chains)
     {
         return GossipStart(std::vector<std::uint32_t>{npcEntry}, std::move(chains));
+    }
+
+    // Row-literal spelling: `EngageAfterGossip(GossipStart(...))`.
+    inline StartStep EngageAfterGossip(StartStep s)
+    {
+        s.engageAfterGossip = true;
+        return s;
     }
 
     // "aggro" / "gossip" / "teleport", for logs and the run record.
@@ -371,9 +382,10 @@ namespace DcTestDungeonRegistry
     // names a data id; the grace only makes sense with a predicate; preDone has
     // no repeats; a gossip start names NPCs and well-formed chains, and only on
     // a row whose success is the focus kill (the rows that re-pull); a clicker
-    // achievement or a summoned focus only on a gossip start; preDespawn names
-    // no zero, repeated or focus entry; a first-pull wait, useObjects, a teleport
-    // start, engage entries and an attackable focus only on a row that re-pulls;
+    // achievement, a summoned focus or an engage after the gossip only on a
+    // gossip start; preDespawn names no zero, repeated or focus entry; a
+    // first-pull wait, useObjects, a teleport start, engage entries and an
+    // attackable focus only on a row that re-pulls;
     // a teleport start names a point other than the drop, an aggro start engages
     // no zero or repeated entry; preData writes no data twice; on any row, each
     // comp fits its size and no size has two.

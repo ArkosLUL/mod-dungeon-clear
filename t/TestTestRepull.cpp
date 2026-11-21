@@ -12,6 +12,7 @@
 #include "TestRun/DcTestRepull.h"
 
 using DcTestRepull::Action;
+using DcTestRepull::EngageReady;
 using DcTestRepull::Focus;
 using DcTestRepull::FocusReady;
 using DcTestRepull::kEncounterOverMs;
@@ -672,6 +673,161 @@ TEST(DcTestRepullTest, APendingPreStepHoldsTheStartAndSaysSo)
     s.preStepPending = false;
     EXPECT_FALSE(t.Holds(s, false).Any());
     EXPECT_EQ(StepAggro(t, s), Action::Start);
+}
+
+// ---- the engage after a gossip start ---------------------------------------------------
+
+namespace
+{
+    Action StepGossip(Tracker& t, Sample const& s)
+    {
+        return t.Step(s, kStep, kCap, /*gossipStart*/ true, kWipeGrace);
+    }
+
+    // Twin Val'kyr between scene 304 and EVENT_VALKYRIES_ATTACK: the encounter is in
+    // progress, both twins fly in unattackable
+    Sample TwinsInTheIntro()
+    {
+        Sample s = Ready();
+        s.encounterInProgress = true;
+        s.focus.attackable = false;
+        return s;
+    }
+
+    // the attack event: aggressive and attackable, 85yd from the raid, nobody pulled them
+    Sample TwinsWaiting()
+    {
+        Sample s = TwinsInTheIntro();
+        s.focus.attackable = true;
+        return s;
+    }
+
+    Tracker EngagingTracker()
+    {
+        Tracker t;
+        t.engageAfterGossip = true;
+        return t;
+    }
+
+    // Prepare to a started gossip pull; the gossip brings the focus in
+    void StartGossipPull(Tracker& t)
+    {
+        Sample s = Ready();
+        s.focus = Focus{};
+        ASSERT_EQ(StepGossip(t, s), Action::Refresh);
+        for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
+            ASSERT_EQ(StepGossip(t, s), Action::None);
+        ASSERT_EQ(StepGossip(t, s), Action::Start);
+        t.PullStarted();
+    }
+}
+
+TEST(DcTestRepullTest, AnEngageNeedsALivingAttackableFocusNobodyFights)
+{
+    EXPECT_TRUE(EngageReady(BossHome()));
+
+    // the start gate's requireAttackable plays no part, the engage always waits for it
+    Focus f = BossHome();
+    f.attackable = false;
+    ASSERT_FALSE(f.requireAttackable);
+    EXPECT_FALSE(EngageReady(f));
+    f = BossHome();
+    f.inCombat = true;
+    EXPECT_FALSE(EngageReady(f));
+    f = BossHome();
+    f.returning = true;
+    EXPECT_FALSE(EngageReady(f));
+    f = BossHome();
+    f.alive = false;
+    EXPECT_FALSE(EngageReady(f));
+    // not summoned yet
+    EXPECT_FALSE(EngageReady(Focus{}));
+}
+
+TEST(DcTestRepullTest, AGossipStartEngagesItsFocusOnlyOnceItTurnsAttackable)
+{
+    Tracker t = EngagingTracker();
+    StartGossipPull(t);
+
+    // scenes 301 to 303: no twins, then the twins flying in
+    Sample gossip = Ready();
+    gossip.focus = Focus{};
+    for (std::uint32_t ms = 0; ms < 16000; ms += kStep)
+        ASSERT_EQ(StepGossip(t, gossip), Action::None) << ms;
+    for (std::uint32_t ms = 0; ms < 60000; ms += kStep)
+        ASSERT_EQ(StepGossip(t, TwinsInTheIntro()), Action::None) << ms;
+
+    EXPECT_EQ(StepGossip(t, TwinsWaiting()), Action::Engage);
+    // repeats until the glue confirms it really ran
+    EXPECT_EQ(StepGossip(t, TwinsWaiting()), Action::Engage);
+    t.FocusEngaged();
+
+    // once per pull, even if Fjola still reads out of combat
+    for (std::uint32_t ms = 0; ms < kEncounterOverMs * 4; ms += kStep)
+        ASSERT_EQ(StepGossip(t, TwinsWaiting()), Action::None) << ms;
+    EXPECT_EQ(StepGossip(t, Fighting()), Action::None);
+    EXPECT_EQ(t.phase, Phase::Pulling);
+}
+
+TEST(DcTestRepullTest, OnlyARowThatAsksEngagesAfterItsGossip)
+{
+    Tracker plain;
+    StartGossipPull(plain);
+    for (std::uint32_t ms = 0; ms < kWipeGrace * 2; ms += kStep)
+        ASSERT_EQ(StepGossip(plain, TwinsWaiting()), Action::None) << ms;
+
+    // an aggro start's own step was the engage
+    Tracker aggro = EngagingTracker();
+    StartFirstPull(aggro);
+    EXPECT_EQ(StepAggro(aggro, TwinsWaiting()), Action::None);
+}
+
+TEST(DcTestRepullTest, AFocusSomebodyElsePulledIsNotEngaged)
+{
+    Tracker t = EngagingTracker();
+    StartGossipPull(t);
+    ASSERT_EQ(StepGossip(t, Fighting()), Action::None);
+    // a twin out of combat again later in the same pull
+    EXPECT_EQ(StepGossip(t, TwinsWaiting()), Action::None);
+
+    // engaged before the start step: that was the pull
+    Tracker early = EngagingTracker();
+    ASSERT_EQ(StepGossip(early, Fighting()), Action::Engaged);
+    EXPECT_EQ(StepGossip(early, TwinsWaiting()), Action::None);
+
+    // an intro the raid didn't start still leaves the twins waiting for the pull
+    Tracker other = EngagingTracker();
+    ASSERT_EQ(StepGossip(other, TwinsInTheIntro()), Action::Engaged);
+    EXPECT_EQ(StepGossip(other, TwinsWaiting()), Action::Engage);
+}
+
+TEST(DcTestRepullTest, EveryPullAfterAWipeEngagesAgain)
+{
+    Tracker t = EngagingTracker();
+    StartGossipPull(t);
+    ASSERT_EQ(StepGossip(t, TwinsWaiting()), Action::Engage);
+    t.FocusEngaged();
+    ASSERT_EQ(StepGossip(t, Fighting()), Action::None);
+
+    Sample dead = Fighting();
+    dead.anyAlive = false;
+    dead.anyDead = true;
+    Action a = Action::None;
+    for (std::uint32_t ms = 0; ms < kWipeGrace * 2 && a == Action::None; ms += kStep)
+        a = StepGossip(t, dead);
+    ASSERT_EQ(a, Action::Wipe);
+
+    // the cleanup despawned the twins and brought Barrett back
+    Sample reset;
+    reset.anyAlive = false;
+    reset.anyDead = true;
+    ASSERT_EQ(StepGossip(t, reset), Action::Revive);
+
+    // the retry gossip replays the intro
+    StartGossipPull(t);
+    EXPECT_EQ(t.pulls, 2u);
+    EXPECT_EQ(StepGossip(t, TwinsInTheIntro()), Action::None);
+    EXPECT_EQ(StepGossip(t, TwinsWaiting()), Action::Engage);
 }
 
 namespace

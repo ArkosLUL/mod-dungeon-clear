@@ -346,6 +346,12 @@ namespace DcTestDungeonRegistry
             // each DONE moves the stage on. Jaraxxus' DONE ends ~50s later in a
             // Barrett summon: a pick before that gets a second Barrett with his
             // gossip up mid-intro, which ends the bots' staging early.
+            // The intro frees the twins ~25s after the gossip, 85yd off and out of their
+            // aggro range, and the bots wait on their door stands for a player's pull, so
+            // the start sets Fjola on the main tank. The Faction Champions wait the same way
+            // and are freed together, so the engage fits them as is. Anub'arak needs more: his
+            // flag clears only with a player inside 80yd, and after a wipe no Barrett comes and
+            // he's back only once a player enters the instance.
             { "totc-twins",      "Trial of the Crusader: Twin Val'kyr", DcTrialOfTheCrusader::MAP,
               DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
               1.571f, 80, "", 0,
@@ -354,8 +360,9 @@ namespace DcTestDungeonRegistry
               kRaidScenarioOverallTimeoutS, 0,
               { DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS, DcTrialOfTheCrusader::BOSS_JARAXXUS,
                 DcTrialOfTheCrusader::BOSS_FACTION_CHAMPIONS },
-              BarrettStageStart(DcTrialOfTheCrusader::NPC_BARRETT_VALKYR, DcTrialOfTheCrusader::MENU_VALKYR,
-                                DcTrialOfTheCrusader::MENU_VALKYR_START),
+              EngageAfterGossip(BarrettStageStart(DcTrialOfTheCrusader::NPC_BARRETT_VALKYR,
+                                                  DcTrialOfTheCrusader::MENU_VALKYR,
+                                                  DcTrialOfTheCrusader::MENU_VALKYR_START)),
               RoomClear::Off,
               // a shaman's lust for heroic Eydis's Pact, a dps one so the healers stay the default
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}),
@@ -609,7 +616,8 @@ namespace DcTestDungeonRegistry
             // focus there would silently skip most of the dungeon.
             if (!row.focusEntries.empty() || row.success.IsSet() || row.successGraceS ||
                 !row.preDone.empty() || row.start.IsGossip() || row.start.summonsFocus ||
-                !row.start.clickerAchievements.empty() || row.clearRoomBeforeBoss != RoomClear::Default ||
+                row.start.engageAfterGossip || !row.start.clickerAchievements.empty() ||
+                row.clearRoomBeforeBoss != RoomClear::Default ||
                 !row.preDespawn.empty() || row.firstPullAfterS || !row.preData.empty() || !row.useObjects.empty() ||
                 row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus)
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
@@ -743,16 +751,16 @@ namespace DcTestDungeonRegistry
                     return "duplicate clicker achievement " + std::to_string(id);
             }
             if (!row.start.engageEntries.empty())
-                return "a gossip start engages nothing";
+                return "a gossip start takes no engage entries";
             if (row.start.point.IsSet())
                 return "a gossip start takes no teleport point";
         }
         else
         {
             if (!row.start.npcEntries.empty() || !row.start.chains.empty() ||
-                !row.start.clickerAchievements.empty() || row.start.summonsFocus)
-                return "an aggro or teleport start takes no NPC, option chain, clicker achievement or "
-                       "summoned focus";
+                !row.start.clickerAchievements.empty() || row.start.summonsFocus || row.start.engageAfterGossip)
+                return "an aggro or teleport start takes no NPC, option chain, clicker achievement, "
+                       "summoned focus or engage after the gossip";
             if (row.start.IsTeleport())
             {
                 if (!row.start.point.IsSet())

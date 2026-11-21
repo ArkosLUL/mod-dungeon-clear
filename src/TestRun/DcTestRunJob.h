@@ -474,6 +474,7 @@ private:
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
     std::string _lastStartWhy;   // logged once per distinct reason
+    std::string _lastEngageWhy;  // the same for the engage after a gossip start, per pull
     std::string _lastPreStepWhy;
     DcTestRepull::ReportGate _startHeldGate;
     std::deque<ObjectGuid> _refreshQueue;  // members the open refresh has yet to reach
@@ -494,8 +495,9 @@ private:
     // the tank if it stands in the run's instance, else any member that does
     Player* AnchorInInstance() const;
     void HoldDc(Player* tank, std::string const& why);
-    // an aggro start: false (with why) until a living focus creature can be set on the tank
-    bool EngageFocus(Player* tank, std::string* why);
+    // an aggro start, and the engage after a gossip start: the creature set on the tank, or
+    // nullptr (with why) until a living one can be
+    Creature* EngageFocus(Player* tank, std::string* why);
     void ReviveAtDropPoint(Player* tank);
     void QueueRefresh();
     // every world tick: refreshes the next queued member once the realm-wide pacer allows

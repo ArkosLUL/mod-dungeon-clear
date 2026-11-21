@@ -795,9 +795,15 @@ TEST(DcTestDungeonRegistryTest, JaraxxusAndTwinValkyrScenarioRows)
     EXPECT_TRUE(ChainIs(jaraxxus->start.chains[0], {{10609, 0}, {10610, 0}}));
     EXPECT_TRUE(ChainIs(jaraxxus->start.chains[1], {{10609, 1}, {10610, 1}}));
     EXPECT_EQ(jaraxxus->firstPullAfterS, 0u);
+    // Jaraxxus attacks by himself once freed
+    EXPECT_FALSE(jaraxxus->start.engageAfterGossip);
 
     EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(twins->success), "bossState(3)==3");
+    // Fjola first: the engage after the gossip sets the first focus entry up on the main tank
     EXPECT_EQ(twins->focusEntries, (std::vector<std::uint32_t>{34497, 34496}));
+    EXPECT_TRUE(twins->start.engageAfterGossip);
+    EXPECT_TRUE(twins->start.engageEntries.empty());
+    EXPECT_FALSE(twins->start.attackableFocus);
     // in stage order: each DONE moves the instance one stage on
     EXPECT_EQ(twins->preDone, (std::vector<std::uint32_t>{0, 1, 2}));
     EXPECT_EQ(twins->start.npcEntries, (std::vector<std::uint32_t>{35770}));
@@ -1288,6 +1294,38 @@ TEST(DcTestDungeonRegistryTest, TeleportEngageAndAttackableStartsAreValidated)
     EXPECT_NE(ValidateScenario(plain, rows), "");
     plain = rows[0];
     plain.start.attackableFocus = true;
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, AnEngageAfterTheGossipNeedsAGossipStart)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row gossip = BossRow();
+    gossip.start = R::EngageAfterGossip(gossip.start);
+    EXPECT_TRUE(gossip.start.engageAfterGossip);
+    EXPECT_TRUE(gossip.start.IsGossip());
+    EXPECT_EQ(gossip.start.chains.size(), 2u);
+    EXPECT_EQ(ValidateScenario(gossip, rows), "");
+    EXPECT_STREQ(R::StartStepName(gossip.start), "gossip");
+
+    // an aggro start's step is the engage, a teleport start's encounter pulls itself
+    Row bad = BossRow();
+    bad.start = R::AggroStart();
+    bad.start.engageAfterGossip = true;
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = BossRow();
+    bad.start = R::TeleportStart(-10890.0f, -1700.0f, 90.5f, 0.0f);
+    bad.start.engageAfterGossip = true;
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    // the gossip start's own rules still hold: only a kill row re-pulls
+    bad = gossip;
+    bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+
+    Row plain = rows[0];
+    plain.start.engageAfterGossip = true;
     EXPECT_NE(ValidateScenario(plain, rows), "");
 }
 

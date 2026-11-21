@@ -20,7 +20,9 @@
 //             home. A boss that engages first is the pull.
 //   Pulling   DC runs the fight, or stays held when the start summons the
 //             focus. A kill ends the run; a wipe is everyone dead past the
-//             grace, or the encounter over with no kill.
+//             grace, or the encounter over with no kill. A row whose gossip
+//             intro leaves the focus waiting for a player's pull has it set on
+//             the tank once it turns attackable, once per pull.
 //   Resolving nobody is revived until the encounter lets go, the boss is home
 //             and a gossip start's NPC is back, or the boss gets fresh targets.
 namespace DcTestRepull
@@ -63,14 +65,18 @@ namespace DcTestRepull
         bool alive = false;      // one of them is alive
         bool inCombat = false;   // a living one is in combat
         bool returning = false;  // a living one is evading or walking home
-        // Every living one can be attacked (no immune-to-players or not-selectable flag). Only
-        // read when requireAttackable: a summoned boss plays an intro that engaging it breaks.
+        // Every living one can be attacked (no non-attackable, immune-to-players or not-selectable
+        // flag). The start reads it only when requireAttackable, the engage after a gossip start
+        // always: a summoned boss plays an intro that engaging it breaks.
         bool attackable = true;
         bool requireAttackable = false;
     };
 
     // a gossip start may open with no focus creature, the gossip brings it in
     bool FocusReady(Focus const& f, bool gossipStart);
+
+    // the engage after a gossip start: up, attackable, not walking home, and nobody fights it yet
+    bool EngageReady(Focus const& f);
 
     struct Sample
     {
@@ -116,6 +122,8 @@ namespace DcTestRepull
         Refresh,
         Start,     // run the start step; call PullStarted once it really ran
         Engaged,   // the boss engaged before the start step: that is the pull; drops a refresh underway
+        // engageAfterGossip: set the focus on the tank; call FocusEngaged once it really ran
+        Engage,
         Wipe,      // the pull ended without a kill and another one follows
         CapSpent   // the pull ended without a kill and it was the last allowed
     };
@@ -127,6 +135,8 @@ namespace DcTestRepull
         std::uint32_t phaseMs = 0;
         // the first pull starts no earlier into its Prepare (the row's firstPullAfterS)
         std::uint32_t firstStartMs = 0;
+        // the row's StartStep::engageAfterGossip
+        bool engageAfterGossip = false;
 
         // Prepare
         bool revived = false;
@@ -138,6 +148,8 @@ namespace DcTestRepull
 
         // Pulling
         bool engaged = false;     // the boss has fought this pull
+        // the focus was set on the tank or seen fighting this pull, so no engage follows
+        bool focusEngaged = false;
         std::uint32_t allDeadMs = 0;
         std::uint32_t overMs = 0;
 
@@ -145,6 +157,7 @@ namespace DcTestRepull
                     std::uint32_t wipeGraceMs);
 
         void PullStarted();
+        void FocusEngaged() { focusEngaged = true; }
 
         bool HoldsDc() const { return phase != Phase::Pulling; }
 
