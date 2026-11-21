@@ -52,6 +52,18 @@ namespace DcTestDungeonRegistry
         constexpr std::uint32_t kIronMender = 34198;
         constexpr std::uint32_t kLightningChargedIronDwarf = 34199;
         constexpr std::uint32_t kDisplacementDevice = 34203;
+        // Freya's conservatory: the Guardian Lasher patrols through her fight area
+        constexpr std::uint32_t kGuardianLasher = 33430;
+        constexpr std::uint32_t kForestSwarmer = 33431;
+        // Vezax's hall: Faceless Horrors patrol it, the Twilight packs stand where his camp forms
+        constexpr std::uint32_t kFacelessHorror = 33772;
+        constexpr std::uint32_t kTwilightAdherent = 33818;
+        constexpr std::uint32_t kTwilightFrostMage = 33819;
+        constexpr std::uint32_t kTwilightPyromancer = 33820;
+        constexpr std::uint32_t kTwilightGuardian = 33822;
+        constexpr std::uint32_t kTwilightSlayer = 33823;
+        constexpr std::uint32_t kTwilightShadowblade = 33824;
+        constexpr std::uint32_t kEnslavedFireElemental = 33838;
 
         DcRosterPick::SizedComp Sized(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
                                       std::vector<DcRosterPick::Need> needs = {})
@@ -61,6 +73,15 @@ namespace DcTestDungeonRegistry
             c.comp.tanks = tanks;
             c.comp.healers = healers;
             c.comp.needs = std::move(needs);
+            return c;
+        }
+
+        DcRosterPick::SizedComp SizedMainTank(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
+                                              DcRosterPick::Need mainTank,
+                                              std::vector<DcRosterPick::Need> needs = {})
+        {
+            DcRosterPick::SizedComp c = Sized(size, tanks, healers, std::move(needs));
+            c.comp.mainTank = std::move(mainTank);
             return c;
         }
 
@@ -403,6 +424,37 @@ namespace DcTestDungeonRegistry
               // Frost Resistance Aura against Frozen Blows
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}) } },
+
+            // Ulduar: Freya. She patrols the conservatory on path 1365540 and aggroes on sight, so the
+            // drop sits south of it, 32yd from every leg and 35yd below the tank anchor.
+            // The Guardian Lasher patrol (path 1366040) crosses the fight area and the Swarmers lie
+            // 50yd north of it, so both go. The three Elders stand 140 to 180yd out, alive at every
+            // pull: that is her hard mode.
+            { "uld-freya",       "Ulduar: Freya",                 DcUlduar::MAP, 2362.0f, -78.0f, 425.2f, 1.571f, 80, "", 0,
+              "uld", { DcUlduar::NPC_FREYA }, BossStateEquals(DcUlduar::BOSS_FREYA, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              // two dps death knights for Army of the Dead, one per lasher wave; Frost Nova and Frost Trap
+              { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 2, DcRosterPick::Role::Dps),
+                                 DcRosterPick::NeedClass(CLASS_MAGE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 2, DcRosterPick::Role::Dps),
+                                 DcRosterPick::NeedClass(CLASS_MAGE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) },
+              { kGuardianLasher, kForestSwarmer } },
+
+            // Ulduar: Vezax. He never aggroes on sight, the harness sets him on the tank. Dropped 15yd
+            // north of his spawn, where the camp forms, and 26yd short of the nearest Twilight pack.
+            // Faceless Horrors patrol the hall's flanks and a marked camp member's arc ends beside one,
+            // so they go with the packs. A Pyromancer summons its Enslaved Fire Elemental on reset.
+            // The Animus spawns only if the raid leaves every Saronite Vapor alive for three minutes.
+            { "uld-vezax",       "Ulduar: General Vezax",         DcUlduar::MAP, 1852.8f, 96.0f, 342.4f, 4.712f, 80, "", 0,
+              "uld", { DcUlduar::NPC_VEZAX }, BossStateEquals(DcUlduar::BOSS_VEZAX, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              // Aura of Despair blocks every mana return, so a mana tank runs dry and loses him
+              { SizedMainTank(25, 2, 4, DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1)),
+                SizedMainTank(10, 2, 2, DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1)) },
+              { kFacelessHorror, kTwilightAdherent, kTwilightFrostMage, kTwilightPyromancer, kTwilightGuardian,
+                kTwilightSlayer, kTwilightShadowblade, kEnslavedFireElemental } },
         };
         return rows;
     }
