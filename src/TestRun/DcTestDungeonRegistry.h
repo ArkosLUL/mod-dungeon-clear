@@ -120,20 +120,40 @@ namespace DcTestDungeonRegistry
         std::uint32_t optionId = 0;
     };
 
+    // A point in the row's map, for a start that moves the raid.
+    struct StartPoint
+    {
+        float x = 0.f, y = 0.f, z = 0.f, o = 0.f;
+
+        bool IsSet() const { return x != 0.f || y != 0.f || z != 0.f; }
+    };
+
     // How each pull of a re-pulled scenario starts. Aggro: DC engages the focus
-    // boss. Gossip: the raid leader picks one option per menu from the first of
-    // npcEntries that is up (an NPC whose entry differs per difficulty lists
-    // each); the first chain whose opening pick is on offer runs, so a first pull
-    // and a retry that show different options (Barrett Ramsey) are two chains.
+    // boss, or the creatures of engageEntries when the encounter starts from
+    // one of those. Gossip: the raid leader picks one option per menu from the
+    // first of npcEntries that is up (an NPC whose entry differs per difficulty
+    // lists each); the first chain whose opening pick is on offer runs, so a
+    // first pull and a retry that show different options (Barrett Ramsey) are
+    // two chains. Teleport: the raid is moved to `point` and the encounter
+    // starts by itself once someone stands in its range (a boss whose start
+    // range is larger than the drop's distance would pull during the refresh).
     struct StartStep
     {
         enum class Kind : std::uint8_t
         {
             Aggro,
-            Gossip
+            Gossip,
+            Teleport
         };
 
         Kind kind = Kind::Aggro;
+        // aggro only: engaged instead of the focus, the first of them that is up
+        std::vector<std::uint32_t> engageEntries{};
+        // teleport only
+        StartPoint point{};
+        // The start also waits until the focus is attackable (no immune-to-players or
+        // not-selectable flag): a summoned boss plays an intro that engaging breaks.
+        bool attackableFocus = false;
         std::vector<std::uint32_t> npcEntries{};
         std::vector<std::vector<GossipPick>> chains{};
         // granted to the clicker before the gossip when it lacks them, for an
@@ -144,7 +164,27 @@ namespace DcTestDungeonRegistry
         bool summonsFocus = false;
 
         bool IsGossip() const { return kind == Kind::Gossip; }
+        bool IsTeleport() const { return kind == Kind::Teleport; }
     };
+
+    // Row-literal spelling: `AggroStart({32882})` engages the Behemoth instead of the
+    // focus, `AggroStart({}, true)` waits for an attackable focus.
+    inline StartStep AggroStart(std::vector<std::uint32_t> engageEntries = {}, bool attackableFocus = false)
+    {
+        StartStep s;
+        s.engageEntries = std::move(engageEntries);
+        s.attackableFocus = attackableFocus;
+        return s;
+    }
+
+    // Row-literal spelling: `TeleportStart(1896.0f, -25.0f, 330.0f, 0.0f)`.
+    inline StartStep TeleportStart(float x, float y, float z, float o)
+    {
+        StartStep s;
+        s.kind = StartStep::Kind::Teleport;
+        s.point = StartPoint{x, y, z, o};
+        return s;
+    }
 
     // Row-literal spelling: `GossipStart(34816, {{{10599, 0}, {10600, 0}},
     // {{10599, 1}, {10600, 1}}})`, or `GossipStart({34816, 35909}, ...)`.
@@ -164,8 +204,38 @@ namespace DcTestDungeonRegistry
         return GossipStart(std::vector<std::uint32_t>{npcEntry}, std::move(chains));
     }
 
-    // "aggro" / "gossip", for logs and the run record.
+    // "aggro" / "gossip" / "teleport", for logs and the run record.
     char const* StartStepName(StartStep const& s);
+
+    // One write to the fresh instance's script before the first pull. Data: SetData(id, value),
+    // the script's own handling runs. Persistent: StorePersistentData(id, value), the
+    // slot the script keeps across saves.
+    struct InstanceWrite
+    {
+        enum class Kind : std::uint8_t
+        {
+            Data,
+            Persistent
+        };
+
+        Kind kind = Kind::Data;
+        std::uint32_t id = 0;
+        std::uint32_t value = 0;
+    };
+
+    // Row-literal spellings: `SetInstanceData(62941, 0)`, `StorePersistent(0, 1)`.
+    constexpr InstanceWrite SetInstanceData(std::uint32_t id, std::uint32_t value)
+    {
+        return InstanceWrite{InstanceWrite::Kind::Data, id, value};
+    }
+
+    constexpr InstanceWrite StorePersistent(std::uint32_t index, std::uint32_t value)
+    {
+        return InstanceWrite{InstanceWrite::Kind::Persistent, index, value};
+    }
+
+    // "setData(62941,0)" / "persistent(0,1)", for logs.
+    std::string DescribeWrite(InstanceWrite const& w);
 
     // A row's own DungeonClear.ClearRoomBeforeBoss for its runs; Default keeps
     // the conf value.
@@ -252,6 +322,16 @@ namespace DcTestDungeonRegistry
         // for an instance scene that a preDone kill starts and that runs past the
         // usual settle. 0: no wait beyond it.
         std::uint32_t firstPullAfterS = 0;
+
+        // Written to the instance script once on the fresh instance, in order, after preDone
+        // and the despawn: state the encounter reads that only a player's earlier play sets.
+        std::vector<InstanceWrite> preData{};
+
+        // GameObject entries used once per run, before the first pull, by a member holding
+        // the items the object's lock asks for (granted for the use and taken back). Whichever
+        // entries exist on the map are used, so a console that differs per difficulty lists
+        // both. Re-pulled rows only.
+        std::vector<std::uint32_t> useObjects{};
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }
@@ -292,8 +372,11 @@ namespace DcTestDungeonRegistry
     // no repeats; a gossip start names NPCs and well-formed chains, and only on
     // a row whose success is the focus kill (the rows that re-pull); a clicker
     // achievement or a summoned focus only on a gossip start; preDespawn names
-    // no zero, repeated or focus entry; a first-pull wait only on a row that
-    // re-pulls; on any row, each comp fits its size and no size has two.
+    // no zero, repeated or focus entry; a first-pull wait, useObjects, a teleport
+    // start, engage entries and an attackable focus only on a row that re-pulls;
+    // a teleport start names a point other than the drop, an aggro start engages
+    // no zero or repeated entry; preData writes no data twice; on any row, each
+    // comp fits its size and no size has two.
     // `rosterEntries`, when given, is the parent map's roster, and every focus
     // entry must be on it, or at least one when the start summons the focus —
     // the harness passes the live roster at Starting, gtests a fixture.

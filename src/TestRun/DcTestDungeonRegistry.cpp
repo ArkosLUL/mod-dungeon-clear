@@ -6,6 +6,7 @@
 #include "DcTestDungeonRegistry.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <set>
@@ -272,7 +273,7 @@ namespace DcTestDungeonRegistry
             //     graceS, overallTimeoutS, noProgressS,
             //     { preDone boss ids }, GossipStart(...) or {} for aggro,
             //     RoomClear::Off|On, { comps }, { preDespawn entries },
-            //     firstPullAfterS },
+            //     firstPullAfterS, { preData writes }, { useObjects entries } },
             // A raid boss row (a boss state reaching DONE) re-pulls in place
             // until the kill (DcTestRepull); it takes kRaidScenarioOverallTimeoutS
             // and RoomClear::Off, then its comps.
@@ -360,6 +361,48 @@ namespace DcTestDungeonRegistry
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}) },
               {}, 60 },
+
+            // Ulduar: Algalon. The antechamber console, used once with the key its lock asks for,
+            // brings Brann and then him. He's immune through the intro and engaging him early
+            // breaks it, so the start waits until he's attackable. Drop is 21yd north of his
+            // landing spot, inside the room door and his 120yd wipe check. Only Dark Matter in
+            // another phase is near; the Chamber Overseer by the console goes.
+            { "uld-algalon",     "Ulduar: Algalon the Observer",  DcUlduar::MAP, 1632.0f, -282.0f, 417.3f, 4.712f, 80, "", 0,
+              "uld", { DcUlduar::NPC_ALGALON }, BossStateEquals(DcUlduar::BOSS_ALGALON, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, AggroStart({}, true), RoomClear::Off,
+              // shadow priest soaks Big Bang, the third tank at 25 is the swap handler
+              { Sized(25, 3, 4, {DcRosterPick::NeedSpec(CLASS_PRIEST, "shadow pve")}),
+                Sized(10, 2, 2, {DcRosterPick::NeedSpec(CLASS_PRIEST, "shadow pve")}) },
+              { kChamberOverseer }, 0,
+              {}, { DcUlduar::GO_PLANETARIUM_ACCESS_10, DcUlduar::GO_PLANETARIUM_ACCESS_25 } },
+
+            // Ulduar: Yogg-Saron. Sara starts by herself once a player is within 90yd (3D), so a
+            // drop in range would pull mid refresh. Drop is 12yd west of the chamber doors, 114yd
+            // out, and the start moves the raid inside them. Keepers: Freya only, written as
+            // instance data before the first pull.
+            { "uld-yogg",        "Ulduar: Yogg-Saron",            DcUlduar::MAP, 1866.0f, -24.0f, 335.0f, 0.0f, 80, "", 0,
+              "uld", { DcUlduar::NPC_SARA }, BossStateEquals(DcUlduar::BOSS_YOGGSARON, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, TeleportStart(1896.0f, -25.0f, 331.0f, 0.0f), RoomClear::Off,
+              // every roster draft has the priest or shaman the strategy wants against fear
+              { Sized(25, 2, 4), Sized(10, 2, 2) },
+              {}, 0,
+              { StorePersistent(DcUlduar::PERSISTENT_KEEPERS_MASK, DcUlduar::KEEPER_FREYA_BIT),
+                SetInstanceData(DcUlduar::DATA_KEEPER_TELEPORTED, 0) } },
+
+            // Ulduar: Thorim. Damage to any of the arena's start pack starts him, so the start
+            // engages the Behemoth. Drop is inside the arena, 18yd or more from the pack, so the
+            // fence closes behind the raid. The stands' Dark Runes are immune. Two patrols outside
+            // the fence pass 36yd off, a floor down, and are removed as a precaution.
+            { "uld-thorim",      "Ulduar: Thorim",                DcUlduar::MAP, 2135.0f, -235.0f, 419.85f, 4.712f, 80, "", 0,
+              "uld", { DcUlduar::NPC_THORIM }, BossStateEquals(DcUlduar::BOSS_THORIM, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, AggroStart({ DcUlduar::NPC_JORMUNGAR_BEHEMOTH }), RoomClear::Off,
+              // Frost Resistance Aura once Sif joins, Aspect of the Wild against his nature damage
+              { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_PALADIN, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PALADIN, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) },
+              { DcUlduar::NPC_DARK_RUNE_THUNDERER, DcUlduar::NPC_DARK_RUNE_RAVAGER } },
 
             // Ulduar: Ignis. Four trash pairs patrol the room he's fought in, so
             // they're despawned. He and his constructs never aggro on sight, so the
@@ -566,9 +609,10 @@ namespace DcTestDungeonRegistry
             if (!row.focusEntries.empty() || row.success.IsSet() || row.successGraceS ||
                 !row.preDone.empty() || row.start.IsGossip() || row.start.summonsFocus ||
                 !row.start.clickerAchievements.empty() || row.clearRoomBeforeBoss != RoomClear::Default ||
-                !row.preDespawn.empty() || row.firstPullAfterS)
-                return "focus/success/preDone/start/room clear/preDespawn/first pull wait set on a row that "
-                       "is not a scenario (no scenarioOf)";
+                !row.preDespawn.empty() || row.firstPullAfterS || !row.preData.empty() || !row.useObjects.empty() ||
+                row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus)
+                return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
+                       "on a row that is not a scenario (no scenarioOf)";
             return "";
         }
 
@@ -642,6 +686,27 @@ namespace DcTestDungeonRegistry
         if (row.firstPullAfterS && !SuccessIsKill(row.success))
             return "firstPullAfterS needs a row whose success is the focus kill (the rows that re-pull)";
 
+        std::set<std::pair<std::uint8_t, std::uint32_t>> writes;
+        for (InstanceWrite const& w : row.preData)
+            if (!writes.insert({static_cast<std::uint8_t>(w.kind), w.id}).second)
+                return "duplicate preData write " + DescribeWrite(w);
+
+        std::set<std::uint32_t> objects;
+        for (std::uint32_t entry : row.useObjects)
+        {
+            if (entry == 0)
+                return "useObjects entry 0";
+            if (!objects.insert(entry).second)
+                return "duplicate useObjects entry " + std::to_string(entry);
+        }
+        if (!row.useObjects.empty() && !SuccessIsKill(row.success))
+            return "useObjects needs a row whose success is the focus kill (the rows that re-pull)";
+
+        if ((row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus) &&
+            !SuccessIsKill(row.success))
+            return "a teleport start, engage entries and an attackable focus need a row whose success is "
+                   "the focus kill (the rows that re-pull)";
+
         if (row.start.IsGossip())
         {
             // Only a kill row re-pulls, so anywhere else the start step would never run.
@@ -676,10 +741,41 @@ namespace DcTestDungeonRegistry
                 if (!achievements.insert(id).second)
                     return "duplicate clicker achievement " + std::to_string(id);
             }
+            if (!row.start.engageEntries.empty())
+                return "a gossip start engages nothing";
+            if (row.start.point.IsSet())
+                return "a gossip start takes no teleport point";
         }
-        else if (!row.start.npcEntries.empty() || !row.start.chains.empty() ||
-                 !row.start.clickerAchievements.empty() || row.start.summonsFocus)
-            return "an aggro start takes no NPC, option chain, clicker achievement or summoned focus";
+        else
+        {
+            if (!row.start.npcEntries.empty() || !row.start.chains.empty() ||
+                !row.start.clickerAchievements.empty() || row.start.summonsFocus)
+                return "an aggro or teleport start takes no NPC, option chain, clicker achievement or "
+                       "summoned focus";
+            if (row.start.IsTeleport())
+            {
+                if (!row.start.point.IsSet())
+                    return "a teleport start names no point";
+                if (!row.start.engageEntries.empty())
+                    return "a teleport start engages nothing";
+                if (std::abs(row.start.point.x - row.x) < 1.0f && std::abs(row.start.point.y - row.y) < 1.0f &&
+                    std::abs(row.start.point.z - row.z) < 1.0f)
+                    return "a teleport start's point is the drop point";
+            }
+            else
+            {
+                if (row.start.point.IsSet())
+                    return "an aggro start takes no teleport point";
+                std::set<std::uint32_t> engaged;
+                for (std::uint32_t entry : row.start.engageEntries)
+                {
+                    if (entry == 0)
+                        return "engage entry 0";
+                    if (!engaged.insert(entry).second)
+                        return "duplicate engage entry " + std::to_string(entry);
+                }
+            }
+        }
         return "";
     }
 
@@ -689,10 +785,18 @@ namespace DcTestDungeonRegistry
         {
             case StartStep::Kind::Gossip:
                 return "gossip";
+            case StartStep::Kind::Teleport:
+                return "teleport";
             case StartStep::Kind::Aggro:
                 break;
         }
         return "aggro";
+    }
+
+    std::string DescribeWrite(InstanceWrite const& w)
+    {
+        return std::string(w.kind == InstanceWrite::Kind::Persistent ? "persistent(" : "setData(") +
+               std::to_string(w.id) + "," + std::to_string(w.value) + ")";
     }
 
     std::string ScenarioSidecarFields(Row const& row)

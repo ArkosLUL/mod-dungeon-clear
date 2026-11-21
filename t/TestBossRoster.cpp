@@ -860,29 +860,36 @@ TEST(BossRosterRegistryTest, UlduarAddsItsSpellCreditedEncountersOnTheirDbcBits)
     for (uint32 difficulty = 0; difficulty < 2; ++difficulty)
     {
         std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(603, DcDiffKey::Raid(difficulty), base);
-        ASSERT_EQ(out.size(), 8u) << "difficulty " << difficulty;
-        // Steelbreaker, Molgeim and Brundir share the Assembly of Iron's bit 4, Hodir has 7
-        for (uint32 entry : {32867u, 32927u, 32857u, 32845u})
+        ASSERT_EQ(out.size(), 11u) << "difficulty " << difficulty;
+        // Steelbreaker, Molgeim and Brundir share the Assembly of Iron's bit 4, Hodir has 7,
+        // Thorim 8, Freya 9, Sara (who starts the Yogg-Saron fight) 12 and Algalon 13
+        struct Expected
         {
-            DungeonBossInfo const* b = Find(out, entry);
-            ASSERT_NE(b, nullptr) << "entry " << entry;
+            uint32 entry;
+            uint32 bit;
+        };
+        for (Expected const& e : {Expected{32867u, 4u}, Expected{32927u, 4u}, Expected{32857u, 4u},
+                                  Expected{32845u, 7u}, Expected{32865u, 8u}, Expected{32906u, 9u},
+                                  Expected{33134u, 12u}, Expected{32871u, 13u}})
+        {
+            DungeonBossInfo const* b = Find(out, e.entry);
+            ASSERT_NE(b, nullptr) << "entry " << e.entry;
             EXPECT_EQ(b->kind, DungeonAnchorKind::Boss);
-            EXPECT_EQ(b->encounterIndex, entry == 32845u ? 7u : 4u);
+            EXPECT_EQ(b->encounterIndex, e.bit);
             EXPECT_EQ(b->doneBossStateIndex, -1);
             EXPECT_EQ(b->mapId, 603u);
         }
-        // in clear order: XT-002, the council, Kologarn, Auriaya, Hodir
+        // in clear order: XT-002, the council, Kologarn, Auriaya, Hodir, Thorim, Freya, Sara, Algalon
         EXPECT_EQ(out[0].entry, 33293u);
         for (std::size_t i = 1; i <= 3; ++i)
             EXPECT_EQ(out[i].encounterIndex, 4u);
         EXPECT_EQ(out[4].entry, 32930u);
         EXPECT_EQ(out[5].entry, 33515u);
         EXPECT_EQ(out[6].entry, 32845u);
-        // Freya is spell-credited too, on bit 9 after Hodir
-        EXPECT_EQ(out[7].entry, 32906u);
-        EXPECT_EQ(out[7].kind, DungeonAnchorKind::Boss);
-        EXPECT_EQ(out[7].encounterIndex, 9u);
-        EXPECT_EQ(out[7].doneBossStateIndex, -1);
+        EXPECT_EQ(out[7].entry, 32865u);
+        EXPECT_EQ(out[8].entry, 32906u);
+        EXPECT_EQ(out[9].entry, 33134u);
+        EXPECT_EQ(out[10].entry, 32871u);
     }
 }
 

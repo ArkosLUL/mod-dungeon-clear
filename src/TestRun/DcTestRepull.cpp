@@ -29,7 +29,7 @@ namespace DcTestRepull
     {
         if (!f.present)
             return gossipStart;
-        return f.alive && !f.inCombat && !f.returning;
+        return f.alive && !f.inCombat && !f.returning && (!f.requireAttackable || f.attackable);
     }
 
     char const* PhaseName(Phase p)
@@ -105,7 +105,7 @@ namespace DcTestRepull
                 }
                 if (!Settled())
                     return Action::None;
-                if (!FocusReady(s.focus, gossipStart) || !s.gossipReady)
+                if (!FocusReady(s.focus, gossipStart) || !s.gossipReady || s.preStepPending)
                     return Action::None;
                 return Action::Start;
             }
@@ -163,6 +163,7 @@ namespace DcTestRepull
         h.members = !s.allReady;
         h.focus = !FocusReady(s.focus, gossipStart);
         h.gossip = !s.gossipReady;
+        h.preStep = s.preStepPending;
         return h;
     }
 

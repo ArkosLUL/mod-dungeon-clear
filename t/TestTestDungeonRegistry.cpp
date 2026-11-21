@@ -1119,3 +1119,213 @@ TEST(DcTestDungeonRegistryTest, ScenarioSidecarShape)
     // what it was before scenarios existed.
     EXPECT_EQ(ScenarioSidecarFields(ScenarioFixture()[0]), "");
 }
+
+// ---- Algalon, Yogg-Saron and Thorim ---------------------------------------------------
+
+TEST(DcTestDungeonRegistryTest, AlgalonYoggSaronAndThorimScenarioRows)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* algalon = Find("uld-algalon");
+    Row const* yogg = Find("uld-yogg");
+    Row const* thorim = Find("uld-thorim");
+    ASSERT_NE(algalon, nullptr);
+    ASSERT_NE(yogg, nullptr);
+    ASSERT_NE(thorim, nullptr);
+    for (Row const* row : {algalon, yogg, thorim})
+    {
+        EXPECT_STREQ(row->scenarioOf, "uld");
+        EXPECT_EQ(row->mapId, 603u);
+        EXPECT_TRUE(R::SuccessIsKill(row->success));
+        EXPECT_TRUE(row->preDone.empty());
+        EXPECT_EQ(row->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+        EXPECT_EQ(row->clearRoomBeforeBoss, R::RoomClear::Off);
+    }
+
+    // Algalon: summoned by a console that exists once per difficulty, immune through his intro
+    EXPECT_EQ(algalon->focusEntries, (std::vector<std::uint32_t>{32871}));
+    EXPECT_EQ(R::DescribePredicate(algalon->success), "bossState(13)==3");
+    EXPECT_EQ(algalon->useObjects, (std::vector<std::uint32_t>{194628, 194752}));
+    EXPECT_FALSE(algalon->start.IsGossip());
+    EXPECT_FALSE(algalon->start.IsTeleport());
+    EXPECT_TRUE(algalon->start.attackableFocus);
+    EXPECT_TRUE(algalon->start.engageEntries.empty());
+    EXPECT_EQ(algalon->preDespawn, (std::vector<std::uint32_t>{34197}));
+    EXPECT_TRUE(algalon->preData.empty());
+    // north of where he lands, inside his 120yd wipe check
+    EXPECT_LT(std::hypot(algalon->x - 1632.7f, algalon->y + 302.8f), 30.0f);
+    EXPECT_GT(algalon->y, -302.8f);
+
+    // Yogg-Saron: Sara starts it from 90yd in 3D, so the drop is out of it and the start is in
+    EXPECT_EQ(yogg->focusEntries, (std::vector<std::uint32_t>{33134}));
+    EXPECT_EQ(R::DescribePredicate(yogg->success), "bossState(12)==3");
+    ASSERT_TRUE(yogg->start.IsTeleport());
+    EXPECT_STREQ(R::StartStepName(yogg->start), "teleport");
+    float const saraX = 1980.28f, saraY = -25.5868f, saraZ = 329.397f;
+    auto const range3d = [&](float x, float y, float z)
+    { return std::sqrt((x - saraX) * (x - saraX) + (y - saraY) * (y - saraY) + (z - saraZ) * (z - saraZ)); };
+    EXPECT_GT(range3d(yogg->x, yogg->y, yogg->z), 100.0f);
+    EXPECT_LT(range3d(yogg->start.point.x, yogg->start.point.y, yogg->start.point.z), 90.0f);
+    // the chamber doors at x 1877.9: the drop is outside them, the start inside
+    EXPECT_LT(yogg->x, 1877.9f);
+    EXPECT_GT(yogg->start.point.x, 1877.9f);
+    // Freya only: keeper mask in the persistent slot 0, then the keepers' event for Sara
+    ASSERT_EQ(yogg->preData.size(), 2u);
+    EXPECT_EQ(R::DescribeWrite(yogg->preData[0]), "persistent(0,1)");
+    EXPECT_EQ(R::DescribeWrite(yogg->preData[1]), "setData(62941,0)");
+    EXPECT_TRUE(yogg->preDespawn.empty());
+    EXPECT_TRUE(yogg->useObjects.empty());
+
+    // Thorim: the start engages the arena pack's Behemoth, the focus stays him
+    EXPECT_EQ(thorim->focusEntries, (std::vector<std::uint32_t>{32865}));
+    EXPECT_EQ(R::DescribePredicate(thorim->success), "bossState(8)==3");
+    EXPECT_FALSE(thorim->start.IsGossip());
+    EXPECT_FALSE(thorim->start.IsTeleport());
+    EXPECT_EQ(thorim->start.engageEntries, (std::vector<std::uint32_t>{32882}));
+    EXPECT_FALSE(thorim->start.attackableFocus);
+    EXPECT_EQ(thorim->preDespawn, (std::vector<std::uint32_t>{33754, 33755}));
+    // 18yd or more from every pack spawn point, inside the arena check box
+    for (auto const& [x, y] : {std::pair{2127.24f, -251.309f}, std::pair{2120.1f, -258.99f},
+                               std::pair{2123.32f, -254.771f}, std::pair{2131.31f, -259.182f},
+                               std::pair{2146.611f, -266.653f}, std::pair{2129.09f, -277.142f}})
+        EXPECT_GE(std::hypot(thorim->x - x, thorim->y - y), 18.0f);
+    EXPECT_GT(thorim->x, 2085.0f);
+    EXPECT_LT(thorim->x, 2185.0f);
+    EXPECT_GT(thorim->y, -305.0f);
+    EXPECT_LT(thorim->y, -214.0f);
+    EXPECT_LT(thorim->z, 425.0f);
+
+    // they live on the roster only through the Ulduar patch
+    std::vector<std::uint32_t> const roster = {32871, 33134, 32865};
+    for (Row const* row : {algalon, yogg, thorim})
+        EXPECT_EQ(R::ValidateScenario(*row, All(), &roster), "") << row->token;
+    std::vector<std::uint32_t> const derivedOnly = {33113, 33118, 33186, 33293, 32930, 33515};
+    for (Row const* row : {algalon, yogg, thorim})
+        EXPECT_NE(R::ValidateScenario(*row, All(), &derivedOnly), "") << row->token;
+
+    // shadow priest 1, paladin 2, hunter 3
+    for (Row const* row : {algalon, yogg, thorim})
+    {
+        DcRosterPick::Comp const* c25 = DcRosterPick::CompFor(row->comps, 25);
+        DcRosterPick::Comp const* c10 = DcRosterPick::CompFor(row->comps, 10);
+        ASSERT_NE(c25, nullptr) << row->token;
+        ASSERT_NE(c10, nullptr) << row->token;
+        EXPECT_EQ(c25->healers, 4u) << row->token;
+        EXPECT_EQ(c10->healers, 2u) << row->token;
+        EXPECT_EQ(c10->tanks, 2u) << row->token;
+    }
+    EXPECT_EQ(DcRosterPick::CompFor(algalon->comps, 25)->tanks, 3u);
+    ASSERT_EQ(DcRosterPick::CompFor(algalon->comps, 25)->needs.size(), 1u);
+    EXPECT_EQ(DcRosterPick::CompFor(algalon->comps, 25)->needs[0].classId, 5u);
+    EXPECT_EQ(DcRosterPick::CompFor(algalon->comps, 25)->needs[0].spec, "shadow pve");
+    EXPECT_TRUE(DcRosterPick::CompFor(yogg->comps, 25)->needs.empty());
+    EXPECT_EQ(DcRosterPick::CompFor(thorim->comps, 10)->needs.size(), 2u);
+}
+
+TEST(DcTestDungeonRegistryTest, TeleportEngageAndAttackableStartsAreValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.start = R::TeleportStart(-10890.0f, -1700.0f, 90.5f, 0.0f);
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    EXPECT_STREQ(R::StartStepName(r.start), "teleport");
+
+    Row bad = r;
+    bad.start = R::TeleportStart(0.0f, 0.0f, 0.0f, 0.0f);
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // no point
+    bad = r;
+    bad.start = R::TeleportStart(r.x, r.y, r.z, 0.0f);
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // the drop itself
+    bad = r;
+    bad.start.engageEntries = {16812};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.start.npcEntries = {16812};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // only a kill row runs its start
+
+    // an aggro start may engage other creatures and wait for an attackable focus
+    Row aggro = BossRow();
+    aggro.start = R::AggroStart({17535, 17603}, true);
+    EXPECT_EQ(ValidateScenario(aggro, rows), "");
+    bad = aggro;
+    bad.start.engageEntries = {17535, 17535};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = aggro;
+    bad.start.engageEntries = {0};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = aggro;
+    bad.start.point = R::StartPoint{1.0f, 2.0f, 3.0f, 0.0f};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = aggro;
+    bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = aggro;
+    bad.start = R::AggroStart();
+    bad.start.attackableFocus = true;
+    bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+
+    // a gossip start brings its own focus and engages nothing else
+    Row gossip = BossRow();
+    gossip.start.attackableFocus = true;
+    EXPECT_EQ(ValidateScenario(gossip, rows), "");
+    gossip.start.engageEntries = {17535};
+    EXPECT_NE(ValidateScenario(gossip, rows), "");
+    gossip = BossRow();
+    gossip.start.point = R::StartPoint{1.0f, 2.0f, 3.0f, 0.0f};
+    EXPECT_NE(ValidateScenario(gossip, rows), "");
+
+    // the knobs belong to scenarios only
+    Row plain = rows[0];
+    plain.start = R::TeleportStart(1.0f, 2.0f, 3.0f, 0.0f);
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.start.engageEntries = {17535};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.start.attackableFocus = true;
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, PreDataAndUseObjectsAreValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.preData = {R::StorePersistent(0, 1), R::SetInstanceData(0, 7), R::SetInstanceData(62941, 0)};
+    EXPECT_EQ(ValidateScenario(r, rows), "");  // data id 0 and persistent slot 0 are real
+
+    Row bad = r;
+    bad.preData.push_back(R::SetInstanceData(62941, 5));
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // the same data written twice
+    bad = r;
+    bad.preData.push_back(R::StorePersistent(0, 3));
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    EXPECT_EQ(R::DescribeWrite(R::StorePersistent(3, 9)), "persistent(3,9)");
+    EXPECT_EQ(R::DescribeWrite(R::SetInstanceData(8, 3)), "setData(8,3)");
+
+    r = BossRow();
+    r.useObjects = {194628, 194752};
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    bad = r;
+    bad.useObjects = {194628, 194628};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.useObjects = {0};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // only a kill row re-pulls
+
+    Row plain = rows[0];
+    plain.preData = {R::SetInstanceData(1, 1)};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.useObjects = {194628};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}

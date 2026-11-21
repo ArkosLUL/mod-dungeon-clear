@@ -466,10 +466,15 @@ private:
     uint32 _preDoneMask = 0;
     std::vector<uint32> _preDespawn;
     bool _preDespawnApplied = false;
+    std::vector<DcTestDungeonRegistry::InstanceWrite> _preData;
+    bool _preDataApplied = false;
+    std::vector<uint32> _useObjects;
+    bool _objectsUsed = false;  // the once-per-run object use has run
     DcTestRepull::Tracker _pullTracker;
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
     std::string _lastStartWhy;   // logged once per distinct reason
+    std::string _lastPreStepWhy;
     DcTestRepull::ReportGate _startHeldGate;
     std::deque<ObjectGuid> _refreshQueue;  // members the open refresh has yet to reach
     DcTestRepull::RefreshTally _refreshTally;
@@ -500,6 +505,10 @@ private:
     void LogRefreshDone() const;
     // false (with why) until the NPC is in reach and offers a chain, retried next step
     bool RunGossipStart(Player* leader, std::string* why);
+    // sends every member to the start's point; false (with why) while one can't be moved
+    bool RunTeleportStart(std::string* why);
+    // the row's once-per-run object use by `user`; false (with why) until it ran, retried next step
+    bool UseObjects(Player* user, std::string* why);
     void OpenBossPull(uint32 mask);
     void CloseBossPull(std::string const& outcome, uint64 endMs);
 
