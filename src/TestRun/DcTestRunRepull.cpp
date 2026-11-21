@@ -255,7 +255,8 @@ DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
         if (!c->IsAlive())
             return;
         f.alive = true;
-        if (c->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) || c->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
+        if (c->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) || c->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) ||
+            c->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
             f.attackable = false;
         if (c->IsInCombat())
             f.inCombat = true;
@@ -337,12 +338,12 @@ void DcTestRunJob::HoldDc(Player* tank, std::string const& why)
     ctx->GetValue<std::string&>(DcKey::StallReason)->Get().clear();
 }
 
-bool DcTestRunJob::EngageFocus(Player* tank, std::string* why)
+Creature* DcTestRunJob::EngageFocus(Player* tank, std::string* why)
 {
     if (!tank || !tank->IsAlive())
     {
         *why = "no living tank";
-        return false;
+        return nullptr;
     }
     // the encounter may start from a creature other than the focus (Thorim's arena pack)
     std::vector<uint32> const& entries = _start.engageEntries.empty() ? _focus : _start.engageEntries;
@@ -350,11 +351,11 @@ bool DcTestRunJob::EngageFocus(Player* tank, std::string* why)
         if (Creature* target = FindOnMap(tank, entry))
         {
             target->EngageWithTarget(tank);
-            return true;
+            return target;
         }
     *why = "no living " + std::string(_start.engageEntries.empty() ? "focus" : "engage") +
            " creature on the map";
-    return false;
+    return nullptr;
 }
 
 bool DcTestRunJob::RunTeleportStart(std::string* why)
@@ -703,6 +704,7 @@ void DcTestRunJob::OpenBossPull(uint32 mask)
     _record.bossPulls.push_back(pull);
     _pullStartMask = mask;
     _pullKillMs = 0;
+    _lastEngageWhy.clear();
     // the walk in from the drop point counts as progress again
     _bestDistEntry = 0;
     _bestDist = -1.f;
@@ -772,7 +774,7 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             std::string why;
             bool const started = _start.IsGossip()     ? RunGossipStart(tank, &why)
                                  : _start.IsTeleport() ? RunTeleportStart(&why)
-                                                       : EngageFocus(tank, &why);
+                                                       : EngageFocus(tank, &why) != nullptr;
             if (!started)
             {
                 if (why != _lastStartWhy)
@@ -799,6 +801,27 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: the boss engaged before the start step",
                      _record.runId, _pullTracker.pulls, _pullCap);
             break;
+        case DcTestRepull::Action::Engage:
+        {
+            // the intro left the focus waiting for a player's pull; DC stays held through it
+            std::string why;
+            Creature* const target = EngageFocus(tank, &why);
+            if (!target)
+            {
+                if (why != _lastEngageWhy)
+                    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}: engage after the gossip waits: {}",
+                             _record.runId, _pullTracker.pulls, why);
+                _lastEngageWhy = why;
+                break;
+            }
+            _pullTracker.FocusEngaged();
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} pull {}/{}: engaged {} {} on {} {:.1f}s after the start, {:.1f}yd off, in combat {}",
+                     _record.runId, _pullTracker.pulls, _pullCap, target->GetEntry(), target->GetName(),
+                     tank->GetName(), _pullTracker.phaseMs / 1000.0, tank->GetDistance(target),
+                     YesNo(target->IsInCombat()));
+            break;
+        }
         case DcTestRepull::Action::Wipe:
             CloseBossPull(DcTestRepull::kOutcomeWipe, 0);
             HoldDc(tank, "test run: pull " + std::to_string(_pullTracker.pulls) + " wiped, resetting");

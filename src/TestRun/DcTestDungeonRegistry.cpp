@@ -609,7 +609,8 @@ namespace DcTestDungeonRegistry
             // focus there would silently skip most of the dungeon.
             if (!row.focusEntries.empty() || row.success.IsSet() || row.successGraceS ||
                 !row.preDone.empty() || row.start.IsGossip() || row.start.summonsFocus ||
-                !row.start.clickerAchievements.empty() || row.clearRoomBeforeBoss != RoomClear::Default ||
+                row.start.engageAfterGossip || !row.start.clickerAchievements.empty() ||
+                row.clearRoomBeforeBoss != RoomClear::Default ||
                 !row.preDespawn.empty() || row.firstPullAfterS || !row.preData.empty() || !row.useObjects.empty() ||
                 row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus)
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
@@ -750,9 +751,9 @@ namespace DcTestDungeonRegistry
         else
         {
             if (!row.start.npcEntries.empty() || !row.start.chains.empty() ||
-                !row.start.clickerAchievements.empty() || row.start.summonsFocus)
-                return "an aggro or teleport start takes no NPC, option chain, clicker achievement or "
-                       "summoned focus";
+                !row.start.clickerAchievements.empty() || row.start.summonsFocus || row.start.engageAfterGossip)
+                return "an aggro or teleport start takes no NPC, option chain, clicker achievement, "
+                       "summoned focus or engage after the gossip";
             if (row.start.IsTeleport())
             {
                 if (!row.start.point.IsSet())

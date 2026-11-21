@@ -32,6 +32,11 @@ namespace DcTestRepull
         return f.alive && !f.inCombat && !f.returning && (!f.requireAttackable || f.attackable);
     }
 
+    bool EngageReady(Focus const& f)
+    {
+        return f.alive && f.attackable && !f.inCombat && !f.returning;
+    }
+
     char const* PhaseName(Phase p)
     {
         switch (p)
@@ -53,6 +58,7 @@ namespace DcTestRepull
         refreshing = false;
         refreshedAtMs = 0;
         engaged = false;
+        focusEngaged = false;
         allDeadMs = 0;
         overMs = 0;
     }
@@ -76,6 +82,7 @@ namespace DcTestRepull
                 if (bossFighting)
                 {
                     PullStarted();
+                    focusEngaged = s.focus.inCombat;
                     return Action::Engaged;
                 }
                 if (s.anyDead)
@@ -112,6 +119,8 @@ namespace DcTestRepull
             case Phase::Pulling:
             {
                 engaged = engaged || bossFighting;
+                // a focus somebody else pulled is never engaged again this pull, even out of combat
+                focusEngaged = focusEngaged || s.focus.inCombat;
                 if (s.killSeen)
                 {
                     allDeadMs = 0;
@@ -124,7 +133,9 @@ namespace DcTestRepull
                 bool const focusCorpse = s.focus.present && !s.focus.alive;
                 overMs = (engaged && !bossFighting && !focusCorpse) ? overMs + dtMs : 0;
                 if (allDeadMs < wipeGraceMs && overMs < kEncounterOverMs)
-                    return Action::None;
+                    return engageAfterGossip && gossipStart && !focusEngaged && EngageReady(s.focus)
+                               ? Action::Engage
+                               : Action::None;
                 Action const ended = pulls >= cap ? Action::CapSpent : Action::Wipe;
                 Enter(Phase::Resolving);
                 return ended;
