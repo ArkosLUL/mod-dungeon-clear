@@ -403,7 +403,8 @@ namespace
     Row BossRow()
     {
         return { "kara-opera", "Karazhan: Opera", 532, -10890.0f, -1750.0f, 90.5f, 4.7f, 70, "", 0,
-                 "kara", {16812}, {}, 0, kRaidScenarioOverallTimeoutS, 0,
+                 "kara", {16812}, DcTestDungeonRegistry::BossStateEquals(2, DcTestDungeonRegistry::kEncounterDone),
+                 0, kRaidScenarioOverallTimeoutS, 0,
                  {0, 1}, GossipStart(16812, {{{7421, 0}, {7422, 0}}, {{7421, 1}}}), RoomClear::Off };
     }
 }
@@ -627,7 +628,7 @@ TEST(DcTestDungeonRegistryTest, BossStatePredicateAndWhatCountsAsAKill)
     EXPECT_FALSE(PredicateHolds(done, 1));  // IN_PROGRESS
     EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(done), "bossState(0)==3");
 
-    EXPECT_TRUE(SuccessIsKill(SuccessPredicate{}));
+    EXPECT_FALSE(SuccessIsKill(SuccessPredicate{}));  // all-cleared needs DC running
     EXPECT_TRUE(SuccessIsKill(done));
     EXPECT_FALSE(SuccessIsKill(BossStateEquals(0, 2)));
     EXPECT_FALSE(SuccessIsKill(InstanceDataEquals(8, 3)));  // chess
@@ -644,7 +645,8 @@ TEST(DcTestDungeonRegistryTest, XtDeconstructorScenarioRow)
     EXPECT_NEAR(row->y, -10.0f, 0.01f);
     EXPECT_NEAR(row->z, 409.803f, 0.01f);
     EXPECT_EQ(row->focusEntries, (std::vector<std::uint32_t>{33293}));
-    EXPECT_FALSE(row->success.IsSet());
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(row->success), "bossState(3)==3");
+    EXPECT_TRUE(DcTestDungeonRegistry::SuccessIsKill(row->success));
     EXPECT_FALSE(row->start.IsGossip());
     EXPECT_EQ(row->overallTimeoutS, DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS);
     EXPECT_EQ(row->clearRoomBeforeBoss, DcTestDungeonRegistry::RoomClear::Off);

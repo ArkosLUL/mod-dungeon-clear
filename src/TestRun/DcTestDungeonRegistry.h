@@ -100,11 +100,12 @@ namespace DcTestDungeonRegistry
         return false;
     }
 
-    // Is the row's success the focus kill? No predicate (DC's all-cleared) or a
-    // boss reaching DONE is; an event's state (chess) is not. Only kill rows re-pull.
+    // Is the row's success the focus kill? Only a boss reaching DONE is, and only
+    // such rows re-pull: DC is held through every re-pulled fight, so its own
+    // all-cleared never fires there. An event's state (chess) is not a kill.
     inline bool SuccessIsKill(SuccessPredicate const& p)
     {
-        return !p.IsSet() || (p.kind == SuccessPredicate::Kind::BossStateEquals && p.value == kEncounterDone);
+        return p.kind == SuccessPredicate::Kind::BossStateEquals && p.value == kEncounterDone;
     }
 
     // Stable token for logs / the record ("instanceData(8)==3"); "" when unset.

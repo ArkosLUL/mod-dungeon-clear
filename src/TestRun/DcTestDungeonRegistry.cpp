@@ -32,6 +32,7 @@ namespace DcTestDungeonRegistry
     {
         // 25-man spawns keep this entry, difficulty_entry_1 (33885) only swaps the template
         constexpr std::uint32_t kXt002 = 33293;
+        constexpr std::uint32_t kXt002BossId = 3;  // BOSS_XT002 in the core's ulduar.h
 
         DcRosterPick::SizedComp Sized(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
                                       std::vector<DcRosterPick::Need> needs = {})
@@ -242,7 +243,7 @@ namespace DcTestDungeonRegistry
             // Ulduar: XT-002 Deconstructor. Navprobe-clean drop ~37yd off his
             // patrol (path 1360540) and ~55yd off the scrapyard trash.
             { "uld-xt002",       "Ulduar: XT-002 Deconstructor",  603,   815.0f,   -10.0f,  409.803f, 0.0f, 80, "", 0,
-              "uld", { kXt002 }, {}, 0, kRaidScenarioOverallTimeoutS, 0,
+              "uld", { kXt002 }, BossStateEquals(kXt002BossId, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
               {}, {}, RoomClear::Off,
               { Sized(25, 2, 4), Sized(10, 2, 2) } },
 
@@ -434,7 +435,7 @@ namespace DcTestDungeonRegistry
             // Only a kill row re-pulls, so anywhere else the start step would never run.
             if (!SuccessIsKill(row.success))
                 return "a gossip start needs a row whose success is the focus kill "
-                       "(no predicate, or a boss state reaching DONE)";
+                       "(a boss state reaching DONE)";
             if (row.start.npcEntries.empty())
                 return "gossip start names no NPC";
             std::set<std::uint32_t> npcs;
