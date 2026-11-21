@@ -436,7 +436,7 @@ namespace DcTestDungeonRegistry
             // The Guardian Lasher patrol (path 1366040) crosses the fight area and the Swarmers lie
             // 50yd north of it, so both go. The three Elders stand 140 to 180yd out, alive at every
             // pull: that is her hard mode.
-            { "uld-freya",       "Ulduar: Freya",                 DcUlduar::MAP, 2362.0f, -78.0f, 425.2f, 1.571f, 80, "", 0,
+            { "uld-freya",       "Ulduar: Freya",                 DcUlduar::MAP, 2362.0f, -78.0f, 425.8f, 1.571f, 80, "", 0,
               "uld", { DcUlduar::NPC_FREYA }, BossStateEquals(DcUlduar::BOSS_FREYA, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
               {}, {}, RoomClear::Off,
