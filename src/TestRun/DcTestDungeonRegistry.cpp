@@ -619,7 +619,8 @@ namespace DcTestDungeonRegistry
                 row.start.engageAfterGossip || !row.start.clickerAchievements.empty() ||
                 row.clearRoomBeforeBoss != RoomClear::Default ||
                 !row.preDespawn.empty() || row.firstPullAfterS || !row.preData.empty() || !row.useObjects.empty() ||
-                row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus)
+                row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus ||
+                row.start.IsObject() || !row.start.objectEntries.empty())
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
                        "on a row that is not a scenario (no scenarioOf)";
             return "";
@@ -711,10 +712,27 @@ namespace DcTestDungeonRegistry
         if (!row.useObjects.empty() && !SuccessIsKill(row.success))
             return "useObjects needs a row whose success is the focus kill (the rows that re-pull)";
 
-        if ((row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus) &&
+        if ((row.start.IsTeleport() || row.start.IsObject() || !row.start.engageEntries.empty() ||
+             row.start.attackableFocus) &&
             !SuccessIsKill(row.success))
-            return "a teleport start, engage entries and an attackable focus need a row whose success is "
-                   "the focus kill (the rows that re-pull)";
+            return "a teleport or object start, engage entries and an attackable focus need a row whose success "
+                   "is the focus kill (the rows that re-pull)";
+
+        if (row.start.IsObject())
+        {
+            if (row.start.objectEntries.empty())
+                return "an object start names no object";
+            std::set<std::uint32_t> used;
+            for (std::uint32_t entry : row.start.objectEntries)
+            {
+                if (entry == 0)
+                    return "object start entry 0";
+                if (!used.insert(entry).second)
+                    return "duplicate object start entry " + std::to_string(entry);
+            }
+        }
+        else if (!row.start.objectEntries.empty())
+            return "only an object start names objects to use";
 
         if (row.start.IsGossip())
         {
@@ -759,9 +777,14 @@ namespace DcTestDungeonRegistry
         {
             if (!row.start.npcEntries.empty() || !row.start.chains.empty() ||
                 !row.start.clickerAchievements.empty() || row.start.summonsFocus || row.start.engageAfterGossip)
-                return "an aggro or teleport start takes no NPC, option chain, clicker achievement, "
+                return "an aggro, teleport or object start takes no NPC, option chain, clicker achievement, "
                        "summoned focus or engage after the gossip";
-            if (row.start.IsTeleport())
+            if (row.start.IsObject())
+            {
+                if (row.start.point.IsSet() || !row.start.engageEntries.empty())
+                    return "an object start takes no teleport point or engage entries";
+            }
+            else if (row.start.IsTeleport())
             {
                 if (!row.start.point.IsSet())
                     return "a teleport start names no point";
@@ -796,6 +819,8 @@ namespace DcTestDungeonRegistry
                 return "gossip";
             case StartStep::Kind::Teleport:
                 return "teleport";
+            case StartStep::Kind::Object:
+                return "object";
             case StartStep::Kind::Aggro:
                 break;
         }

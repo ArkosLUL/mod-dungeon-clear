@@ -611,6 +611,7 @@ TEST(DcTestDungeonRegistryTest, StartStepNames)
 {
     EXPECT_STREQ(StartStepName(StartStep{}), "aggro");
     EXPECT_STREQ(StartStepName(GossipStart(16812, {{{7421, 0}}})), "gossip");
+    EXPECT_STREQ(StartStepName(DcTestDungeonRegistry::ObjectStart({194739})), "object");
 }
 
 TEST(DcTestDungeonRegistryTest, NumericLookupIgnoresScenarios)
@@ -1365,5 +1366,59 @@ TEST(DcTestDungeonRegistryTest, PreDataAndUseObjectsAreValidated)
     EXPECT_NE(ValidateScenario(plain, rows), "");
     plain = rows[0];
     plain.useObjects = {194628};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, AnObjectStartIsValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.start = R::ObjectStart({194739, 194740});
+    EXPECT_TRUE(r.start.IsObject());
+    EXPECT_FALSE(r.start.IsGossip());
+    EXPECT_FALSE(r.start.IsTeleport());
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    // it can still wait for an attackable focus, like any start
+    r.start.attackableFocus = true;
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    Row bad = r;
+    bad.start = R::ObjectStart({});
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // nothing to use
+    bad.start = R::ObjectStart({0});
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad.start = R::ObjectStart({194739, 194739});
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.start.engageEntries = {16812};
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // the use is the pull
+    bad = r;
+    bad.start.point = R::StartPoint{1.0f, 2.0f, 3.0f, 0.0f};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.start.npcEntries = {16812};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.start.summonsFocus = true;
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // only a kill row runs its start
+
+    // only an object start names objects
+    bad = BossRow();
+    bad.start.objectEntries = {194739};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad.start = R::AggroStart();
+    bad.start.objectEntries = {194739};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+
+    Row plain = rows[0];
+    plain.start = R::ObjectStart({194739});
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.start.objectEntries = {194739};
     EXPECT_NE(ValidateScenario(plain, rows), "");
 }
