@@ -45,6 +45,13 @@ namespace DcTestDungeonRegistry
         constexpr std::uint32_t kSalvagebot = 34269;
         constexpr std::uint32_t kCompactobot = 34271;
         constexpr std::uint32_t kDisposalbot = 34273;
+        // the antechamber below Kologarn's walkway
+        constexpr std::uint32_t kHardenedIronGolem = 34190;
+        constexpr std::uint32_t kRuneEtchedSentry = 34196;
+        constexpr std::uint32_t kChamberOverseer = 34197;
+        constexpr std::uint32_t kIronMender = 34198;
+        constexpr std::uint32_t kLightningChargedIronDwarf = 34199;
+        constexpr std::uint32_t kDisplacementDevice = 34203;
 
         DcRosterPick::SizedComp Sized(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
                                       std::vector<DcRosterPick::Need> needs = {})
@@ -337,13 +344,16 @@ namespace DcTestDungeonRegistry
               { kForgeConstruct, kMagmaRager } },
 
             // Ulduar: Kologarn. On the walkway 39yd short of him: he aggroes only
-            // inside 30yd, and the antechamber trash stands 20yd below and 75yd off.
+            // inside 30yd. The antechamber trash 20yd below goes: a bot dodging his
+            // eyebeam can walk out the door and down the stairs into it.
             { "uld-kologarn",    "Ulduar: Kologarn",              603,  1758.0f,   -24.0f,  448.8f, 0.0f, 80, "", 0,
               "uld", { kKologarn }, BossStateEquals(kKologarnBossId, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
               {}, {}, RoomClear::Off,
               // Aspect of the Wild against his nature damage
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
-                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) } },
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) },
+              { kHardenedIronGolem, kRuneEtchedSentry, kChamberOverseer, kIronMender,
+                kLightningChargedIronDwarf, kDisplacementDevice } },
         };
         return rows;
     }

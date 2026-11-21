@@ -873,7 +873,7 @@ TEST(DcTestDungeonRegistryTest, IgnisAndKologarnScenarioRows)
 
     EXPECT_EQ(kologarn->focusEntries, (std::vector<std::uint32_t>{32930}));
     EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(kologarn->success), "bossState(5)==3");
-    EXPECT_TRUE(kologarn->preDespawn.empty());
+    EXPECT_EQ(kologarn->preDespawn, (std::vector<std::uint32_t>{34190, 34196, 34197, 34198, 34199, 34203}));
     // he aggroes only inside 30yd (2D) of his spawn; the walkway ends at the broken span
     EXPECT_GT(std::hypot(kologarn->x - 1797.15f, kologarn->y + 24.4027f), 30.0f);
     EXPECT_GE(kologarn->x, 1745.0f);
