@@ -751,7 +751,7 @@ namespace DcTestDungeonRegistry
                     return "duplicate clicker achievement " + std::to_string(id);
             }
             if (!row.start.engageEntries.empty())
-                return "a gossip start engages nothing";
+                return "a gossip start takes no engage entries";
             if (row.start.point.IsSet())
                 return "a gossip start takes no teleport point";
         }
