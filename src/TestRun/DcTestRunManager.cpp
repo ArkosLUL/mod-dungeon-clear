@@ -21,6 +21,8 @@
 
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 
+#include "TestRun/DcRosterManager.h"
+#include "TestRun/DcRosterPick.h"
 #include "TestRun/DcTestComp.h"
 #include "TestRun/DcTestDungeonRegistry.h"
 #include "TestRun/DcTestPlanManager.h"
@@ -282,6 +284,126 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
     Reserve(job->BotGuids());
 
     std::string const started = "Test run started: " + job->StatusLine();
+    {
+        std::lock_guard<std::mutex> lock(_runsMutex);
+        _runs.push_back(std::move(job));
+    }
+    if (msg)
+        *msg = started;
+    return true;
+}
+
+bool DcTestRunManager::StartPool(Player* gm, std::string const& dungeonToken, std::string const& pool,
+                                 bool heroic, std::string* msg, std::string const& planId, StartErr* errOut,
+                                 std::string* runIdOut, uint32 size,
+                                 std::optional<DcTestDifficulty::Raid> raidDiff, uint32 pullCap)
+{
+    if (errOut)
+        *errOut = StartErr::None;
+
+    auto fail = [&](StartErr kind, std::string const& why) -> bool
+    {
+        if (msg)
+            *msg = "Test run not started: " + why;
+        if (errOut)
+            *errOut = kind;
+        return false;
+    };
+
+    DcTestDungeonRegistry::Row const* row = DcTestDungeonRegistry::Find(dungeonToken);
+    if (!row)
+        return fail(StartErr::UnknownDungeon,
+                    "unknown dungeon '" + dungeonToken + "' — see .dc test list");
+
+    DcTestDifficulty::Resolved const difficulty =
+        DcTestDungeonRegistry::ResolveDifficulty(*row, heroic, raidDiff);
+    if (!difficulty.err.empty())
+        return fail(StartErr::UnknownDungeon, difficulty.err);
+
+    if (!gm || !GET_PLAYERBOT_MGR(gm))
+        return fail(StartErr::NoMgr, "no playerbot manager on this account");
+
+    uint32 const maxConcurrent = DcSettings::GetUInt(ObjectGuid::Empty, "TestRun.MaxConcurrent");
+    if (maxConcurrent != 0 && _runs.size() >= maxConcurrent)
+        return fail(StartErr::CapHit,
+                    "max concurrent test runs reached (" + std::to_string(maxConcurrent) +
+                    ") — .dc test stop <run> first");
+
+    uint32 const cap = DcTestDungeonRegistry::MaxPlayers(*row, difficulty.value);
+    uint32 runSize = DcTestDifficulty::DefaultSize(size, raidDiff, cap,
+                                                   static_cast<uint32>(DcTestComp::kMaxPartySize));
+    if (!runSize)
+        runSize = cap ? std::min<uint32>(cap, static_cast<uint32>(DcTestComp::kMaxPartySize))
+                      : static_cast<uint32>(DcTestComp::kPartySize);
+    if (!DcTestDungeonRegistry::SizeFits(runSize, cap))
+        return fail(StartErr::BadPool,
+                    "'" + std::string(row->token) + "' admits at most " + std::to_string(cap) +
+                    " players" + DcTestDifficulty::Label(false, raidDiff) + " (size=" + std::to_string(runSize) + ")");
+
+    DcRosterPool::Record rec;
+    std::string why;
+    switch (DcRosterManager::Instance().LoadForRun(pool, &rec, &why))
+    {
+        case DcRosterManager::LoadResult::Ok:
+            break;
+        case DcRosterManager::LoadResult::Busy:
+            return fail(StartErr::PoolBusy, why);
+        case DcRosterManager::LoadResult::Missing:
+            return fail(StartErr::BadPool, why);
+    }
+
+    DcRosterPick::Comp const* declared = DcRosterPick::CompFor(row->comps, runSize);
+    DcRosterPick::Comp const comp = declared ? *declared : DcRosterPick::DefaultComp(runSize);
+
+    std::vector<DcRosterPick::Member> members;
+    members.reserve(rec.members.size());
+    for (DcRosterPool::MemberRecord const& m : rec.members)
+    {
+        DcRosterPick::Member pm;
+        pm.name = m.name;
+        pm.classId = m.classId;
+        pm.spec = m.spec;
+        std::optional<DcRosterPick::Role> const role = DcRosterPick::ParseRole(m.role);
+        pm.role = role.value_or(DcRosterPick::Role::Dps);
+        pm.usable = m.provisioned && m.guid && role.has_value();
+        members.push_back(pm);
+    }
+
+    DcRosterPick::Result const picked = DcRosterPick::Pick(members, comp, runSize);
+    if (!picked.ok)
+        return fail(StartErr::BadPool, "pool '" + pool + "' cannot field " + row->token + " at " +
+                                           std::to_string(runSize) + " (" + (declared ? "row" : "default") +
+                                           " comp): " + picked.err);
+
+    std::vector<DcTestRunJob::RosterEntry> roster;
+    roster.reserve(picked.picked.size());
+    for (std::size_t idx : picked.picked)
+    {
+        DcRosterPool::MemberRecord const& m = rec.members[idx];
+        ObjectGuid const guid(m.guid);
+        if (ObjectAccessor::FindConnectedPlayer(guid))
+            return fail(StartErr::CharacterOnline, "pool member '" + m.name + "' is logged in");
+        if (_reservedGuids.find(guid) != _reservedGuids.end())
+            return fail(StartErr::CharacterBusy, "pool member '" + m.name + "' is already in another live test run");
+        roster.push_back({guid, m.name, DcRosterPick::RoleToken(members[idx].role)});
+    }
+
+    std::string err;
+    std::unique_ptr<DcTestRunJob> job =
+        DcTestRunJob::CreateFromRoster(gm, *row, heroic, roster, planId, &err, raidDiff);
+    if (!job)
+        return fail(StartErr::BadPool, err);
+    job->AttachPool(pool, rec.ilvl, rec.tier);
+    job->SetPullCap(pullCap);
+
+    if (runIdOut)
+        *runIdOut = job->RunId();
+
+    Reserve(job->BotGuids());
+
+    std::string const started = "Test run started: " + job->StatusLine() + ", " +
+                                (declared ? "row" : "default") + " comp " + std::to_string(comp.tanks) + "T/" +
+                                std::to_string(comp.healers) + "H";
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
         _runs.push_back(std::move(job));

@@ -126,6 +126,9 @@ namespace
         c = std::max<uint32>(c, 1);
         if (!spec.endless)
             c = std::min(c, spec.total);
+        // every child fields the same pool members
+        if (!spec.roster.empty())
+            c = 1;
         return c;
     }
 
@@ -219,19 +222,21 @@ bool DcTestPlanManager::Start(DcTestPlan::Spec spec, Player* gm, std::string* ms
 
     LOG_INFO("playerbots.dungeonclear",
              "TESTPLAN START {} dungeon={} total={} concurrent={} level={} heroic={} seedBase={} "
-             "gear={} gm={} diff={} pulls={}",
+             "gear={} gm={} diff={} pulls={} roster={}",
              spec.planId, target, totalText, spec.concurrent, spec.level,
              spec.heroic ? 1 : 0, spec.seedBase, DcTestGearTiers::Describe(spec.gear),
              gm ? gm->GetName() : "<pending test driver>",
-             spec.diff ? DcTestDifficulty::Token(*spec.diff) : "-", spec.pulls);
+             spec.diff ? DcTestDifficulty::Token(*spec.diff) : "-", spec.pulls,
+             spec.roster.empty() ? std::string("-") : spec.roster);
 
     if (msg)
-        *msg = Acore::StringFormat("Test plan started: {} {}{} total={} concurrent={} gear={}{}{}{}{}",
+        *msg = Acore::StringFormat("Test plan started: {} {}{} total={} concurrent={} {}{}{}{}{}",
                                    spec.planId, target,
                                    spec.isPool ? std::string()
                                                : DcTestDifficulty::Label(spec.heroic, spec.diff),
                                    totalText, spec.concurrent,
-                                   DcTestGearTiers::Describe(spec.gear),
+                                   spec.roster.empty() ? "gear=" + DcTestGearTiers::Describe(spec.gear)
+                                                       : "roster=" + spec.roster,
                                    spec.pulls ? Acore::StringFormat(" pulls={}", spec.pulls) : std::string(),
                                    spec.isPool ? std::string(spec.pick == DcTestPlan::PickMode::Bag
                                                                  ? " pick=bag"
@@ -655,11 +660,13 @@ void DcTestPlanManager::TickPlan(Plan& plan, uint32 diff)
     std::string msg;
     std::string runId;
     DcTestRunManager::StartErr err = DcTestRunManager::StartErr::None;
-    bool const ok = DcTestRunManager::Instance().Start(gm, entry.token,
-                                                       plan.spec.level, seed, entry.heroic,
-                                                       plan.spec.gear, &msg, plan.spec.planId,
-                                                       &err, &runId, entry.size, entry.diff,
-                                                       plan.spec.pulls);
+    bool const ok = plan.spec.roster.empty()
+                        ? DcTestRunManager::Instance().Start(gm, entry.token, plan.spec.level, seed, entry.heroic,
+                                                             plan.spec.gear, &msg, plan.spec.planId, &err, &runId,
+                                                             entry.size, entry.diff, plan.spec.pulls)
+                        : DcTestRunManager::Instance().StartPool(gm, entry.token, plan.spec.roster, entry.heroic,
+                                                                 &msg, plan.spec.planId, &err, &runId, entry.size,
+                                                                 entry.diff, plan.spec.pulls);
     if (ok)
     {
         ++plan.counters.launched;
@@ -678,6 +685,9 @@ void DcTestPlanManager::TickPlan(Plan& plan, uint32 diff)
     {
         case DcTestRunManager::StartErr::CapHit:
         case DcTestRunManager::StartErr::PoolExhausted:
+        case DcTestRunManager::StartErr::CharacterBusy:
+        case DcTestRunManager::StartErr::CharacterOnline:
+        case DcTestRunManager::StartErr::PoolBusy:
             giveBack();
             plan.backoffMs = backoffCfg;
             // With anything in flight a rejection resolves itself when a run

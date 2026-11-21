@@ -5,13 +5,26 @@
 
 #include "Util/DcBotProvisioning.h"
 
+#include <array>
+
+#include "AccountMgr.h"
+#include "CharacterCache.h"
+#include "Guild.h"
+#include "GuildMgr.h"
 #include "Item.h"
+#include "Log.h"
+#include "MotionMaster.h"
+#include "ObjectMgr.h"
 #include "Player.h"
+#include "Random.h"
+#include "WorldSession.h"
 
 #include "PlayerbotAI.h"
 #include "PlayerbotAIConfig.h"
 #include "PlayerbotFactory.h"
+#include "PlayerbotGuildMgr.h"
 #include "Playerbots.h"
+#include "TestRun/DcRosterGear.h"
 #include "Util/DcPlayerbotsConfig.h"
 
 namespace DcBotProvisioning
@@ -132,5 +145,98 @@ namespace DcBotProvisioning
 
         if (PlayerbotAI* botAI = GET_PLAYERBOT_AI(bot))
             botAI->ResetStrategies();
+    }
+
+    std::string RandomPassword()
+    {
+        static char const alphabet[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+        std::string out;
+        out.reserve(MAX_PASS_STR - 1);
+        for (uint32 i = 0; i < MAX_PASS_STR - 1; ++i)
+            out += alphabet[urand(0, sizeof(alphabet) - 2)];
+        return out;
+    }
+
+    bool CreateCharacter(std::uint32_t accountId, std::string const& name, std::uint8_t race,
+                         std::uint8_t classId, std::uint8_t gender, ObjectGuid* guidOut, std::string* why)
+    {
+        WorldSession* session = new WorldSession(accountId, "", 0, nullptr, SEC_PLAYER,
+                                                 EXPANSION_WRATH_OF_THE_LICH_KING, time_t(0), LOCALE_enUS, 0,
+                                                 false, false, 0);
+
+        CharacterCreateInfo createInfo(name, race, classId, gender, 0, 0, 0, 0, 0);
+        Player* player = new Player(session);
+        player->GetMotionMaster()->Initialize();
+        if (!player->Create(sObjectMgr->GetGenerator<HighGuid::Player>().Generate(), &createInfo))
+        {
+            player->CleanupsBeforeDelete();
+            delete player;
+            delete session;
+            if (why)
+                *why = "the core refused to create '" + name + "'";
+            return false;
+        }
+
+        player->setCinematic(2);  // skip the intro movie on login
+        player->SetAtLoginFlag(AT_LOGIN_NONE);
+        if (classId == CLASS_DEATH_KNIGHT)
+            player->learnSpell(50977, false);  // Death Gate
+        player->SaveToDB(true, false);
+        sCharacterCache->AddCharacterCacheEntry(player->GetGUID(), accountId, player->GetName(),
+                                                player->getGender(), player->getRace(), player->getClass(),
+                                                player->GetLevel());
+
+        if (guidOut)
+            *guidOut = player->GetGUID();
+        player->CleanupsBeforeDelete();
+        delete player;
+        delete session;
+        return true;
+    }
+
+    void UndoLoginGuild(Player* bot, std::uint32_t guildBefore, std::string const& logTag)
+    {
+        if (!bot || guildBefore)
+            return;
+        uint32 const now = bot->GetGuildId();
+        if (!now)
+            return;
+        Guild* guild = sGuildMgr->GetGuildById(now);
+        if (!guild)
+            return;
+
+        // Not gated on IsRealGuild: InitGuild's create path makes the drafted character the
+        // leader, and "real" is read off the leader's account, so that guild reads as real.
+        bool const classedReal = PlayerbotGuildMgr::instance().IsRealGuild(now);
+        std::string const guildName = guild->GetName();
+        bool const wasLeader = guild->GetLeaderGUID() == bot->GetGUID();
+
+        guild->DeleteMember(bot->GetGUID(), /*isDisbanding*/ false, /*isKicked*/ false, /*canDeleteGuild*/ true);
+        LOG_INFO("playerbots.dungeonclear",
+                 "{} removed {} from guild '{}' ({}) it was auto-joined to at login — "
+                 "character was guildless (leader={}, playerbots classed it {}); "
+                 "stock RandomBotGuildCount behaviour",
+                 logTag, bot->GetName(), guildName, now, wasLeader ? "yes" : "no", classedReal ? "real" : "bot");
+    }
+
+    float AverageItemLevel(Player* bot)
+    {
+        std::array<DcRosterGear::SlotItem, DcRosterGear::kSlotCount> slots{};
+        static_assert(DcRosterGear::kSlotCount == static_cast<std::size_t>(EQUIPMENT_SLOT_END));
+        static_assert(DcRosterGear::kSlotMainHand == static_cast<std::size_t>(EQUIPMENT_SLOT_MAINHAND));
+        static_assert(DcRosterGear::kSlotOffHand == static_cast<std::size_t>(EQUIPMENT_SLOT_OFFHAND));
+        static_assert(DcRosterGear::kSlotBody == static_cast<std::size_t>(EQUIPMENT_SLOT_BODY));
+        static_assert(DcRosterGear::kSlotTabard == static_cast<std::size_t>(EQUIPMENT_SLOT_TABARD));
+        if (!bot)
+            return 0.f;
+        for (std::uint8_t slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                if (ItemTemplate const* proto = item->GetTemplate())
+                {
+                    slots[slot].present = true;
+                    slots[slot].ilvl = proto->ItemLevel;
+                    slots[slot].twoHand = proto->InventoryType == INVTYPE_2HWEAPON;
+                }
+        return DcRosterGear::AverageItemLevel(slots);
     }
 }

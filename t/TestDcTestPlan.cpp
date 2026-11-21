@@ -164,6 +164,33 @@ TEST(DcTestPlanPoolParseTest, PullCapOnBothForms)
     EXPECT_FALSE(ParseStartArgs("uld total=3 pulls=three").ok);
 }
 
+TEST(DcTestPlanPoolParseTest, RosterPoolOnBothForms)
+{
+    ParseResult const single = ParseStartArgs("uld-xt diff=25n total=3 roster=uld");
+    ASSERT_TRUE(single.ok) << single.err;
+    EXPECT_EQ(single.spec.roster, "uld");
+
+    ParseResult const pool = ParseStartArgs("pool=uld-xt:25n,uld-kolo:25n total=0 roster=uld pulls=3");
+    ASSERT_TRUE(pool.ok) << pool.err;
+    EXPECT_EQ(pool.spec.roster, "uld");
+
+    EXPECT_EQ(ParseStartArgs("uld total=3").spec.roster, "");
+}
+
+TEST(DcTestPlanPoolParseTest, RosterPoolRefusesRollOptions)
+{
+    // the pool's members come geared, there is nothing to roll
+    EXPECT_FALSE(ParseStartArgs("uld total=3 roster=uld seed=5").ok);
+    EXPECT_FALSE(ParseStartArgs("uld total=3 roster=uld level=80").ok);
+    EXPECT_FALSE(ParseStartArgs("uld total=3 roster=uld ilvl=226").ok);
+    EXPECT_FALSE(ParseStartArgs("uld total=3 roster=uld quality=epic").ok);
+    EXPECT_TRUE(ParseStartArgs("uld total=3 roster=uld size=25").ok);
+
+    EXPECT_FALSE(ParseStartArgs("uld total=3 roster=").ok);
+    EXPECT_FALSE(ParseStartArgs("uld total=3 roster=ULD").ok);
+    EXPECT_FALSE(ParseStartArgs("uld total=3 roster=uld roster=toc").ok);
+}
+
 TEST(DcTestPlanPoolParseTest, PickMode)
 {
     ParseResult const r = ParseStartArgs("pool=rfc,wc pick=random seed=5");

@@ -193,6 +193,14 @@ instance: after a wipe the raid is revived at the drop point, refreshed
 (`maintenance`, cooldowns, health and mana, pets) and sent in again once the
 boss is back home, until the kill or `pulls=N` pulls (default 3). The run record
 lists every pull with its start and end time.
+For runs that must field the same characters every time, a roster pool is a
+fixed set of characters on their own `dcroster<pool><n>` accounts, listed in a
+template (`conf/roster/dc_roster_demo.conf`), created, levelled, specced and
+geared once to an average item level with `.dc test roster create <pool>`,
+re-geared with `.dc test roster gear <pool> <ilvl>` and shown by `.dc test
+roster list <pool>`. `.dc test start <dungeon> roster=<pool>` (or `roster=` on a
+plan) picks the members that meet the row's comp for the run's size: tanks,
+healers and any required classes or specs, roles read from their talents.
 
 **[Test Runs](https://github.com/jrad7/mod-dungeon-clear/wiki/Test-Runs)** —
 the full command reference, gear and party options, plans, watching, the

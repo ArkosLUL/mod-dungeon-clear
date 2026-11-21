@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "TestRun/DcRosterPick.h"
 #include "TestRun/DcTestDifficulty.h"
 
 // Hand-authored catalogue of the dungeons the `.dc test` harness can run:
@@ -196,6 +197,10 @@ namespace DcTestDungeonRegistry
         StartStep start{};
 
         RoomClear clearRoomBeforeBoss = RoomClear::Default;
+
+        // The party a `roster=<pool>` run fields, per party size, any row. A size with
+        // none gets DcRosterPick::DefaultComp.
+        std::vector<DcRosterPick::SizedComp> comps{};
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }
@@ -234,7 +239,8 @@ namespace DcTestDungeonRegistry
     // is non-empty with no zero / duplicate entries; a set predicate names a
     // data id; the grace only makes sense with a predicate; preDone has no
     // repeats; a gossip start names an NPC and well-formed chains, and only
-    // on a row without a predicate (the rows that re-pull). `rosterEntries`,
+    // on a row without a predicate (the rows that re-pull); on any row, each
+    // comp fits its size and no size has two. `rosterEntries`,
     // when given, is the parent map's roster, and every focus entry must be on
     // it — the harness passes the live roster at Starting, gtests a fixture.
     std::string ValidateScenario(Row const& row, std::vector<Row> const& rows,

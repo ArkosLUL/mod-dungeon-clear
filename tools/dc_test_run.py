@@ -613,7 +613,11 @@ def render_header(rec, live_rec, plan, plan_live, start_s, end_s):
     gear.append(f"quality<={qual}" if qual else "quality unlimited")
     if rec.get("compSeed"):
         gear.append(f"seed {rec['compSeed']}")
-    gear.append("real-player roster" if rec.get("roster") else "bot roster")
+    if rec.get("pool"):
+        tier = f" tier {rec['poolTier']}" if rec.get("poolTier") else ""
+        gear.append(f"pool {rec['pool']} (ilvl {rec.get('poolIlvl', '?')}{tier})")
+    else:
+        gear.append("real-player roster" if rec.get("roster") else "bot roster")
     gear.append(f"schema v{rec.get('schema','?')}" if rec else "live")
     lines.append("  params   : " + " · ".join(gear))
 
@@ -632,11 +636,11 @@ def render_comp(rec, live_rec):
     comp = rec.get("comp") or []
     if comp:
         rows = [[c.get("role", ""), c.get("name", ""), c.get("class", ""), c.get("spec", ""),
-                 c.get("guid", ""), c.get("level", ""),
+                 c.get("guid", ""), c.get("level", ""), c.get("ilvl") or "",
                  ("ROLE MISMATCH: " + c.get("detectedRole", "?")) if c.get("roleMismatch") else "",
                  f"from map {g(c,'from','map')}" if g(c, "from", "map") else ""]
                 for c in comp]
-        return table(rows, ["role", "name", "class", "spec", "guid", "lvl", "note", "origin"])
+        return table(rows, ["role", "name", "class", "spec", "guid", "lvl", "ilvl", "note", "origin"])
     bots = (live_rec or {}).get("bots") or []
     rows = [[b.get("role", ""), b.get("name", ""), f"cls {b.get('cls','')}",
              "alive" if b.get("alive") else "DEAD", f"hp {b.get('hp','?')}%",

@@ -1792,6 +1792,26 @@ DungeonClear.TestRun.DriverCharacter = "Dcdriver"
 
 DungeonClear.TestRun.DriverAccount = "dcdriver"
 
+#
+#    DungeonClear.TestRun.RosterDir
+#        Directory holding the roster pool files: the template
+#        dc_roster_<pool>.conf you write (format and a sample in
+#        conf/roster/dc_roster_demo.conf) and the record
+#        dc_roster_<pool>.json that `.dc test roster create <pool>` writes
+#        (members, guids, achieved average item level). The record IS the
+#        pool, so put it somewhere that survives a container rebuild.
+#
+#        `.dc test roster create <pool>` makes accounts dcroster<pool><n>,
+#        ten characters each, levels, specs and gears them once to the
+#        template's average item level; `.dc test roster gear <pool> <ilvl>`
+#        re-gears them; `.dc test start <dungeon> roster=<pool>` (and `.dc
+#        test plan start ... roster=<pool>`) fields the row's comp from them.
+#
+#        Default: "" (the worldserver's working directory)
+#
+
+DungeonClear.TestRun.RosterDir = ""
+
 ###############################################################################
 #
 #   RDF INSTANT QUEUE FILL (DungeonClear.DungeonQueueFill.*)

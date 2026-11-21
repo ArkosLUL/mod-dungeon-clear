@@ -472,6 +472,44 @@ TEST(DcTestDungeonRegistryTest, MalformedRaidBossScenariosAreRefused)
     EXPECT_NE(ValidateScenario(plain, rows), "");
 }
 
+TEST(DcTestDungeonRegistryTest, RowCompsValidatePerSize)
+{
+    using DcRosterPick::Comp;
+    using DcRosterPick::NeedClass;
+    using DcRosterPick::SizedComp;
+
+    std::vector<Row> const rows = ScenarioFixture();
+    Comp c10;
+    c10.tanks = 2;
+    c10.healers = 3;
+    Comp c25 = c10;
+    c25.healers = 5;
+    c25.needs = {NeedClass(6, 2)};
+
+    Row boss = BossRow();
+    boss.comps = {SizedComp{10, c10}, SizedComp{25, c25}};
+    EXPECT_EQ(ValidateScenario(boss, rows), "");
+    ASSERT_NE(DcRosterPick::CompFor(boss.comps, 25), nullptr);
+    EXPECT_EQ(DcRosterPick::CompFor(boss.comps, 25)->needs.size(), 1u);
+
+    // a comp is not a scenario-only knob
+    Row plain = rows[0];
+    plain.comps = boss.comps;
+    EXPECT_EQ(ValidateScenario(plain, rows), "");
+
+    Row r = boss;
+    r.comps = {SizedComp{10, c10}, SizedComp{10, c10}};
+    EXPECT_NE(ValidateScenario(r, rows), "");  // two comps for one size
+
+    r = boss;
+    r.comps = {SizedComp{5, c25}};
+    EXPECT_NE(ValidateScenario(r, rows), "");  // 2 tanks + 5 healers in 5 players
+
+    r = boss;
+    r.comps = {SizedComp{1, Comp{}}};
+    EXPECT_NE(ValidateScenario(r, rows), "");  // below the smallest party
+}
+
 TEST(DcTestDungeonRegistryTest, StartStepNames)
 {
     EXPECT_STREQ(StartStepName(StartStep{}), "aggro");

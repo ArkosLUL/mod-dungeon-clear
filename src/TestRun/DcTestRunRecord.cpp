@@ -5,6 +5,7 @@
 
 #include "DcTestRunRecord.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -119,7 +120,16 @@ namespace DcTestRunRecord
           << ",\"gearIlvl\":" << rec.gearIlvl
           << ",\"gearQuality\":" << rec.gearQuality
           << ",\"roster\":" << (rec.roster ? "true" : "false")
-          << ",\"comp\":[";
+          << ",\"pool\":";
+        AppendEscaped(s, rec.pool);
+        s << ",\"poolIlvl\":" << rec.poolIlvl << ",\"poolTier\":" << rec.poolTier << ",\"poolMembers\":[";
+        for (std::size_t i = 0; i < rec.poolMembers.size(); ++i)
+        {
+            if (i)
+                s << ',';
+            AppendEscaped(s, rec.poolMembers[i]);
+        }
+        s << "],\"comp\":[";
         for (std::size_t i = 0; i < rec.comp.size(); ++i)
         {
             CompEntry const& c = rec.comp[i];
@@ -138,6 +148,7 @@ namespace DcTestRunRecord
               << ",\"detectedRole\":";
             AppendEscaped(s, c.detectedRole);
             s << ",\"roleMismatch\":" << (c.roleMismatch ? "true" : "false")
+              << ",\"ilvl\":" << std::round(static_cast<double>(c.ilvl) * 10.0) / 10.0
               << ",\"from\":{\"map\":" << c.fromMap
               << ",\"x\":" << c.fromX << ",\"y\":" << c.fromY << ",\"z\":" << c.fromZ
               << ",\"o\":" << c.fromO << "}}";

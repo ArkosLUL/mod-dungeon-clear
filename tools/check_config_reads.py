@@ -40,11 +40,13 @@ ACCESSOR = "Settings/DcSettings.cpp"
 # rule 2 (showLogs=false). DcType is {Bool, UInt, Int, Float} and DcSettingDef
 # stores a `double defVal`, so a string-valued key has no row to move to; listing
 # it here is the whole remedy, and the error text's "add a registry row" advice
-# does not apply. Both entries are the TestRun driver's identity — a character
+# does not apply. Two entries are the TestRun driver's identity — a character
 # name and the account that owns it — read once per driver resolve, not per tick.
+# RosterDir is a directory, read per roster file access.
 ALLOWLIST = {
     "DungeonClear.TestRun.DriverCharacter",
     "DungeonClear.TestRun.DriverAccount",
+    "DungeonClear.TestRun.RosterDir",
 }
 
 CALL = re.compile(r"sConfigMgr->Get\w*\s*(?:<[^>;]*>)?\s*\(")

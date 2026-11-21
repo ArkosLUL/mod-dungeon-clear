@@ -15,6 +15,13 @@
 
 AC_ADD_SCRIPT("${CMAKE_CURRENT_LIST_DIR}/src")
 
+# New files added: TestRun/DcRosterPool.{h,cpp}, TestRun/DcRosterPick.{h,cpp},
+#   TestRun/DcRosterGear.{h,cpp}, TestRun/DcRosterManager.{h,cpp},
+#   Util/DcProgressionTier.{h,cpp}
+#   (roster pools: `.dc test roster create|gear|list` and `roster=<pool>` runs that
+#    field a row's comp from a fixed, pre-geared set of characters. Kernels pinned
+#    by t/TestRosterPool.cpp, t/TestRosterPick.cpp and t/TestRosterGear.cpp.)
+
 # New files added: TestRun/DcTestRepull.{h,cpp}, TestRun/DcTestRunRepull.cpp
 #   (a raid scenario of one boss re-pulls it in place until the kill or
 #    `pulls=N`, resetting the raid after every wipe. Kernel pinned by

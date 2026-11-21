@@ -10,6 +10,7 @@
 #include <limits>
 #include <sstream>
 
+#include "TestRun/DcRosterPool.h"
 #include "TestRun/DcTestRepull.h"
 
 namespace DcTestPlan
@@ -36,8 +37,9 @@ namespace DcTestPlan
             out.err = why +
                 " — usage: .dc test plan start <dungeon> [heroic] [diff=10n|10h|25n|25h] total=N"
                 " [concurrent=N] [level=N] [seed=N] [size=N] [ilvl=N|none] [quality=rare|epic|…] [pulls=N]"
+                " [roster=<pool>]"
                 "  |  .dc test plan start pool=<dungeon[:heroic|:25n|…]>,… [total=0|N] [pick=bag|random]"
-                " [concurrent=N] [level=N] [seed=N] [ilvl=…] [quality=…] [pulls=N] [paused]";
+                " [concurrent=N] [level=N] [seed=N] [ilvl=…] [quality=…] [pulls=N] [roster=<pool>] [paused]";
             return out;
         };
         bool sawTotal = false;
@@ -128,6 +130,15 @@ namespace DcTestPlan
                 out.spec.pulls = *cap;
                 continue;
             }
+            if (key == "roster")
+            {
+                if (!out.spec.roster.empty())
+                    return usage("roster= given twice");
+                if (std::string const bad = DcRosterPool::ValidatePoolName(val); !bad.empty())
+                    return usage(bad);
+                out.spec.roster = val;
+                continue;
+            }
 
             char* end = nullptr;
             unsigned long const n = std::strtoul(val.c_str(), &end, 10);
@@ -155,6 +166,10 @@ namespace DcTestPlan
             else
                 return usage("unknown option '" + key + "'");
         }
+
+        // a roster pool's members come geared and specced, nothing to roll
+        if (!out.spec.roster.empty() && (out.spec.level || out.spec.seedBase || !out.spec.gear.IsDefault()))
+            return usage("level=, seed=, ilvl= and quality= do not apply to roster= (the pool is geared once)");
 
         if (out.spec.isPool)
         {

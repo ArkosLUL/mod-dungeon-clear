@@ -41,6 +41,7 @@
 #include "BgQueueFill/DcBgQueueFillManager.h"
 #include "DungeonQueueFill/DcDungeonQueueFillManager.h"
 #include "Lab/DcLabManager.h"
+#include "TestRun/DcRosterManager.h"
 #include "TestRun/DcTestDifficulty.h"
 #include "TestRun/DcTestDriver.h"
 #include "TestRun/DcTestDungeonRegistry.h"
@@ -319,6 +320,12 @@ public:
             { "pause",  HandleTestPlanPause,  SEC_GAMEMASTER, Console::Yes },
             { "resume", HandleTestPlanResume, SEC_GAMEMASTER, Console::Yes },
         };
+        static ChatCommandTable dcTestRosterTable =
+        {
+            { "create", HandleTestRosterCreate, SEC_GAMEMASTER, Console::Yes },
+            { "gear",   HandleTestRosterGear,   SEC_GAMEMASTER, Console::Yes },
+            { "list",   HandleTestRosterList,   SEC_GAMEMASTER, Console::Yes },
+        };
         static ChatCommandTable dcTestTable =
         {
             { "start",  HandleTestStart,  SEC_GAMEMASTER, Console::Yes },
@@ -329,6 +336,7 @@ public:
             // Console::No — a camera needs a session to attach to.
             { "watch",  HandleTestWatch,  SEC_GAMEMASTER, Console::No },
             { "plan",   dcTestPlanTable },
+            { "roster", dcTestRosterTable },
         };
         // `.dc lab` — the Pull Lab (src/Lab): scripted pull scenarios run in
         // warm parties and scored by the ten oracles. Console::Yes like `.dc
@@ -447,11 +455,13 @@ public:
             "[seed=N] [ilvl=N|none] [quality=normal|uncommon|rare|epic|legendary] [pulls=N] [trace=1]\n"
             "   or: .dc test start <dungeon> party=Tank,Heal,Dps1,Dps2,... [heroic] [diff=...] [pulls=N] "
             "[trace=1]\n"
+            "   or: .dc test start <dungeon> roster=<pool> [heroic] [diff=...] [size=N] [pulls=N] [trace=1]\n"
             "heroic is for 5-man dungeons; a raid takes diff=, which also sets its default size. "
             "pulls= caps the pulls of a raid boss scenario (default 3).";
 
         std::string token;
         std::string party;
+        std::string rosterPool;
         uint32 level = 0;
         uint32 seed = 0;  // 0 = roll a random comp; seed=N replays a specific one
         uint32 size = 0;  // 0 = classic 5-man; size=N (or bare 10/25) fields a raid comp
@@ -490,6 +500,8 @@ public:
             }
             else if (word.rfind("party=", 0) == 0)
                 party = word.substr(6);
+            else if (word.rfind("roster=", 0) == 0)
+                rosterPool = word.substr(7);
             else if (word.rfind("size=", 0) == 0)
                 size = static_cast<uint32>(std::strtoul(word.c_str() + 5, nullptr, 10));
             else if (word.rfind("diff=", 0) == 0)
@@ -536,7 +548,24 @@ public:
 
         std::string msg;
         std::string runId;
-        if (!party.empty())
+        if (!rosterPool.empty())
+        {
+            if (!party.empty() || level || seed || !gear.IsDefault())
+            {
+                handler->SendSysMessage(
+                    "party=, level=, seed= and ilvl=/quality= do not apply to roster= runs: the pool's "
+                    "members are geared once (.dc test roster gear) and the row's comp picks them.");
+                return true;
+            }
+            if (size && (size < 2 || size > 40))
+            {
+                handler->SendSysMessage("size must be 2-40 (presets 10/25).");
+                return true;
+            }
+            DcTestRunManager::Instance().StartPool(issuer, token, rosterPool, heroic, &msg, "", nullptr, &runId,
+                                                   size, raidDiff, pulls);
+        }
+        else if (!party.empty())
         {
             // Reject rather than silently ignore: somebody passing level= with a
             // roster believes it will be applied, and applying it would mean
@@ -1269,6 +1298,71 @@ public:
         for (DcTestGearTiers::Choice const& choice : DcTestGearTiers::Ladder(row->mapId, level))
             handler->SendSysMessage(Acore::StringFormat("  ilvl={:<4} {}", choice.ilvl, choice.label));
         handler->SendSysMessage("  ilvl=none  no limit");
+        return true;
+    }
+
+    // --- `.dc test roster`: roster pools for `roster=` runs (DcRosterManager) ---
+
+    // `.dc test roster create <pool>`: accounts, characters, level, talents, gear, tier from
+    // dc_roster_<pool>.conf. Runs in the background; `list` shows progress.
+    static bool HandleTestRosterCreate(ChatHandler* handler, Tail args)
+    {
+        if (DcDisabledNotice(handler))
+            return true;
+
+        std::istringstream in{std::string(args)};
+        std::string pool, extra;
+        if (!(in >> pool) || (in >> extra))
+        {
+            handler->SendSysMessage("Usage: .dc test roster create <pool>");
+            return true;
+        }
+        std::string msg;
+        DcRosterManager::Instance().Create(pool, &msg);
+        handler->SendSysMessage(msg);
+        return true;
+    }
+
+    // `.dc test roster gear <pool> <ilvl>`: re-gear every member to a new average item level.
+    static bool HandleTestRosterGear(ChatHandler* handler, Tail args)
+    {
+        if (DcDisabledNotice(handler))
+            return true;
+
+        std::istringstream in{std::string(args)};
+        std::string pool, ilvlText, extra;
+        if (!(in >> pool >> ilvlText) || (in >> extra))
+        {
+            handler->SendSysMessage("Usage: .dc test roster gear <pool> <ilvl>");
+            return true;
+        }
+        bool ok = false;
+        int32 const ilvl = DcTestGearTiers::ParseIlvl(ilvlText, &ok);
+        if (!ok || ilvl <= 0)
+        {
+            handler->SendSysMessage("ilvl must be 1-400.");
+            return true;
+        }
+        std::string msg;
+        DcRosterManager::Instance().Gear(pool, static_cast<uint32>(ilvl), &msg);
+        handler->SendSysMessage(msg);
+        return true;
+    }
+
+    static bool HandleTestRosterList(ChatHandler* handler, Tail args)
+    {
+        if (DcDisabledNotice(handler))
+            return true;
+
+        std::istringstream in{std::string(args)};
+        std::string pool, extra;
+        if (!(in >> pool) || (in >> extra))
+        {
+            handler->SendSysMessage("Usage: .dc test roster list <pool>");
+            return true;
+        }
+        for (std::string const& line : DcRosterManager::Instance().List(pool))
+            handler->SendSysMessage(line);
         return true;
     }
 };

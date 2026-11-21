@@ -45,6 +45,9 @@ namespace DcTestRunRecord
         // so this is what makes a manual recall to the original spot possible.
         std::uint32_t fromMap = 0;
         float fromX = 0.f, fromY = 0.f, fromZ = 0.f, fromO = 0.f;
+
+        // average item level worn when the run read the member out, roster runs only
+        float ilvl = 0.f;
     };
 
     struct StatusEntry
@@ -179,7 +182,8 @@ namespace DcTestRunRecord
         //     also reads true for a 10h/25h raid run.
         // 16: added the re-pull block: pullCap, startStep, preDone, bossPulls.
         //     A re-pulled run's `deaths` and `pulls` span every boss pull.
-        std::uint32_t schema = 16;
+        // 17: added pool, poolIlvl, poolTier, poolMembers and comp[].ilvl.
+        std::uint32_t schema = 17;
         std::string runId;
         std::string planId;       // owning `.dc test plan`, "" for ad-hoc runs
         std::string dungeon;      // registry token
@@ -205,6 +209,12 @@ namespace DcTestRunRecord
         // seeded draw from the addclass pool. compSeed is 0 on these runs: the
         // roster IS the comp, so there is nothing to replay from a seed.
         bool roster = false;
+        // `roster=<pool>` runs: the pool, its target average item level and tier, and the
+        // members picked for the comp in slot order. comp[] fills in as they are read out.
+        std::string pool;
+        std::uint32_t poolIlvl = 0;
+        std::uint32_t poolTier = 0;
+        std::vector<std::string> poolMembers;
         std::vector<CompEntry> comp;
         std::uint64_t startedAtMs = 0;  // unix ms
         std::uint64_t endedAtMs = 0;

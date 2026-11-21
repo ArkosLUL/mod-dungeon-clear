@@ -1,0 +1,924 @@
+/*
+ * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU AGPL v3 license, you may redistribute it
+ * and/or modify it under version 3 of the License, or (at your option), any later version.
+ */
+
+#include "TestRun/DcRosterManager.h"
+
+#include <algorithm>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <system_error>
+
+#include "AccountMgr.h"
+#include "CharacterCache.h"
+#include "Config.h"
+#include "DatabaseEnv.h"
+#include "Item.h"
+#include "Log.h"
+#include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "Player.h"
+#include "StringFormat.h"
+
+#include "PlayerbotAI.h"
+#include "PlayerbotFactory.h"
+#include "Playerbots.h"
+#include "RandomPlayerbotMgr.h"
+
+#include "TestRun/DcRosterGear.h"
+#include "TestRun/DcTestRunManager.h"
+#include "Util/DcBotProvisioning.h"
+#include "Util/DcPlayerbotsConfig.h"
+#include "Util/DcProgressionTier.h"
+#include "Util/DcProvisionBudget.h"
+
+struct DcRosterManager::Job
+{
+    enum class Stage : uint8
+    {
+        Accounts,
+        Characters,
+        Flush,
+        Login,
+        Provision,
+        Done,
+    };
+
+    enum class Step : uint8
+    {
+        Login,
+        Ready,
+        Roll,
+        Probe,
+        Finish,
+        Done,
+        Failed,
+    };
+
+    struct SavedItem
+    {
+        uint8 slot = 0;
+        uint32 entry = 0;
+        int32 randomProp = 0;
+    };
+
+    struct Item
+    {
+        DcRosterPool::Work work;
+        std::string account;  // create only
+        uint32 accountId = 0;
+        ObjectGuid guid;
+        std::string name;
+        Step step = Step::Login;
+        bool parked = false;
+        uint32 logins = 0;
+        uint32 offlineMs = 0;
+        int specNo = -1;
+        std::string spec;
+        DcRosterGear::Search search;
+        std::vector<SavedItem> best;
+        std::string error;
+    };
+
+    bool create = false;
+    std::string pool;
+    DcRosterPool::Template tmpl;  // create only
+    DcRosterPool::Record rec;
+    uint32 target = 0;
+    std::vector<Item> items;
+    Stage stage = Stage::Login;
+    uint32 stageMs = 0;
+    uint32 pollMs = 0;
+    bool loginsIssued = false;
+    std::map<std::string, uint32> accounts;  // name -> id, 0 until readable
+    std::set<std::string> accountsCreated;
+    std::vector<std::size_t> flushPending;
+    std::size_t cursor = 0;
+    std::string failure;
+
+    char const* Mode() const { return create ? "create" : "gear"; }
+    std::string Tag() const { return "ROSTER " + pool; }
+};
+
+namespace
+{
+    using Job = DcRosterManager::Job;
+
+    constexpr uint32 kPollMs = 500;
+    constexpr uint32 kAccountWaitMs = 30 * 1000;
+    constexpr uint32 kFlushWaitMs = 60 * 1000;
+    constexpr uint32 kLoginBaseMs = 60 * 1000;
+    constexpr uint32 kLoginPerMemberMs = 3 * 1000;
+    constexpr uint32 kReloginAfterMs = 5 * 1000;
+    constexpr uint32 kMaxLogins = 3;
+
+    uint64 NowUnixMs()
+    {
+        return static_cast<uint64>(std::time(nullptr)) * 1000;
+    }
+
+    char const* StageName(Job::Stage s)
+    {
+        switch (s)
+        {
+            case Job::Stage::Accounts:   return "accounts";
+            case Job::Stage::Characters: return "characters";
+            case Job::Stage::Flush:      return "saving characters";
+            case Job::Stage::Login:      return "logging in";
+            case Job::Stage::Provision:  return "gearing";
+            case Job::Stage::Done:       return "done";
+        }
+        return "?";
+    }
+
+    bool ReadFile(std::string const& path, std::string& out)
+    {
+        std::ifstream in(path, std::ios::in | std::ios::binary);
+        if (!in.is_open())
+            return false;
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        out = ss.str();
+        return true;
+    }
+
+    // tmp + rename, so a crash mid-write never leaves a torn record
+    bool WriteFileAtomic(std::string const& path, std::string const& text, std::string* why)
+    {
+        std::string const tmp = path + ".tmp";
+        {
+            std::ofstream f(tmp, std::ios::out | std::ios::trunc | std::ios::binary);
+            if (!f.is_open())
+            {
+                *why = "cannot open " + tmp + " for writing";
+                return false;
+            }
+            f << text;
+            if (!f.good())
+            {
+                *why = "write to " + tmp + " failed";
+                return false;
+            }
+        }
+        std::error_code ec;
+        std::filesystem::rename(tmp, path, ec);
+        if (ec)
+        {
+            *why = "cannot move " + tmp + " over " + path + ": " + ec.message();
+            return false;
+        }
+        return true;
+    }
+
+    void WriteRecord(Job& j)
+    {
+        j.rec.updatedAtMs = NowUnixMs();
+        std::string why;
+        if (!WriteFileAtomic(DcRosterManager::PathOf(DcRosterPool::RecordFile(j.pool)), DcRosterPool::ToJson(j.rec),
+                             &why))
+            LOG_ERROR("playerbots.dungeonclear", "{} could not save the pool record: {}", j.Tag(), why);
+    }
+
+    uint32 GearLimit(uint32 cap, uint32 quality)
+    {
+        return PlayerbotFactory::CalcMixedGearScore(cap, quality);
+    }
+
+    // the masterless login hands a member the random-bot strategies, this keeps it put
+    void Park(Player* bot)
+    {
+        if (PlayerbotAI* ai = GET_PLAYERBOT_AI(bot))
+        {
+            ai->ChangeStrategy("+stay", BOT_STATE_NON_COMBAT);
+            ai->ChangeStrategy("+passive", BOT_STATE_NON_COMBAT);
+            ai->ChangeStrategy("+passive", BOT_STATE_COMBAT);
+        }
+    }
+
+    void Logout(ObjectGuid guid)
+    {
+        if (guid && sRandomPlayerbotMgr.GetPlayerBot(guid))
+            sRandomPlayerbotMgr.LogoutPlayerBot(guid);
+    }
+
+    std::vector<Job::SavedItem> SnapshotGear(Player* bot)
+    {
+        std::vector<Job::SavedItem> out;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            if (Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                out.push_back({slot, item->GetEntry(), item->GetItemRandomPropertyId()});
+        return out;
+    }
+
+    // re-equips a snapshot the way InitEquipment equips: fresh items, random suffix applied after
+    void RestoreGear(Player* bot, std::vector<Job::SavedItem> const& items)
+    {
+        DcBotProvisioning::StripEquipment(bot);
+        for (Job::SavedItem const& s : items)
+        {
+            uint16 dest = 0;
+            if (bot->CanEquipNewItem(s.slot, dest, s.entry, false) != EQUIP_ERR_OK)
+                continue;
+            Item* item = bot->EquipNewItem(dest, s.entry, true);
+            if (item && s.randomProp)
+            {
+                bot->_ApplyItemMods(item, s.slot, false);
+                item->SetItemRandomProperties(s.randomProp);
+                bot->_ApplyItemMods(item, s.slot, true);
+            }
+        }
+    }
+
+    void Enter(Job& j, Job::Stage s)
+    {
+        j.stage = s;
+        j.stageMs = 0;
+        j.pollMs = kPollMs;  // first poll of a stage is immediate
+    }
+
+    void Fail(Job& j, std::string const& why)
+    {
+        j.failure = why;
+        Enter(j, Job::Stage::Done);
+    }
+
+    void FailItem(Job& j, Job::Item& it, std::string const& why)
+    {
+        it.step = Job::Step::Failed;
+        it.error = why;
+        Logout(it.guid);
+        LOG_WARN("playerbots.dungeonclear", "{} member {} ({}): {}", j.Tag(), it.work.index + 1,
+                 it.name.empty() ? std::string("no character") : it.name, why);
+    }
+
+    void TickAccounts(Job& j)
+    {
+        if (j.pollMs < kPollMs)
+            return;
+        j.pollMs = 0;
+
+        bool pending = false;
+        for (auto& [name, id] : j.accounts)
+        {
+            if (id)
+                continue;
+            id = AccountMgr::GetId(name);
+            if (id)
+                continue;
+            if (!j.accountsCreated.count(name))
+            {
+                AccountOpResult const res = sAccountMgr->CreateAccount(name, DcBotProvisioning::RandomPassword());
+                if (res != AOR_OK && res != AOR_NAME_ALREADY_EXIST)
+                {
+                    Fail(j, "could not create account '" + name + "' (error " +
+                                std::to_string(static_cast<uint32>(res)) + ")");
+                    return;
+                }
+                j.accountsCreated.insert(name);
+                LOG_INFO("playerbots.dungeonclear",
+                         "{} created account '{}' (random password, not recorded: `account set password` if needed)",
+                         j.Tag(), name);
+            }
+            pending = true;
+        }
+        if (pending)
+        {
+            if (j.stageMs >= kAccountWaitMs)
+                Fail(j, "the new accounts never showed up in the login database");
+            return;
+        }
+
+        auto const& rnd = DC_PB_CONFIG(RandomBotAccounts, randomBotAccounts);
+        for (auto const& [name, id] : j.accounts)
+            if (std::find(rnd.begin(), rnd.end(), id) != rnd.end())
+            {
+                Fail(j, "account '" + name + "' is one of Playerbots.RandomBotAccounts, the bot rotation would "
+                        "log its characters in and out");
+                return;
+            }
+        for (Job::Item& it : j.items)
+            if (auto const found = j.accounts.find(it.account); found != j.accounts.end())
+                it.accountId = found->second;
+        Enter(j, Job::Stage::Characters);
+    }
+
+    void TickCharacters(Job& j)
+    {
+        for (std::size_t i = 0; i < j.items.size(); ++i)
+        {
+            Job::Item& it = j.items[i];
+            if (!it.work.needsCharacter || it.step == Job::Step::Failed)
+                continue;
+            DcRosterPool::TemplateMember const& tm = j.tmpl.members[it.work.index];
+
+            for (uint32 attempt = 0;; ++attempt)
+            {
+                std::string const name = DcRosterPool::MemberName(j.tmpl, it.work.index, attempt);
+                if (name.empty())
+                {
+                    FailItem(j, it, "no usable character name left (" + DcRosterPool::MemberName(j.tmpl, it.work.index, 0) +
+                                        " and its variants are taken or not allowed)");
+                    break;
+                }
+
+                if (ObjectGuid const existing = sCharacterCache->GetCharacterGuidByName(name))
+                {
+                    CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(existing);
+                    if (!entry || entry->AccountId != it.accountId)
+                        continue;
+                    // ours from an earlier create whose record was lost
+                    if (entry->Class != tm.classId || entry->Race != tm.race)
+                    {
+                        FailItem(j, it, "'" + name + "' on " + it.account + " is not the " + DcRosterPool::RaceName(tm.race) +
+                                            " " + DcRosterPool::ClassName(tm.classId) + " the template lists");
+                        break;
+                    }
+                    it.guid = existing;
+                    it.name = name;
+                    LOG_INFO("playerbots.dungeonclear", "{} member {} is the existing {} on {}", j.Tag(),
+                             it.work.index + 1, name, it.account);
+                    break;
+                }
+
+                if (ObjectMgr::CheckPlayerName(name, true) != CHAR_NAME_SUCCESS)
+                    continue;
+
+                std::string why;
+                ObjectGuid created;
+                if (!DcBotProvisioning::CreateCharacter(it.accountId, name, tm.race, tm.classId, tm.gender, &created, &why))
+                {
+                    FailItem(j, it, why);
+                    break;
+                }
+                it.guid = created;
+                it.name = name;
+                j.flushPending.push_back(i);
+                LOG_INFO("playerbots.dungeonclear", "{} created member {} {} ({} {} {}) on {}", j.Tag(),
+                         it.work.index + 1, name, DcRosterPool::RaceName(tm.race), DcRosterPool::ClassName(tm.classId),
+                         tm.spec, it.account);
+                break;
+            }
+
+            if (it.step == Job::Step::Failed)
+                continue;
+            DcRosterPool::MemberRecord& m = j.rec.Upsert(it.work.index);
+            m.name = it.name;
+            m.guid = it.guid.GetRawValue();
+            m.account = it.account;
+            m.classId = tm.classId;
+            m.spec = tm.spec;
+            m.race = tm.race;
+            m.gender = tm.gender;
+            m.provisioned = false;
+        }
+        WriteRecord(j);
+        Enter(j, Job::Stage::Flush);
+    }
+
+    // a fresh character can't log in until its queued save is readable
+    void TickFlush(Job& j)
+    {
+        if (j.pollMs < kPollMs)
+            return;
+        j.pollMs = 0;
+
+        while (!j.flushPending.empty())
+        {
+            Job::Item& it = j.items[j.flushPending.front()];
+            CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHECK_NAME);
+            stmt->SetData(0, it.name);
+            if (!CharacterDatabase.Query(stmt))
+                break;
+            j.flushPending.erase(j.flushPending.begin());
+        }
+        if (j.flushPending.empty())
+        {
+            Enter(j, Job::Stage::Login);
+            return;
+        }
+        if (j.stageMs >= kFlushWaitMs)
+        {
+            for (std::size_t i : j.flushPending)
+                FailItem(j, j.items[i], "its save never reached the character database");
+            j.flushPending.clear();
+            Enter(j, Job::Stage::Login);
+        }
+    }
+
+    void TickLogin(Job& j)
+    {
+        if (!j.loginsIssued)
+        {
+            j.loginsIssued = true;
+            for (Job::Item& it : j.items)
+            {
+                if (it.step == Job::Step::Failed)
+                    continue;
+                if (ObjectAccessor::FindConnectedPlayer(it.guid))
+                {
+                    if (!sRandomPlayerbotMgr.GetPlayerBot(it.guid))
+                        FailItem(j, it, "is logged in by a player or another bot holder");
+                    continue;
+                }
+                sRandomPlayerbotMgr.AddPlayerBot(it.guid, 0);
+                ++it.logins;
+            }
+        }
+
+        bool waiting = false;
+        for (Job::Item& it : j.items)
+        {
+            if (it.step != Job::Step::Login)
+                continue;
+            Player* bot = ObjectAccessor::FindPlayer(it.guid);
+            if (bot && bot->IsInWorld() && GET_PLAYERBOT_AI(bot))
+            {
+                // pool members are guildless by construction
+                DcBotProvisioning::UndoLoginGuild(bot, 0, j.Tag());
+                Park(bot);
+                it.parked = true;
+                it.step = Job::Step::Ready;
+            }
+            else
+                waiting = true;
+        }
+        if (waiting)
+        {
+            if (j.stageMs < kLoginBaseMs + kLoginPerMemberMs * static_cast<uint32>(j.items.size()))
+                return;
+            for (Job::Item& it : j.items)
+                if (it.step == Job::Step::Login)
+                    FailItem(j, it, "did not finish logging in");
+        }
+        Enter(j, Job::Stage::Provision);
+    }
+
+    void Measure(Job& j, Job::Item& it, Player* bot)
+    {
+        uint32 const cap = it.search.cap;
+        float const avg = DcBotProvisioning::AverageItemLevel(bot);
+        if (DcRosterGear::Feed(it.search, avg))
+            it.best = SnapshotGear(bot);
+        LOG_DEBUG("playerbots.dungeonclear", "{} {} gear roll {} at cap {}: average {:.1f}", j.Tag(), it.name,
+                  it.search.probes, cap, avg);
+        it.step = it.search.done ? Job::Step::Finish : Job::Step::Probe;
+    }
+
+    void FinishItem(Job& j, Job::Item& it, Player* bot)
+    {
+        if (!it.search.LastIsBest())
+            RestoreGear(bot, it.best);
+        DcProgressionTier::Hold(bot, static_cast<uint8>(j.rec.tier));
+
+        PlayerbotFactory factory(bot, bot->GetLevel(), j.rec.quality, GearLimit(it.search.bestCap, j.rec.quality));
+        if (bot->GetLevel() >= DC_PB_CONFIG(MinEnchantingBotLevel, minEnchantingBotLevel))
+            factory.ApplyEnchantAndGemsNew();
+        factory.InitAmmo();
+
+        DcRosterPool::MemberRecord& m = j.rec.Upsert(it.work.index);
+        m.name = bot->GetName();
+        m.guid = it.guid.GetRawValue();
+        if (!it.account.empty())
+            m.account = it.account;
+        m.classId = bot->getClass();
+        m.race = bot->getRace();
+        m.gender = bot->getGender();
+        m.spec = it.spec;
+        m.role = PlayerbotAI::IsTank(bot, true) ? "tank" : PlayerbotAI::IsHeal(bot, true) ? "heal" : "dps";
+        m.level = bot->GetLevel();
+        m.ilvl = DcBotProvisioning::AverageItemLevel(bot);
+        m.cap = it.search.bestCap;
+        m.provisioned = true;
+
+        bot->SaveToDB(false, false);
+        WriteRecord(j);
+        LOG_INFO("playerbots.dungeonclear", "{} member {} {} geared: {} {}, level {}, average ilvl {:.1f} at cap {} "
+                 "({} rolls), tier {}",
+                 j.Tag(), it.work.index + 1, m.name, m.spec, m.role, m.level, m.ilvl, m.cap, it.search.probes,
+                 DcProgressionTier::Get(bot));
+        Logout(it.guid);
+        it.step = Job::Step::Done;
+    }
+
+    void TickProvision(Job& j, uint32 diff)
+    {
+        while (j.cursor < j.items.size() &&
+               (j.items[j.cursor].step == Job::Step::Done || j.items[j.cursor].step == Job::Step::Failed))
+            ++j.cursor;
+        if (j.cursor >= j.items.size())
+        {
+            Enter(j, Job::Stage::Done);
+            return;
+        }
+
+        Job::Item& it = j.items[j.cursor];
+        Player* bot = ObjectAccessor::FindPlayer(it.guid);
+        if (!bot || !bot->IsInWorld() || !GET_PLAYERBOT_AI(bot))
+        {
+            // Playerbots.DisabledWithoutRealPlayer logs every bot out while no player is online
+            it.parked = false;
+            it.offlineMs += diff;
+            if (!ObjectAccessor::FindConnectedPlayer(it.guid) && it.offlineMs >= kReloginAfterMs)
+            {
+                if (it.logins >= kMaxLogins)
+                {
+                    FailItem(j, it, "kept getting logged out (Playerbots.DisabledWithoutRealPlayer?)");
+                    return;
+                }
+                sRandomPlayerbotMgr.AddPlayerBot(it.guid, 0);
+                ++it.logins;
+                it.offlineMs = 0;
+            }
+            else if (it.offlineMs >= kLoginBaseMs)
+                FailItem(j, it, "went offline and did not come back");
+            return;
+        }
+        it.offlineMs = 0;
+        if (!it.parked)
+        {
+            DcBotProvisioning::UndoLoginGuild(bot, 0, j.Tag());
+            Park(bot);
+            it.parked = true;
+        }
+
+        uint8 const tier = static_cast<uint8>(j.rec.tier);
+        switch (it.step)
+        {
+            case Job::Step::Ready:
+            {
+                DcRosterPool::MemberRecord const* m = j.rec.Find(it.work.index);
+                std::string const spec = j.create ? j.tmpl.members[it.work.index].spec : (m ? m->spec : std::string());
+                it.spec = spec;
+                if (it.work.fullRoll)
+                {
+                    std::string picked;
+                    it.specNo = DcBotProvisioning::ResolveSpecNo(bot->getClass(), spec.c_str(), spec.c_str(), &picked);
+                    if (it.specNo < 0)
+                    {
+                        FailItem(j, it, std::string("no Playerbots.PremadeSpecName '") + spec + "' for " +
+                                            DcRosterPool::ClassName(bot->getClass()));
+                        return;
+                    }
+                    it.spec = picked;
+                }
+                DcProgressionTier::Hold(bot, tier);
+                it.search = DcRosterGear::StartSearch(j.target);
+                it.step = it.work.fullRoll ? Job::Step::Roll : Job::Step::Probe;
+                return;
+            }
+            case Job::Step::Roll:
+                if (!DcProvisionBudget::Take())
+                    return;
+                DcBotProvisioning::Roll(bot, j.rec.level, j.rec.quality, GearLimit(it.search.cap, j.rec.quality),
+                                        it.specNo);
+                Park(bot);
+                // Randomize clears every rewarded quest, the tier quests too
+                DcProgressionTier::Hold(bot, tier);
+                Measure(j, it, bot);
+                return;
+            case Job::Step::Probe:
+            {
+                if (!DcProvisionBudget::Take())
+                    return;
+                PlayerbotFactory factory(bot, bot->GetLevel(), j.rec.quality, GearLimit(it.search.cap, j.rec.quality));
+                factory.InitEquipment(false, true);
+                Measure(j, it, bot);
+                return;
+            }
+            case Job::Step::Finish:
+                if (!DcProvisionBudget::Take())
+                    return;
+                FinishItem(j, it, bot);
+                ++j.cursor;
+                return;
+            default:
+                return;
+        }
+    }
+}
+
+DcRosterManager& DcRosterManager::Instance()
+{
+    static DcRosterManager instance;
+    return instance;
+}
+
+DcRosterManager::DcRosterManager() = default;
+DcRosterManager::~DcRosterManager() = default;
+
+std::string DcRosterManager::PathOf(std::string const& file)
+{
+    // string-valued, so DcSettings can't hold it; showLogs=false, the default is the answer
+    std::string const dir = sConfigMgr->GetOption<std::string>("DungeonClear.TestRun.RosterDir", "", false);
+    if (dir.empty())
+        return file;
+    return dir.back() == '/' ? dir + file : dir + "/" + file;
+}
+
+bool DcRosterManager::StartJob(std::unique_ptr<Job> job, std::string* msg)
+{
+    for (Job::Item const& it : job->items)
+        if (it.guid && DcTestRunManager::Instance().IsReserved(it.guid))
+        {
+            if (msg)
+                *msg = "Roster pool '" + job->pool + "' busy: a live test run holds " + it.name +
+                       ", .dc test stop it or wait";
+            return false;
+        }
+
+    if (msg)
+        *msg = Acore::StringFormat("Roster pool '{}': {} started for {} member(s), target ilvl {}{}. "
+                                   ".dc test roster list {} shows progress.",
+                                   job->pool, job->Mode(), job->items.size(), job->target,
+                                   job->rec.tier ? Acore::StringFormat(", tier {}", job->rec.tier) : std::string(),
+                                   job->pool);
+    LOG_INFO("playerbots.dungeonclear", "{} {} started: {} member(s), target ilvl {}, tier {}, record {}", job->Tag(),
+             job->Mode(), job->items.size(), job->target, job->rec.tier,
+             PathOf(DcRosterPool::RecordFile(job->pool)));
+    _job = std::move(job);
+    return true;
+}
+
+bool DcRosterManager::Create(std::string const& pool, std::string* msg)
+{
+    auto fail = [&](std::string const& why) -> bool
+    {
+        if (msg)
+            *msg = "Roster pool not created: " + why;
+        return false;
+    };
+
+    if (std::string const bad = DcRosterPool::ValidatePoolName(pool); !bad.empty())
+        return fail(bad);
+    if (_job)
+        return fail(std::string("a roster ") + _job->Mode() + " for pool '" + _job->pool + "' is still running");
+
+    std::string const tmplPath = PathOf(DcRosterPool::TemplateFile(pool));
+    std::string text;
+    if (!ReadFile(tmplPath, text))
+        return fail("no template at " + tmplPath + " (directory: DungeonClear.TestRun.RosterDir)");
+    DcRosterPool::TemplateParse parsed = DcRosterPool::ParseTemplate(text, pool);
+    if (!parsed.ok)
+        return fail(tmplPath + ", " + parsed.err);
+
+    std::string const prefix = DC_PB_CONFIG(RandomBotAccountPrefix, randomBotAccountPrefix);
+    for (std::size_t i = 0; i < parsed.tmpl.members.size(); i += DcRosterPool::kCharsPerAccount)
+    {
+        std::string const account = DcRosterPool::AccountName(pool, i);
+        if (DcRosterPool::AccountClashesWithPrefix(account, prefix))
+            return fail("account '" + account + "' starts with Playerbots.RandomBotAccountPrefix '" + prefix +
+                        "', the random bot rotation would take it over");
+    }
+
+    auto job = std::make_unique<Job>();
+    job->create = true;
+    job->pool = pool;
+
+    std::string const recPath = PathOf(DcRosterPool::RecordFile(pool));
+    std::string recText;
+    if (ReadFile(recPath, recText))
+    {
+        std::string why;
+        if (!DcRosterPool::FromJson(recText, job->rec, &why))
+            return fail(recPath + ": " + why);
+        if (job->rec.pool != pool)
+            return fail(recPath + " belongs to pool '" + job->rec.pool + "'");
+    }
+
+    DcRosterPool::WorkPlan const plan = DcRosterPool::PlanCreate(parsed.tmpl, job->rec);
+    if (!plan.ok)
+        return fail(plan.err);
+    if (plan.work.empty())
+    {
+        if (msg)
+            *msg = Acore::StringFormat("Roster pool '{}' already has all {} members geared; "
+                                       ".dc test roster gear {} <ilvl> re-gears it.",
+                                       pool, parsed.tmpl.members.size(), pool);
+        return true;
+    }
+
+    job->rec.pool = pool;
+    job->rec.tier = parsed.tmpl.tier;
+    job->rec.level = parsed.tmpl.level;
+    job->rec.quality = parsed.tmpl.quality;
+    if (!job->rec.ilvl)
+        job->rec.ilvl = parsed.tmpl.ilvl;
+    job->target = job->rec.ilvl;
+    job->tmpl = std::move(parsed.tmpl);
+
+    for (DcRosterPool::Work const& w : plan.work)
+    {
+        Job::Item it;
+        it.work = w;
+        it.account = DcRosterPool::AccountName(pool, w.index);
+        if (DcRosterPool::MemberRecord const* m = job->rec.Find(w.index); m && m->guid)
+        {
+            it.guid = ObjectGuid(m->guid);
+            it.name = m->name;
+        }
+        if (w.needsCharacter)
+            job->accounts.emplace(it.account, 0);
+        job->items.push_back(std::move(it));
+    }
+    Enter(*job, job->accounts.empty() ? Job::Stage::Login : Job::Stage::Accounts);
+    return StartJob(std::move(job), msg);
+}
+
+bool DcRosterManager::Gear(std::string const& pool, uint32 ilvl, std::string* msg)
+{
+    auto fail = [&](std::string const& why) -> bool
+    {
+        if (msg)
+            *msg = "Roster pool not re-geared: " + why;
+        return false;
+    };
+
+    if (std::string const bad = DcRosterPool::ValidatePoolName(pool); !bad.empty())
+        return fail(bad);
+    if (ilvl < 1 || ilvl > 400)
+        return fail("ilvl must be 1-400");
+    if (_job)
+        return fail(std::string("a roster ") + _job->Mode() + " for pool '" + _job->pool + "' is still running");
+
+    auto job = std::make_unique<Job>();
+    std::string const recPath = PathOf(DcRosterPool::RecordFile(pool));
+    std::string recText;
+    if (!ReadFile(recPath, recText))
+        return fail("pool '" + pool + "' has no record at " + recPath + ", .dc test roster create " + pool + " first");
+    std::string why;
+    if (!DcRosterPool::FromJson(recText, job->rec, &why))
+        return fail(recPath + ": " + why);
+
+    DcRosterPool::WorkPlan const plan = DcRosterPool::PlanGear(job->rec);
+    if (!plan.ok)
+        return fail(plan.err);
+
+    job->create = false;
+    job->pool = pool;
+    job->rec.pool = pool;
+    job->rec.ilvl = ilvl;
+    job->target = ilvl;
+    for (DcRosterPool::Work const& w : plan.work)
+    {
+        Job::Item it;
+        it.work = w;
+        if (DcRosterPool::MemberRecord const* m = job->rec.Find(w.index))
+        {
+            it.guid = ObjectGuid(m->guid);
+            it.name = m->name;
+        }
+        job->items.push_back(std::move(it));
+    }
+    Enter(*job, Job::Stage::Login);
+    return StartJob(std::move(job), msg);
+}
+
+DcRosterManager::LoadResult DcRosterManager::LoadForRun(std::string const& pool, DcRosterPool::Record* out,
+                                                        std::string* why) const
+{
+    if (_job && _job->pool == pool)
+    {
+        if (why)
+            *why = std::string("a roster ") + _job->Mode() + " is working on pool '" + pool + "'";
+        return LoadResult::Busy;
+    }
+    std::string const recPath = PathOf(DcRosterPool::RecordFile(pool));
+    std::string text;
+    if (!ReadFile(recPath, text))
+    {
+        if (why)
+            *why = "no roster pool '" + pool + "' (no " + recPath + "): .dc test roster create " + pool;
+        return LoadResult::Missing;
+    }
+    std::string err;
+    if (!DcRosterPool::FromJson(text, *out, &err))
+    {
+        if (why)
+            *why = recPath + ": " + err;
+        return LoadResult::Missing;
+    }
+    return LoadResult::Ok;
+}
+
+std::vector<std::string> DcRosterManager::List(std::string const& pool) const
+{
+    std::vector<std::string> out;
+    if (std::string const bad = DcRosterPool::ValidatePoolName(pool); !bad.empty())
+    {
+        out.push_back(bad);
+        return out;
+    }
+
+    std::string const recPath = PathOf(DcRosterPool::RecordFile(pool));
+    std::string text;
+    DcRosterPool::Record rec;
+    std::string err;
+    if (!ReadFile(recPath, text))
+    {
+        std::string const tmplPath = PathOf(DcRosterPool::TemplateFile(pool));
+        std::string tmplText;
+        out.push_back(ReadFile(tmplPath, tmplText)
+                          ? "Roster pool '" + pool + "' is not created yet: .dc test roster create " + pool +
+                                " (template " + tmplPath + ")"
+                          : "No roster pool '" + pool + "': write " + tmplPath + ", then .dc test roster create " + pool);
+    }
+    else if (!DcRosterPool::FromJson(text, rec, &err))
+        out.push_back(recPath + ": " + err);
+    else
+    {
+        std::size_t geared = 0;
+        for (DcRosterPool::MemberRecord const& m : rec.members)
+            geared += m.provisioned ? 1 : 0;
+        out.push_back(Acore::StringFormat("Roster pool '{}': {} members ({} geared), target ilvl {}, worn average {:.1f}, "
+                                          "tier {}, level {}, record {}",
+                                          pool, rec.members.size(), geared, rec.ilvl, rec.AverageIlvl(),
+                                          rec.tier, rec.level, recPath));
+        for (DcRosterPool::MemberRecord const& m : rec.members)
+            out.push_back(Acore::StringFormat("  #{:<2} {:<12} {:<11} {:<13} {:<4} ilvl {:5.1f} cap {:<3} level {:<2} "
+                                              "guid {} {}{}",
+                                              m.index + 1, m.name, DcRosterPool::ClassName(m.classId), m.spec,
+                                              m.role.empty() ? "-" : m.role, m.ilvl, m.cap, m.level, m.guid,
+                                              m.account, m.provisioned ? "" : " (not geared yet)"));
+    }
+
+    if (_job && _job->pool == pool)
+    {
+        std::size_t done = 0, failed = 0;
+        for (Job::Item const& it : _job->items)
+        {
+            done += it.step == Job::Step::Done ? 1 : 0;
+            failed += it.step == Job::Step::Failed ? 1 : 0;
+        }
+        out.push_back(Acore::StringFormat("  {} running: {}, {}/{} done, {} failed", _job->Mode(),
+                                          StageName(_job->stage), done, _job->items.size(), failed));
+    }
+    else if (!_lastOutcome.empty() && _lastOutcome.rfind("pool '" + pool + "'", 0) == 0)
+        out.push_back("  last job: " + _lastOutcome);
+    return out;
+}
+
+void DcRosterManager::EndJob(std::string const& outcome)
+{
+    for (Job::Item const& it : _job->items)
+        Logout(it.guid);
+    LOG_INFO("playerbots.dungeonclear", "{} {} {}", _job->Tag(), _job->Mode(), outcome);
+    _lastOutcome = "pool '" + _job->pool + "' " + _job->Mode() + " " + outcome;
+    _job.reset();
+}
+
+void DcRosterManager::Tick(uint32 diff)
+{
+    if (!_job)
+        return;
+
+    Job& j = *_job;
+    j.stageMs += diff;
+    j.pollMs += diff;
+    switch (j.stage)
+    {
+        case Job::Stage::Accounts:
+            TickAccounts(j);
+            break;
+        case Job::Stage::Characters:
+            TickCharacters(j);
+            break;
+        case Job::Stage::Flush:
+            TickFlush(j);
+            break;
+        case Job::Stage::Login:
+            TickLogin(j);
+            break;
+        case Job::Stage::Provision:
+            TickProvision(j, diff);
+            break;
+        case Job::Stage::Done:
+            break;
+    }
+    if (j.stage != Job::Stage::Done)
+        return;
+
+    if (!j.failure.empty())
+    {
+        EndJob("failed: " + j.failure);
+        return;
+    }
+
+    std::size_t done = 0;
+    std::string failures;
+    for (Job::Item const& it : j.items)
+    {
+        if (it.step == Job::Step::Done)
+            ++done;
+        else
+            failures += Acore::StringFormat("; #{} {}: {}", it.work.index + 1, it.name.empty() ? "-" : it.name,
+                                            it.error.empty() ? std::string("not finished") : it.error);
+    }
+    WriteRecord(j);
+    EndJob(Acore::StringFormat("finished: {}/{} geared, pool average ilvl {:.1f} (target {}){}", done, j.items.size(),
+                               j.rec.AverageIlvl(), j.target, failures));
+}

@@ -62,7 +62,9 @@ public:
         BadRoster,       // permanent — malformed party=, unknown/duplicate name
         FactionMismatch, // permanent — a roster cannot span factions
         CharacterOnline, // transient — a human is playing that character
-        CharacterBusy    // transient — another live run holds that character
+        CharacterBusy,   // transient — another live run holds that character
+        BadPool,         // permanent: no such roster pool, or it cannot field the comp
+        PoolBusy         // transient: a roster create/gear job is working on the pool
     };
 
     // Validate + launch a run. On success sets *msg to the start confirmation
@@ -105,6 +107,16 @@ public:
                      bool heroic, std::string* msg, std::string const& planId = "",
                      StartErr* errOut = nullptr, std::string* runIdOut = nullptr,
                      std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt, uint32 pullCap = 0);
+
+    // `.dc test start <d> roster=<pool>`: the party is picked from a roster pool
+    // (DcRosterManager) to meet the row's comp for the run's size (DcRosterPick), the same
+    // members every time, and run like a StartRoster party. Size: size=, else the difficulty's
+    // or map's player cap. Refuses when the pool has no record, can't meet the comp, or a
+    // picked member is online or in another run.
+    bool StartPool(Player* gm, std::string const& dungeonToken, std::string const& pool, bool heroic,
+                   std::string* msg, std::string const& planId = "", StartErr* errOut = nullptr,
+                   std::string* runIdOut = nullptr, uint32 size = 0,
+                   std::optional<DcTestDifficulty::Raid> raidDiff = std::nullopt, uint32 pullCap = 0);
 
     // Launch a Pull Lab party (src/Lab): the ordinary pool party of exactly
     // `comp`, handed to `driver` once it is standing in a fresh instance of

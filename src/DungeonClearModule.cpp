@@ -106,6 +106,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcFirstContact.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullBrake.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearUtil.h"
+#include "TestRun/DcRosterManager.h"
 #include "TestRun/DcTestDriver.h"
 #include "TestRun/DcTestDungeonRegistry.h"
 #include "TestRun/DcTestPlanManager.h"
@@ -716,6 +717,8 @@ public:
         DcTestDriver::Tick();
         DcTestPlanManager::Instance().Tick(diff);
         DcTestRunManager::Instance().Tick(diff);
+        // `.dc test roster create|gear` job, after the runs so they get the provisioning ration first
+        DcRosterManager::Instance().Tick(diff);
         // Pull Lab scheduler: launches warm lab parties through the run
         // manager above (they tick there); this only fills free capacity.
         DcLabManager::Instance().Tick(diff);

@@ -199,7 +199,7 @@ TEST(DcTestRunRecordTest, BossRosterSerializesInProgressionOrder)
               std::string::npos);
 }
 
-TEST(DcTestRunRecordTest, SchemaIsSixteen)
+TEST(DcTestRunRecordTest, SchemaIsSeventeen)
 {
     // 12: added combatHolders[].trigger, and with it a change of meaning in the
     // sibling `legitimate` field — a trigger creature now sinks the verdict.
@@ -208,8 +208,34 @@ TEST(DcTestRunRecordTest, SchemaIsSixteen)
     // 14: added loot.
     // 15: added difficulty.
     // 16: added the re-pull block (pullCap/startStep/preDone/bossPulls).
-    EXPECT_NE(ToJsonl(SampleRecord()).find("\"schema\":16"), std::string::npos);
+    // 17: added the roster pool block (pool/poolIlvl/poolTier/poolMembers, comp[].ilvl).
+    EXPECT_NE(ToJsonl(SampleRecord()).find("\"schema\":17"), std::string::npos);
     EXPECT_NE(ToJsonl(SampleRecord()).find("\"size\":"), std::string::npos);
+}
+
+TEST(DcTestRunRecordTest, RunWithoutAPoolHasAnEmptyPoolBlock)
+{
+    EXPECT_NE(ToJsonl(SampleRecord()).find("\"roster\":false,\"pool\":\"\",\"poolIlvl\":0,\"poolTier\":0,"
+                                           "\"poolMembers\":[],\"comp\":["),
+              std::string::npos)
+        << ToJsonl(SampleRecord());
+}
+
+TEST(DcTestRunRecordTest, PoolRunCarriesPoolTargetAndPickedMembers)
+{
+    Record r = SampleRecord();
+    r.roster = true;
+    r.pool = "uld";
+    r.poolIlvl = 226;
+    r.poolTier = 14;
+    r.poolMembers = {"Uldaa", "Uldab"};
+    r.comp[0].ilvl = 225.86f;
+    std::string const line = ToJsonl(r);
+    EXPECT_NE(line.find("\"roster\":true,\"pool\":\"uld\",\"poolIlvl\":226,\"poolTier\":14,"
+                        "\"poolMembers\":[\"Uldaa\",\"Uldab\"],\"comp\":["),
+              std::string::npos)
+        << line;
+    EXPECT_NE(line.find("\"roleMismatch\":false,\"ilvl\":225.9,\"from\":"), std::string::npos) << line;
 }
 
 TEST(DcTestRunRecordTest, RunThatDoesNotRepullHasAnEmptyRepullBlock)

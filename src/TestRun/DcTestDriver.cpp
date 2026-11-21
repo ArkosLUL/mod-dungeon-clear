@@ -18,6 +18,7 @@
 #include "Player.h"
 #include "Random.h"
 #include "Timer.h"
+#include "Util/DcBotProvisioning.h"
 #include "Util/DcPlayerbotsConfig.h"
 #include "WorldSession.h"
 
@@ -95,22 +96,6 @@ namespace DcTestDriver
                    "DungeonClear.TestRun.DriverCharacter";
         }
 
-        // A password for an account nobody is meant to log into. The character
-        // is logged in headlessly through the fake-session path, which never
-        // authenticates, so this is written once and deliberately never
-        // recorded anywhere — an operator who wants the account back uses
-        // `account set password`.
-        std::string RandomPassword()
-        {
-            static char const alphabet[] =
-                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-            std::string out;
-            out.reserve(MAX_PASS_STR - 1);
-            for (uint32 i = 0; i < MAX_PASS_STR - 1; ++i)
-                out += alphabet[urand(0, sizeof(alphabet) - 2)];
-            return out;
-        }
-
         // Create the driver's account and character when they don't exist.
         //
         // Every `.dc test` that isn't typed by an in-game GM needs this
@@ -120,12 +105,9 @@ namespace DcTestDriver
         // comment, makes an account and logs into the game with a client to
         // make one level-1 character.
         //
-        // Mirrors RandomPlayerbotFactory::CreateRandomBot, the core's only
-        // headless character-creation path: a detached WorldSession, a
-        // CharacterCreateInfo, Player::Create, SaveToDB, then the cache entry
-        // that makes the name resolvable. Human warrior with default
-        // appearance — nothing about a parked GM stand-in depends on either,
-        // and it is a valid race/class pair on every realm.
+        // Human warrior with default appearance — nothing about a parked GM
+        // stand-in depends on either, and it is a valid race/class pair on
+        // every realm.
         //
         // True when the character now exists (its DB write may still be in
         // flight — see _awaitingFlush).
@@ -157,8 +139,10 @@ namespace DcTestDriver
             uint32 accountId = AccountMgr::GetId(account);
             if (!accountId)
             {
+                // The password is never recorded: the driver logs in headlessly and never
+                // authenticates. `account set password` gets the account back.
                 AccountOpResult const res =
-                    sAccountMgr->CreateAccount(account, RandomPassword());
+                    sAccountMgr->CreateAccount(account, DcBotProvisioning::RandomPassword());
                 if (res != AOR_OK)
                 {
                     *why = "could not create the test driver account '" + account +
@@ -193,40 +177,16 @@ namespace DcTestDriver
                 return false;
             }
 
-            // SEC_PLAYER: the driver elevates its own session at init
-            // (SetSecurity below in Tick), so the account itself never needs
-            // a GM level.
-            WorldSession* session =
-                new WorldSession(accountId, "", 0, nullptr, SEC_PLAYER,
-                                 EXPANSION_WRATH_OF_THE_LICH_KING, time_t(0),
-                                 LOCALE_enUS, 0, false, false, 0);
-
-            CharacterCreateInfo createInfo(name, RACE_HUMAN, CLASS_WARRIOR,
-                                           GENDER_MALE, 0, 0, 0, 0, 0);
-            Player* player = new Player(session);
-            player->GetMotionMaster()->Initialize();
-            if (!player->Create(sObjectMgr->GetGenerator<HighGuid::Player>().Generate(),
-                                &createInfo))
+            // The account stays a plain player account: the driver elevates its
+            // own session at init (SetSecurity below in Tick).
+            ObjectGuid guid;
+            if (!DcBotProvisioning::CreateCharacter(accountId, name, RACE_HUMAN, CLASS_WARRIOR,
+                                                    GENDER_MALE, &guid, nullptr))
             {
-                player->CleanupsBeforeDelete();
-                delete player;
-                delete session;
                 *why = "could not create the test driver character '" + name +
                        "' on account '" + account + "' — " + ManualSetup(name);
                 return false;
             }
-
-            player->setCinematic(2);          // skip the intro movie on login
-            player->SetAtLoginFlag(AT_LOGIN_NONE);
-            player->SaveToDB(true, false);
-            sCharacterCache->AddCharacterCacheEntry(
-                player->GetGUID(), accountId, player->GetName(), player->getGender(),
-                player->getRace(), player->getClass(), player->GetLevel());
-
-            ObjectGuid const guid = player->GetGUID();
-            player->CleanupsBeforeDelete();
-            delete player;
-            delete session;
 
             // SaveToDB queues; the login path loads the character back out of
             // the database, so issuing it now would race the write. Tick()

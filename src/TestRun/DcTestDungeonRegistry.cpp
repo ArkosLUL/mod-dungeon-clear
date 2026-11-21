@@ -287,6 +287,18 @@ namespace DcTestDungeonRegistry
     std::string ValidateScenario(Row const& row, std::vector<Row> const& rows,
                                  std::vector<std::uint32_t> const* rosterEntries)
     {
+        std::set<std::uint32_t> compSizes;
+        for (DcRosterPick::SizedComp const& c : row.comps)
+        {
+            if (c.size < DcTestComp::kMinPartySize || c.size > DcTestComp::kMaxPartySize)
+                return "comp for size " + std::to_string(c.size) + " is outside " +
+                       std::to_string(DcTestComp::kMinPartySize) + "-" + std::to_string(DcTestComp::kMaxPartySize);
+            if (!compSizes.insert(c.size).second)
+                return "two comps for size " + std::to_string(c.size);
+            if (std::string const why = DcRosterPick::ValidateComp(c.comp, c.size); !why.empty())
+                return "comp for size " + std::to_string(c.size) + ": " + why;
+        }
+
         if (!IsScenario(row))
         {
             // The scenario-only knobs mean nothing on a full-dungeon row, and a

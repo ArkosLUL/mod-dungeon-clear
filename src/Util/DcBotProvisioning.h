@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <string>
 
+#include "ObjectGuid.h"
+
 class Player;
 
 // Rolling an addclass-pool character into a party member of a wanted level,
@@ -52,6 +54,23 @@ namespace DcBotProvisioning
     // factory itself does with a 0).
     void Roll(Player* bot, std::uint32_t level, std::uint32_t quality,
               std::uint32_t gearScoreLimit, int specNo);
+
+    // For an account nobody logs into: characters on it only ever log in headlessly.
+    std::string RandomPassword();
+
+    // A level-1 character saved to the DB and the name cache, the way the core's character
+    // create does it minus the client. The save is queued: the character can't log in until
+    // its row is readable (CHAR_SEL_CHECK_NAME). False with *why on failure.
+    bool CreateCharacter(std::uint32_t accountId, std::string const& name, std::uint8_t race,
+                         std::uint8_t classId, std::uint8_t gender, ObjectGuid* guidOut, std::string* why);
+
+    // Stock playerbots joins a guildless bot to a bot guild when the masterless holder logs
+    // it in (RandomPlayerbotMgr::OnBotLoginInternal, no random-bot check). Undoes that for a
+    // character that was guildless before its login. `logTag` prefixes the log line.
+    void UndoLoginGuild(Player* bot, std::uint32_t guildBefore, std::string const& logTag);
+
+    // DcRosterGear::AverageItemLevel over what the bot wears now.
+    float AverageItemLevel(Player* bot);
 }
 
 #endif  // _PLAYERBOT_DCBOTPROVISIONING_H

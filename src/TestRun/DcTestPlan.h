@@ -88,6 +88,10 @@ namespace DcTestPlan
         // per-child on purpose: a campaign exists to compare runs against each
         // other, which only means anything at one ceiling.
         DcTestGearTiers::Spec gear;
+        // `roster=<pool>`: every child fields its party from that roster pool
+        // (DcTestRunManager::StartPool) instead of drawing one. Excludes level=,
+        // seed=, ilvl= and quality=; the manager runs one child at a time.
+        std::string roster;
     };
 
     struct Counters
@@ -220,7 +224,7 @@ namespace DcTestPlan
 
     // `.dc test plan start <token> [heroic] [diff=10n|10h|25n|25h] total=N
     // [concurrent=N] [level=N] [seed=N] [size=N] [ilvl=N|none] [quality=N|epic|…]
-    // [pulls=N]`, or
+    // [pulls=N] [roster=<pool>]`, or
     // `.dc test plan start pool=<token[:heroic|:hc|:10n|:10h|:25n|:25h]>,… [total=0|N]
     // [pick=bag|random] …`.
     // Fills the whole Spec except planId (and the pool entries' size /

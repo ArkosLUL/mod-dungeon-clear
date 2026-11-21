@@ -177,6 +177,11 @@ public:
     // runs ignore it. Call before Monitoring.
     void SetPullCap(uint32 cap);
 
+    // A CreateFromRoster run whose party came from a roster pool (`roster=`): provisioning
+    // holds the pool's tier and refuses a member whose talents no longer read as the role
+    // the pool recorded. Call before Provisioning.
+    void AttachPool(std::string const& pool, uint32 ilvl, uint32 tier);
+
     bool IsMonitoring() const { return _stage.load() == Stage::Monitoring; }
     bool IsLab() const { return _lab != nullptr; }
     bool InLabStage() const { return _stage.load() == Stage::Lab; }
@@ -431,6 +436,8 @@ private:
     // every path that would mutate what a character IS, and switches the login
     // to the masterless holder. See CreateFromRoster.
     bool _realChars = false;
+    std::string _pool;  // roster pool name, "" unless AttachPool
+    uint32 _poolTier = 0;
     ObjectGuid _gmGuid;
     ObjectGuid _tankGuid;
     std::vector<Slot> _slots;

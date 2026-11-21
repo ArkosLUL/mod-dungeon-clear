@@ -43,6 +43,7 @@
 #include "DcStrategyGate.h"
 #include "Util/DcBotProvisioning.h"
 #include "Util/DcDungeonAccess.h"
+#include "Util/DcProgressionTier.h"
 #include "Util/DcPoolBots.h"
 #include "Util/DcProvisionBudget.h"
 #include "Ai/Dungeon/DungeonClear/Action/DcActionShared.h"
@@ -653,6 +654,18 @@ void DcTestRunJob::SetPullCap(uint32 cap)
         _record.pullCap = _pullCap;
 }
 
+void DcTestRunJob::AttachPool(std::string const& pool, uint32 ilvl, uint32 tier)
+{
+    _pool = pool;
+    _poolTier = tier;
+    _record.pool = pool;
+    _record.poolIlvl = ilvl;
+    _record.poolTier = tier;
+    _record.poolMembers.clear();
+    for (Slot const& slot : _slots)
+        _record.poolMembers.push_back(slot.rosterName);
+}
+
 void DcTestRunJob::RequestAbort(std::string const& reason)
 {
     std::lock_guard<std::mutex> lock(_obsMutex);
@@ -678,6 +691,8 @@ std::string DcTestRunJob::StatusLine() const
         out += ", gear " +
                (_gear.ilvl ? "ilvl<=" + std::to_string(_gear.ilvl) : std::string("unlimited")) +
                " " + DcTestGearTiers::QualityName(_gear.quality);
+    else if (!_pool.empty())
+        out += ", pool " + _pool + " (ilvl " + std::to_string(_record.poolIlvl) + ")";
     if (stage == Stage::Lab && _lab)
         out += ", lab " + _lab->Status();
     if (stage == Stage::Monitoring)
@@ -1037,28 +1052,7 @@ void DcTestRunJob::TickProvisioning()
 // is right for a guild that exists solely because of this bug.
 void DcTestRunJob::UndoUnwantedGuild(Player* bot, Slot const& slot) const
 {
-    if (slot.guildBefore)
-        return;  // came in with a guild — not ours to touch
-    uint32 const now = bot->GetGuildId();
-    if (!now)
-        return;  // still guildless — nothing happened
-
-    Guild* guild = sGuildMgr->GetGuildById(now);
-    if (!guild)
-        return;
-
-    bool const classedReal = PlayerbotGuildMgr::instance().IsRealGuild(now);
-    std::string const guildName = guild->GetName();
-    bool const wasLeader = guild->GetLeaderGUID() == bot->GetGUID();
-
-    guild->DeleteMember(bot->GetGUID(), /*isDisbanding*/ false, /*isKicked*/ false,
-                        /*canDeleteGuild*/ true);
-    LOG_INFO("playerbots.dungeonclear",
-             "TESTRUN {} removed {} from guild '{}' ({}) it was auto-joined to at login — "
-             "character was guildless (leader={}, playerbots classed it {}); "
-             "stock RandomBotGuildCount behaviour",
-             _record.runId, bot->GetName(), guildName, now, wasLeader ? "yes" : "no",
-             classedReal ? "real" : "bot");
+    DcBotProvisioning::UndoLoginGuild(bot, slot.guildBefore, "TESTRUN " + _record.runId);
 }
 
 void DcTestRunJob::TickProvisioningRoster()
@@ -1075,6 +1069,9 @@ void DcTestRunJob::TickProvisioningRoster()
 
         UndoUnwantedGuild(bot, slot);
         botAI->ResetStrategies();
+        // after login, so it outlasts mod-individual-progression stomping a bot account's tier
+        if (!_pool.empty())
+            DcProgressionTier::Hold(bot, static_cast<uint8>(_poolTier));
 
         // What the character's talents actually say, next to what the human
         // marked it as. A wrong marking is human error at roster time and the run
@@ -1099,7 +1096,16 @@ void DcTestRunJob::TickProvisioningRoster()
         entry.fromY = bot->GetPositionY();
         entry.fromZ = bot->GetPositionZ();
         entry.fromO = bot->GetOrientation();
+        entry.ilvl = DcBotProvisioning::AverageItemLevel(bot);
         _record.comp.push_back(entry);
+
+        // the comp was picked on the pool's recorded roles, a drifted one breaks it
+        if (!_pool.empty() && entry.roleMismatch)
+        {
+            FailSetup("pool '" + _pool + "' records " + entry.name + " as " + slot.role + " but its talents read " +
+                      detected + " (.dc test roster list " + _pool + ")");
+            return;
+        }
 
         // classId was taken from the character cache at Create; trust the live
         // character over the cache now that it is resolvable.
