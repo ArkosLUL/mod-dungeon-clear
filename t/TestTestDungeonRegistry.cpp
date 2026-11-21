@@ -611,6 +611,7 @@ TEST(DcTestDungeonRegistryTest, StartStepNames)
 {
     EXPECT_STREQ(StartStepName(StartStep{}), "aggro");
     EXPECT_STREQ(StartStepName(GossipStart(16812, {{{7421, 0}}})), "gossip");
+    EXPECT_STREQ(StartStepName(DcTestDungeonRegistry::ObjectStart({194739})), "object");
 }
 
 TEST(DcTestDungeonRegistryTest, NumericLookupIgnoresScenarios)
@@ -1366,4 +1367,174 @@ TEST(DcTestDungeonRegistryTest, PreDataAndUseObjectsAreValidated)
     plain = rows[0];
     plain.useObjects = {194628};
     EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, AnObjectStartIsValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.start = R::ObjectStart({194739, 194740});
+    EXPECT_TRUE(r.start.IsObject());
+    EXPECT_FALSE(r.start.IsGossip());
+    EXPECT_FALSE(r.start.IsTeleport());
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    // it can still wait for an attackable focus, like any start
+    r.start.attackableFocus = true;
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    Row bad = r;
+    bad.start = R::ObjectStart({});
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // nothing to use
+    bad.start = R::ObjectStart({0});
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad.start = R::ObjectStart({194739, 194739});
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.start.engageEntries = {16812};
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // the use is the pull
+    bad = r;
+    bad.start.point = R::StartPoint{1.0f, 2.0f, 3.0f, 0.0f};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.start.npcEntries = {16812};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.start.summonsFocus = true;
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // only a kill row runs its start
+
+    // only an object start names objects
+    bad = BossRow();
+    bad.start.objectEntries = {194739};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad.start = R::AggroStart();
+    bad.start.objectEntries = {194739};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+
+    Row plain = rows[0];
+    plain.start = R::ObjectStart({194739});
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.start.objectEntries = {194739};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
+// ---- Faction Champions and Mimiron ------------------------------------------------------
+
+TEST(DcTestDungeonRegistryTest, FactionChampionsScenarioRow)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* champions = Find("totc-champions");
+    ASSERT_NE(champions, nullptr);
+    EXPECT_STREQ(champions->scenarioOf, "totc");
+    EXPECT_EQ(champions->mapId, 649u);
+    EXPECT_NEAR(champions->x, 559.1528f, 0.01f);
+    EXPECT_NEAR(champions->y, 90.55729f, 0.01f);
+    EXPECT_EQ(R::DescribePredicate(champions->success), "bossState(2)==3");
+    EXPECT_EQ(champions->preDone, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(champions->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(champions->clearRoomBeforeBoss, R::RoomClear::Off);
+    EXPECT_TRUE(champions->preDespawn.empty());
+
+    // Barrett 35766 on every difficulty: option 0 on a first pull, 1 once the champions read FAIL
+    ASSERT_TRUE(champions->start.IsGossip());
+    EXPECT_EQ(champions->start.npcEntries, (std::vector<std::uint32_t>{35766}));
+    ASSERT_EQ(champions->start.chains.size(), 2u);
+    EXPECT_TRUE(ChainIs(champions->start.chains[0], {{10678, 0}, {10687, 0}}));
+    EXPECT_TRUE(ChainIs(champions->start.chains[1], {{10678, 1}, {10687, 1}}));
+    EXPECT_TRUE(champions->start.clickerAchievements.empty());
+    EXPECT_TRUE(champions->start.summonsFocus);
+    // they idle after their release until a player's pull
+    EXPECT_TRUE(champions->start.engageAfterGossip);
+    // past the Barrett summon Jaraxxus' DONE schedules ~50s in
+    EXPECT_GT(champions->firstPullAfterS, 51u);
+
+    // all 28, both factions; the engage takes the first one up, so a healer leads
+    ASSERT_EQ(champions->focusEntries.size(), 28u);
+    std::set<std::uint32_t> const healers = {34465, 34466, 34470, 34469, 34445, 34447, 34444, 34459};
+    for (std::size_t i = 0; i < champions->focusEntries.size(); ++i)
+        EXPECT_EQ(healers.count(champions->focusEntries[i]) == 1, i < 8) << i;
+    // Holy Paladin first on either side
+    EXPECT_EQ(champions->focusEntries[0], 34445u);
+    EXPECT_EQ(champions->focusEntries[1], 34465u);
+
+    // the roster patch anchors the encounter on the Horde warrior, one of the focus entries
+    std::vector<std::uint32_t> const roster = {34797, 34780, 34453, 34496};
+    EXPECT_EQ(ValidateScenario(*champions, All(), &roster), "");
+    std::vector<std::uint32_t> const withoutChampions = {34797, 34780, 34496};
+    EXPECT_NE(ValidateScenario(*champions, All(), &withoutChampions), "");
+
+    DcRosterPick::Comp const* c25 = DcRosterPick::CompFor(champions->comps, 25);
+    DcRosterPick::Comp const* c10 = DcRosterPick::CompFor(champions->comps, 10);
+    ASSERT_NE(c25, nullptr);
+    ASSERT_NE(c10, nullptr);
+    EXPECT_EQ(c25->healers, 4u);
+    EXPECT_EQ(c10->healers, 2u);
+    // a dps death knight (class 6) and a mage (8)
+    for (DcRosterPick::Comp const* c : {c25, c10})
+    {
+        EXPECT_EQ(c->tanks, 2u);
+        ASSERT_EQ(c->needs.size(), 2u);
+        EXPECT_EQ(c->needs[0].classId, 6u);
+        EXPECT_EQ(c->needs[0].role, DcRosterPick::Role::Dps);
+        EXPECT_EQ(c->needs[1].classId, 8u);
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, MimironScenarioRow)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* mimiron = Find("uld-mimiron");
+    ASSERT_NE(mimiron, nullptr);
+    EXPECT_STREQ(mimiron->scenarioOf, "uld");
+    EXPECT_EQ(mimiron->mapId, 603u);
+    EXPECT_EQ(R::DescribePredicate(mimiron->success), "bossState(10)==3");
+    EXPECT_TRUE(mimiron->preDone.empty());
+    EXPECT_TRUE(mimiron->preDespawn.empty());
+    EXPECT_TRUE(mimiron->preData.empty());
+    EXPECT_EQ(mimiron->firstPullAfterS, 0u);
+    EXPECT_EQ(mimiron->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(mimiron->clearRoomBeforeBoss, R::RoomClear::Off);
+
+    // the Big Red Button every pull, not once per run: his reset clears hard mode
+    ASSERT_TRUE(mimiron->start.IsObject());
+    EXPECT_STREQ(R::StartStepName(mimiron->start), "object");
+    EXPECT_EQ(mimiron->start.objectEntries, (std::vector<std::uint32_t>{194739}));
+    EXPECT_TRUE(mimiron->useObjects.empty());
+    EXPECT_FALSE(mimiron->start.attackableFocus);
+
+    // the Leviathan Mk II, his encounter's credit entry, is what the derived roster carries
+    EXPECT_EQ(mimiron->focusEntries, (std::vector<std::uint32_t>{33432}));
+    std::vector<std::uint32_t> const derived = {33293, 33432, 33271};
+    EXPECT_EQ(ValidateScenario(*mimiron, All(), &derived), "");
+    std::vector<std::uint32_t> const withoutHim = {33293, 33271};
+    EXPECT_NE(ValidateScenario(*mimiron, All(), &withoutHim), "");
+
+    // in the room: inside the door ring (the west door 66.7yd out), off the centre's elevator,
+    // and the Boomer XP-500 ring (105yd off the centre) far away
+    float const centreX = 2744.65f, centreY = 2569.46f;
+    float const fromCentre = std::hypot(mimiron->x - centreX, mimiron->y - centreY);
+    EXPECT_LT(fromCentre, 45.0f);
+    EXPECT_GT(fromCentre, 20.0f);
+    EXPECT_GT(mimiron->x, 2677.9f);
+    EXPECT_NEAR(mimiron->z, 364.3f, 0.5f);
+    EXPECT_GT(std::hypot(mimiron->x - 2635.42f, mimiron->y - 2569.58f), 75.0f);
+
+    // two paladins at 10 come from a ret (class 2) plus the tanks' or healers' one, the ret also a
+    // melee who can carry the Magnetic Core; a hunter (3) slows Bomb Bots
+    for (std::uint32_t size : {25u, 10u})
+    {
+        DcRosterPick::Comp const* c = DcRosterPick::CompFor(mimiron->comps, size);
+        ASSERT_NE(c, nullptr) << size;
+        EXPECT_EQ(c->tanks, 2u);
+        EXPECT_EQ(c->healers, size == 25 ? 4u : 2u);
+        ASSERT_EQ(c->needs.size(), 2u);
+        EXPECT_EQ(c->needs[0].classId, 2u);
+        EXPECT_EQ(c->needs[0].role, DcRosterPick::Role::Dps);
+        EXPECT_EQ(c->needs[1].classId, 3u);
+    }
 }

@@ -301,7 +301,7 @@ namespace DcTestRunRecord
 
         // --- re-pull block (schema 16) --------------------------------------
         std::uint32_t pullCap = 0;          // 0 = the run does not re-pull
-        std::string startStep;              // "aggro" | "gossip"; "" if pullCap is 0
+        std::string startStep;              // DcTestDungeonRegistry::StartStepName; "" if pullCap is 0
         std::vector<std::uint32_t> preDone; // boss ids set DONE before the start
         std::vector<BossPull> bossPulls;
 

@@ -137,13 +137,17 @@ namespace DcTestDungeonRegistry
     // two chains. Teleport: the raid is moved to `point` and the encounter
     // starts by itself once someone stands in its range (a boss whose start
     // range is larger than the drop's distance would pull during the refresh).
+    // Object: the tank uses the first of objectEntries on the map, every pull,
+    // with the key its lock asks for lent, for an encounter a button or console
+    // starts and a wipe resets.
     struct StartStep
     {
         enum class Kind : std::uint8_t
         {
             Aggro,
             Gossip,
-            Teleport
+            Teleport,
+            Object
         };
 
         Kind kind = Kind::Aggro;
@@ -151,6 +155,8 @@ namespace DcTestDungeonRegistry
         std::vector<std::uint32_t> engageEntries{};
         // teleport only
         StartPoint point{};
+        // object only: GameObject entries, so an object that differs per difficulty lists each
+        std::vector<std::uint32_t> objectEntries{};
         // The start also waits until the focus is attackable (no non-attackable, immune-to-players
         // or not-selectable flag): a summoned boss plays an intro that engaging breaks.
         bool attackableFocus = false;
@@ -169,6 +175,7 @@ namespace DcTestDungeonRegistry
 
         bool IsGossip() const { return kind == Kind::Gossip; }
         bool IsTeleport() const { return kind == Kind::Teleport; }
+        bool IsObject() const { return kind == Kind::Object; }
     };
 
     // Row-literal spelling: `AggroStart({32882})` engages the Behemoth instead of the
@@ -187,6 +194,15 @@ namespace DcTestDungeonRegistry
         StartStep s;
         s.kind = StartStep::Kind::Teleport;
         s.point = StartPoint{x, y, z, o};
+        return s;
+    }
+
+    // Row-literal spelling: `ObjectStart({194739})`.
+    inline StartStep ObjectStart(std::vector<std::uint32_t> objectEntries)
+    {
+        StartStep s;
+        s.kind = StartStep::Kind::Object;
+        s.objectEntries = std::move(objectEntries);
         return s;
     }
 
@@ -215,7 +231,7 @@ namespace DcTestDungeonRegistry
         return s;
     }
 
-    // "aggro" / "gossip" / "teleport", for logs and the run record.
+    // "aggro" / "gossip" / "teleport" / "object", for logs and the run record.
     char const* StartStepName(StartStep const& s);
 
     // One write to the fresh instance's script before the first pull. Data: SetData(id, value),
@@ -384,11 +400,12 @@ namespace DcTestDungeonRegistry
     // a row whose success is the focus kill (the rows that re-pull); a clicker
     // achievement, a summoned focus or an engage after the gossip only on a
     // gossip start; preDespawn names no zero, repeated or focus entry; a
-    // first-pull wait, useObjects, a teleport start, engage entries and an
-    // attackable focus only on a row that re-pulls;
+    // first-pull wait, useObjects, a teleport or object start, engage entries
+    // and an attackable focus only on a row that re-pulls;
     // a teleport start names a point other than the drop, an aggro start engages
-    // no zero or repeated entry; preData writes no data twice; on any row, each
-    // comp fits its size and no size has two.
+    // no zero or repeated entry, an object start names objects with no zero or
+    // repeat and only it names any; preData writes no data twice; on any row,
+    // each comp fits its size and no size has two.
     // `rosterEntries`, when given, is the parent map's roster, and every focus
     // entry must be on it, or at least one when the start summons the focus —
     // the harness passes the live roster at Starting, gtests a fixture.

@@ -117,6 +117,32 @@ namespace DcTestDungeonRegistry
             s.summonsFocus = true;
             return s;
         }
+
+        // Kill order: healers, then casters, melee last. Both factions, only the other one's shows up.
+        std::vector<std::uint32_t> FactionChampionsInKillOrder()
+        {
+            namespace T = DcTrialOfTheCrusader;
+            return { T::NPC_HORDE_PALADIN_HOLY,          T::NPC_ALLIANCE_PALADIN_HOLY,
+                     T::NPC_HORDE_PRIEST_DISCIPLINE,     T::NPC_ALLIANCE_PRIEST_DISCIPLINE,
+                     T::NPC_HORDE_SHAMAN_RESTORATION,    T::NPC_ALLIANCE_SHAMAN_RESTORATION,
+                     T::NPC_HORDE_DRUID_RESTORATION,     T::NPC_ALLIANCE_DRUID_RESTORATION,
+                     T::NPC_HORDE_HUNTER,                T::NPC_ALLIANCE_HUNTER,
+                     T::NPC_HORDE_MAGE,                  T::NPC_ALLIANCE_MAGE,
+                     T::NPC_HORDE_WARLOCK,               T::NPC_ALLIANCE_WARLOCK,
+                     T::NPC_HORDE_PRIEST_SHADOW,         T::NPC_ALLIANCE_PRIEST_SHADOW,
+                     T::NPC_HORDE_DRUID_BALANCE,         T::NPC_ALLIANCE_DRUID_BALANCE,
+                     T::NPC_HORDE_ROGUE,                 T::NPC_ALLIANCE_ROGUE,
+                     T::NPC_HORDE_DEATH_KNIGHT,          T::NPC_ALLIANCE_DEATH_KNIGHT,
+                     T::NPC_HORDE_WARRIOR,               T::NPC_ALLIANCE_WARRIOR,
+                     T::NPC_HORDE_PALADIN_RETRIBUTION,   T::NPC_ALLIANCE_PALADIN_RETRIBUTION,
+                     T::NPC_HORDE_SHAMAN_ENHANCEMENT,    T::NPC_ALLIANCE_SHAMAN_ENHANCEMENT };
+        }
+
+        std::vector<DcRosterPick::Need> MimironNeeds()
+        {
+            return { DcRosterPick::NeedClass(CLASS_PALADIN, 1, DcRosterPick::Role::Dps),
+                     DcRosterPick::NeedClass(CLASS_HUNTER, 1) };
+        }
     }
 
     std::vector<Row> const& All()
@@ -342,16 +368,40 @@ namespace DcTestDungeonRegistry
               { Sized(25, 3, 4, {DcRosterPick::NeedClass(CLASS_MAGE, 1)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_MAGE, 1)}) } },
 
+            // Trial of the Crusader: Faction Champions, same drop, and the same wait as the twins past
+            // the Barrett summon Jaraxxus' DONE schedules. The champions jump down by their stands and
+            // idle, released 4s later, until a player comes within 23yd, so the start sets one on the
+            // main tank and the first to engage sends the rest at their nearest player. Focus is in kill
+            // order, so that one is the healer the raid kills first. A wipe despawns the lineup, sets
+            // the encounter FAIL and brings Barrett back; the next pull rolls a new lineup.
+            { "totc-champions",  "Trial of the Crusader: Faction Champions", DcTrialOfTheCrusader::MAP,
+              DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
+              1.571f, 80, "", 0,
+              "totc", FactionChampionsInKillOrder(),
+              BossStateEquals(DcTrialOfTheCrusader::BOSS_FACTION_CHAMPIONS, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              { DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS, DcTrialOfTheCrusader::BOSS_JARAXXUS },
+              EngageAfterGossip(BarrettStageStart(DcTrialOfTheCrusader::NPC_BARRETT_CHAMPIONS,
+                                                  DcTrialOfTheCrusader::MENU_CHAMPIONS,
+                                                  DcTrialOfTheCrusader::MENU_CHAMPIONS_START)),
+              RoomClear::Off,
+              // a dps death knight for Death Grip and Chains of Ice, a mage to counterspell heals. The
+              // paladin and priest the strategy also wants come with every roster's tanks or healers.
+              { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1, DcRosterPick::Role::Dps),
+                                 DcRosterPick::NeedClass(CLASS_MAGE, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1, DcRosterPick::Role::Dps),
+                                 DcRosterPick::NeedClass(CLASS_MAGE, 1)}) },
+              {}, 60 },
+
             // Trial of the Crusader: Twin Val'kyr, same drop. preDone order matters,
             // each DONE moves the stage on. Jaraxxus' DONE ends ~50s later in a
             // Barrett summon: a pick before that gets a second Barrett with his
             // gossip up mid-intro, which ends the bots' staging early.
             // The intro frees the twins ~25s after the gossip, 85yd off and out of their
             // aggro range, and the bots wait on their door stands for a player's pull, so
-            // the start sets Fjola on the main tank. The Faction Champions wait the same way
-            // and are freed together, so the engage fits them as is. Anub'arak needs more: his
-            // flag clears only with a player inside 80yd, and after a wipe no Barrett comes and
-            // he's back only once a player enters the instance.
+            // the start sets Fjola on the main tank. Anub'arak needs more: his flag clears
+            // only with a player inside 80yd, and after a wipe no Barrett comes and he's back
+            // only once a player enters the instance.
             { "totc-twins",      "Trial of the Crusader: Twin Val'kyr", DcTrialOfTheCrusader::MAP,
               DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
               1.571f, 80, "", 0,
@@ -498,6 +548,21 @@ namespace DcTestDungeonRegistry
                                  DcRosterPick::NeedClass(CLASS_MAGE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) },
               { kGuardianLasher, kForestSwarmer } },
 
+            // Ulduar: Mimiron, hard mode. The tank presses his Big Red Button every pull: it arms hard mode
+            // and pulls him onto the presser, and his reset after a wipe clears hard mode and frees the
+            // button. The focus is the Leviathan Mk II, his encounter's credit entry, there all fight.
+            // Nothing in the room aggroes on sight. Dropped 28yd west of the room centre, 39yd inside the
+            // west door that shuts on the pull. The Boomer XP-500s lap a ring outside the doors, 80yd off
+            // the drop at the closest and 8yd above its floor, and only blow up on contact, so they stay.
+            { "uld-mimiron",     "Ulduar: Mimiron",               DcUlduar::MAP, 2717.0f, 2570.7f, 364.31f, 0.0f, 80, "", 0,
+              "uld", { DcUlduar::NPC_LEVIATHAN_MK_II }, BossStateEquals(DcUlduar::BOSS_MIMIRON, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, ObjectStart({ DcUlduar::GO_MIMIRON_BIG_RED_BUTTON }), RoomClear::Off,
+              // hard mode: two paladins for Fire Resistance Aura and, in phase 3, Frost Resistance Aura (a
+              // ret plus the tanks' or healers' one at 10), a hunter to slow Bomb Bots. The ret is also a
+              // non-tank melee, which is all the Magnetic Core carrier has to be.
+              { Sized(25, 2, 4, MimironNeeds()), Sized(10, 2, 2, MimironNeeds()) } },
+
             // Ulduar: Vezax. He never aggroes on sight, the harness sets him on the tank. Dropped 15yd
             // north of his spawn, where the camp forms, and 22yd short of the nearest Twilight pack.
             // Faceless Horrors patrol the hall's flanks and a marked camp member's arc ends beside one,
@@ -619,7 +684,8 @@ namespace DcTestDungeonRegistry
                 row.start.engageAfterGossip || !row.start.clickerAchievements.empty() ||
                 row.clearRoomBeforeBoss != RoomClear::Default ||
                 !row.preDespawn.empty() || row.firstPullAfterS || !row.preData.empty() || !row.useObjects.empty() ||
-                row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus)
+                row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus ||
+                row.start.IsObject() || !row.start.objectEntries.empty())
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
                        "on a row that is not a scenario (no scenarioOf)";
             return "";
@@ -711,10 +777,27 @@ namespace DcTestDungeonRegistry
         if (!row.useObjects.empty() && !SuccessIsKill(row.success))
             return "useObjects needs a row whose success is the focus kill (the rows that re-pull)";
 
-        if ((row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus) &&
+        if ((row.start.IsTeleport() || row.start.IsObject() || !row.start.engageEntries.empty() ||
+             row.start.attackableFocus) &&
             !SuccessIsKill(row.success))
-            return "a teleport start, engage entries and an attackable focus need a row whose success is "
-                   "the focus kill (the rows that re-pull)";
+            return "a teleport or object start, engage entries and an attackable focus need a row whose success "
+                   "is the focus kill (the rows that re-pull)";
+
+        if (row.start.IsObject())
+        {
+            if (row.start.objectEntries.empty())
+                return "an object start names no object";
+            std::set<std::uint32_t> used;
+            for (std::uint32_t entry : row.start.objectEntries)
+            {
+                if (entry == 0)
+                    return "object start entry 0";
+                if (!used.insert(entry).second)
+                    return "duplicate object start entry " + std::to_string(entry);
+            }
+        }
+        else if (!row.start.objectEntries.empty())
+            return "only an object start names objects to use";
 
         if (row.start.IsGossip())
         {
@@ -759,9 +842,14 @@ namespace DcTestDungeonRegistry
         {
             if (!row.start.npcEntries.empty() || !row.start.chains.empty() ||
                 !row.start.clickerAchievements.empty() || row.start.summonsFocus || row.start.engageAfterGossip)
-                return "an aggro or teleport start takes no NPC, option chain, clicker achievement, "
+                return "an aggro, teleport or object start takes no NPC, option chain, clicker achievement, "
                        "summoned focus or engage after the gossip";
-            if (row.start.IsTeleport())
+            if (row.start.IsObject())
+            {
+                if (row.start.point.IsSet() || !row.start.engageEntries.empty())
+                    return "an object start takes no teleport point or engage entries";
+            }
+            else if (row.start.IsTeleport())
             {
                 if (!row.start.point.IsSet())
                     return "a teleport start names no point";
@@ -796,6 +884,8 @@ namespace DcTestDungeonRegistry
                 return "gossip";
             case StartStep::Kind::Teleport:
                 return "teleport";
+            case StartStep::Kind::Object:
+                return "object";
             case StartStep::Kind::Aggro:
                 break;
         }

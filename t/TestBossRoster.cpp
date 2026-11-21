@@ -829,12 +829,13 @@ TEST(BossRosterRegistryTest, TrialOfTheCrusaderAnchorsEachBossOnItsBossStateSlot
         uint32 entry;
         int32 bossId;
     };
-    // Icehowl, Jaraxxus, Eydis: each encounter's kill credit, in stage order
-    Expected const expected[] = {{34797, 0}, {34780, 1}, {34496, 3}};
+    // Icehowl, Jaraxxus, Eydis: each encounter's kill credit, in stage order. The champions are
+    // credited by spell, so their anchor is one of them: the Horde warrior.
+    Expected const expected[] = {{34797, 0}, {34780, 1}, {34453, 2}, {34496, 3}};
     for (uint32 difficulty = 0; difficulty < 4; ++difficulty)
     {
         std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(649, DcDiffKey::Raid(difficulty), {});
-        ASSERT_EQ(out.size(), 3u) << "difficulty " << difficulty;
+        ASSERT_EQ(out.size(), 4u) << "difficulty " << difficulty;
         for (std::size_t i = 0; i < out.size(); ++i)
         {
             DungeonBossInfo const& b = out[i];

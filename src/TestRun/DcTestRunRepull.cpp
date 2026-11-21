@@ -379,7 +379,7 @@ bool DcTestRunJob::RunTeleportStart(std::string* why)
     return true;
 }
 
-bool DcTestRunJob::UseObjects(Player* user, std::string* why)
+bool DcTestRunJob::UseObjects(Player* user, std::vector<uint32> const& entries, std::string* why)
 {
     Map* map = user ? user->GetMap() : nullptr;
     if (!map || !user->IsAlive())
@@ -392,8 +392,7 @@ bool DcTestRunJob::UseObjects(Player* user, std::string* why)
     for (auto const& kv : map->GetGameObjectBySpawnIdStore())
     {
         GameObject* go = kv.second;
-        if (go && go->IsInWorld() &&
-            std::find(_useObjects.begin(), _useObjects.end(), go->GetEntry()) != _useObjects.end())
+        if (go && go->IsInWorld() && std::find(entries.begin(), entries.end(), go->GetEntry()) != entries.end())
         {
             object = go;
             break;
@@ -401,7 +400,7 @@ bool DcTestRunJob::UseObjects(Player* user, std::string* why)
     }
     if (!object)
     {
-        *why = "none of objects " + JoinEntries(_useObjects) + " is on the map";
+        *why = "none of objects " + JoinEntries(entries) + " is on the map";
         return false;
     }
 
@@ -736,7 +735,7 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
     if (s.preStepPending && s.allReady && _pullTracker.phase == DcTestRepull::Phase::Prepare)
     {
         std::string why;
-        if (UseObjects(tank, &why))
+        if (UseObjects(tank, _useObjects, &why))
         {
             _objectsUsed = true;
             s.preStepPending = false;
@@ -774,6 +773,7 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             std::string why;
             bool const started = _start.IsGossip()     ? RunGossipStart(tank, &why)
                                  : _start.IsTeleport() ? RunTeleportStart(&why)
+                                 : _start.IsObject()   ? UseObjects(tank, _start.objectEntries, &why)
                                                        : EngageFocus(tank, &why) != nullptr;
             if (!started)
             {

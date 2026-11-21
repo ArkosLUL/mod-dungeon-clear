@@ -509,8 +509,9 @@ private:
     bool RunGossipStart(Player* leader, std::string* why);
     // sends every member to the start's point; false (with why) while one can't be moved
     bool RunTeleportStart(std::string* why);
-    // the row's once-per-run object use by `user`; false (with why) until it ran, retried next step
-    bool UseObjects(Player* user, std::string* why);
+    // `user` uses the first of `entries` on the map, the row's once-per-run use or an object start;
+    // false (with why) until it ran, retried next step
+    bool UseObjects(Player* user, std::vector<uint32> const& entries, std::string* why);
     void OpenBossPull(uint32 mask);
     void CloseBossPull(std::string const& outcome, uint64 endMs);
 
