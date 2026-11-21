@@ -29,6 +29,8 @@ void RegisterTrialOfTheCrusaderRoster(std::vector<BossRosterPatch>& t)
     p.mapId = T::MAP;
     p.add.push_back(anchor(T::NPC_ICEHOWL, "Northrend Beasts", T::BOSS_NORTHREND_BEASTS));
     p.add.push_back(anchor(T::NPC_JARAXXUS, "Lord Jaraxxus", T::BOSS_JARAXXUS));
+    // credited by spell on a random lineup, so one champion entry stands in for all of them
+    p.add.push_back(anchor(T::NPC_HORDE_WARRIOR, "Faction Champions", T::BOSS_FACTION_CHAMPIONS));
     p.add.push_back(anchor(T::NPC_EYDIS, "Twin Val'kyr", T::BOSS_TWIN_VALKYR));
     t.push_back(std::move(p));
 }

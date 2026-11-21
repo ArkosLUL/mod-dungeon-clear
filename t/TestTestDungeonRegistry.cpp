@@ -1422,3 +1422,65 @@ TEST(DcTestDungeonRegistryTest, AnObjectStartIsValidated)
     plain.start.objectEntries = {194739};
     EXPECT_NE(ValidateScenario(plain, rows), "");
 }
+
+// ---- Faction Champions and Mimiron ------------------------------------------------------
+
+TEST(DcTestDungeonRegistryTest, FactionChampionsScenarioRow)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* champions = Find("totc-champions");
+    ASSERT_NE(champions, nullptr);
+    EXPECT_STREQ(champions->scenarioOf, "totc");
+    EXPECT_EQ(champions->mapId, 649u);
+    EXPECT_NEAR(champions->x, 559.1528f, 0.01f);
+    EXPECT_NEAR(champions->y, 90.55729f, 0.01f);
+    EXPECT_EQ(R::DescribePredicate(champions->success), "bossState(2)==3");
+    EXPECT_EQ(champions->preDone, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_EQ(champions->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(champions->clearRoomBeforeBoss, R::RoomClear::Off);
+    EXPECT_TRUE(champions->preDespawn.empty());
+
+    // Barrett 35766 on every difficulty: option 0 on a first pull, 1 once the champions read FAIL
+    ASSERT_TRUE(champions->start.IsGossip());
+    EXPECT_EQ(champions->start.npcEntries, (std::vector<std::uint32_t>{35766}));
+    ASSERT_EQ(champions->start.chains.size(), 2u);
+    EXPECT_TRUE(ChainIs(champions->start.chains[0], {{10678, 0}, {10687, 0}}));
+    EXPECT_TRUE(ChainIs(champions->start.chains[1], {{10678, 1}, {10687, 1}}));
+    EXPECT_TRUE(champions->start.clickerAchievements.empty());
+    EXPECT_TRUE(champions->start.summonsFocus);
+    // they idle after their release until a player's pull
+    EXPECT_TRUE(champions->start.engageAfterGossip);
+    // past the Barrett summon Jaraxxus' DONE schedules ~50s in
+    EXPECT_GT(champions->firstPullAfterS, 51u);
+
+    // all 28, both factions; the engage takes the first one up, so a healer leads
+    ASSERT_EQ(champions->focusEntries.size(), 28u);
+    std::set<std::uint32_t> const healers = {34465, 34466, 34470, 34469, 34445, 34447, 34444, 34459};
+    for (std::size_t i = 0; i < champions->focusEntries.size(); ++i)
+        EXPECT_EQ(healers.count(champions->focusEntries[i]) == 1, i < 8) << i;
+    // Holy Paladin first on either side
+    EXPECT_EQ(champions->focusEntries[0], 34445u);
+    EXPECT_EQ(champions->focusEntries[1], 34465u);
+
+    // the roster patch anchors the encounter on the Horde warrior, one of the focus entries
+    std::vector<std::uint32_t> const roster = {34797, 34780, 34453, 34496};
+    EXPECT_EQ(ValidateScenario(*champions, All(), &roster), "");
+    std::vector<std::uint32_t> const withoutChampions = {34797, 34780, 34496};
+    EXPECT_NE(ValidateScenario(*champions, All(), &withoutChampions), "");
+
+    DcRosterPick::Comp const* c25 = DcRosterPick::CompFor(champions->comps, 25);
+    DcRosterPick::Comp const* c10 = DcRosterPick::CompFor(champions->comps, 10);
+    ASSERT_NE(c25, nullptr);
+    ASSERT_NE(c10, nullptr);
+    EXPECT_EQ(c25->healers, 4u);
+    EXPECT_EQ(c10->healers, 2u);
+    // a dps death knight (class 6) and a mage (8)
+    for (DcRosterPick::Comp const* c : {c25, c10})
+    {
+        EXPECT_EQ(c->tanks, 2u);
+        ASSERT_EQ(c->needs.size(), 2u);
+        EXPECT_EQ(c->needs[0].classId, 6u);
+        EXPECT_EQ(c->needs[0].role, DcRosterPick::Role::Dps);
+        EXPECT_EQ(c->needs[1].classId, 8u);
+    }
+}

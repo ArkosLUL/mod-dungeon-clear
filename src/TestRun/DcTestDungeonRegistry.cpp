@@ -117,6 +117,26 @@ namespace DcTestDungeonRegistry
             s.summonsFocus = true;
             return s;
         }
+
+        // Kill order: healers, then casters, melee last. Both factions, only the other one's shows up.
+        std::vector<std::uint32_t> FactionChampionsInKillOrder()
+        {
+            namespace T = DcTrialOfTheCrusader;
+            return { T::NPC_HORDE_PALADIN_HOLY,          T::NPC_ALLIANCE_PALADIN_HOLY,
+                     T::NPC_HORDE_PRIEST_DISCIPLINE,     T::NPC_ALLIANCE_PRIEST_DISCIPLINE,
+                     T::NPC_HORDE_SHAMAN_RESTORATION,    T::NPC_ALLIANCE_SHAMAN_RESTORATION,
+                     T::NPC_HORDE_DRUID_RESTORATION,     T::NPC_ALLIANCE_DRUID_RESTORATION,
+                     T::NPC_HORDE_HUNTER,                T::NPC_ALLIANCE_HUNTER,
+                     T::NPC_HORDE_MAGE,                  T::NPC_ALLIANCE_MAGE,
+                     T::NPC_HORDE_WARLOCK,               T::NPC_ALLIANCE_WARLOCK,
+                     T::NPC_HORDE_PRIEST_SHADOW,         T::NPC_ALLIANCE_PRIEST_SHADOW,
+                     T::NPC_HORDE_DRUID_BALANCE,         T::NPC_ALLIANCE_DRUID_BALANCE,
+                     T::NPC_HORDE_ROGUE,                 T::NPC_ALLIANCE_ROGUE,
+                     T::NPC_HORDE_DEATH_KNIGHT,          T::NPC_ALLIANCE_DEATH_KNIGHT,
+                     T::NPC_HORDE_WARRIOR,               T::NPC_ALLIANCE_WARRIOR,
+                     T::NPC_HORDE_PALADIN_RETRIBUTION,   T::NPC_ALLIANCE_PALADIN_RETRIBUTION,
+                     T::NPC_HORDE_SHAMAN_ENHANCEMENT,    T::NPC_ALLIANCE_SHAMAN_ENHANCEMENT };
+        }
     }
 
     std::vector<Row> const& All()
@@ -341,6 +361,31 @@ namespace DcTestDungeonRegistry
               // Spellsteal takes his Nether Power stacks
               { Sized(25, 3, 4, {DcRosterPick::NeedClass(CLASS_MAGE, 1)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_MAGE, 1)}) } },
+
+            // Trial of the Crusader: Faction Champions, same drop, and the same wait as the twins past
+            // the Barrett summon Jaraxxus' DONE schedules. The champions jump down by their stands and
+            // idle, released 4s later, until a player comes within 23yd, so the start sets one on the
+            // main tank and the first to engage sends the rest at their nearest player. Focus is in kill
+            // order, so that one is the healer the raid kills first. A wipe despawns the lineup, sets
+            // the encounter FAIL and brings Barrett back; the next pull rolls a new lineup.
+            { "totc-champions",  "Trial of the Crusader: Faction Champions", DcTrialOfTheCrusader::MAP,
+              DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
+              1.571f, 80, "", 0,
+              "totc", FactionChampionsInKillOrder(),
+              BossStateEquals(DcTrialOfTheCrusader::BOSS_FACTION_CHAMPIONS, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              { DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS, DcTrialOfTheCrusader::BOSS_JARAXXUS },
+              EngageAfterGossip(BarrettStageStart(DcTrialOfTheCrusader::NPC_BARRETT_CHAMPIONS,
+                                                  DcTrialOfTheCrusader::MENU_CHAMPIONS,
+                                                  DcTrialOfTheCrusader::MENU_CHAMPIONS_START)),
+              RoomClear::Off,
+              // a dps death knight for Death Grip and Chains of Ice, a mage to counterspell heals. The
+              // paladin and priest the strategy also wants come with every roster's tanks or healers.
+              { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1, DcRosterPick::Role::Dps),
+                                 DcRosterPick::NeedClass(CLASS_MAGE, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1, DcRosterPick::Role::Dps),
+                                 DcRosterPick::NeedClass(CLASS_MAGE, 1)}) },
+              {}, 60 },
 
             // Trial of the Crusader: Twin Val'kyr, same drop. preDone order matters,
             // each DONE moves the stage on. Jaraxxus' DONE ends ~50s later in a

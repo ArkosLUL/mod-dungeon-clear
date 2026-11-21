@@ -5886,23 +5886,58 @@ namespace DcTrialOfTheCrusader
     constexpr uint32 NPC_FJOLA      = 34497;  // Lightbane
     constexpr uint32 NPC_EYDIS      = 34496;  // Darkbane, the encounter's kill credit
 
+    // Faction Champions: the raid fights the other faction's, a random lineup per pull, and the
+    // encounter is credited by spell. Same entries on every difficulty.
+    constexpr uint32 NPC_ALLIANCE_PALADIN_HOLY        = 34465;
+    constexpr uint32 NPC_ALLIANCE_PRIEST_DISCIPLINE   = 34466;
+    constexpr uint32 NPC_ALLIANCE_SHAMAN_RESTORATION  = 34470;
+    constexpr uint32 NPC_ALLIANCE_DRUID_RESTORATION   = 34469;
+    constexpr uint32 NPC_ALLIANCE_HUNTER              = 34467;
+    constexpr uint32 NPC_ALLIANCE_MAGE                = 34468;
+    constexpr uint32 NPC_ALLIANCE_WARLOCK             = 34474;
+    constexpr uint32 NPC_ALLIANCE_PRIEST_SHADOW       = 34473;
+    constexpr uint32 NPC_ALLIANCE_DRUID_BALANCE       = 34460;
+    constexpr uint32 NPC_ALLIANCE_ROGUE               = 34472;
+    constexpr uint32 NPC_ALLIANCE_DEATH_KNIGHT        = 34461;
+    constexpr uint32 NPC_ALLIANCE_WARRIOR             = 34475;
+    constexpr uint32 NPC_ALLIANCE_PALADIN_RETRIBUTION = 34471;
+    constexpr uint32 NPC_ALLIANCE_SHAMAN_ENHANCEMENT  = 34463;
+    constexpr uint32 NPC_HORDE_PALADIN_HOLY           = 34445;
+    constexpr uint32 NPC_HORDE_PRIEST_DISCIPLINE      = 34447;
+    constexpr uint32 NPC_HORDE_SHAMAN_RESTORATION     = 34444;
+    constexpr uint32 NPC_HORDE_DRUID_RESTORATION      = 34459;
+    constexpr uint32 NPC_HORDE_HUNTER                 = 34448;
+    constexpr uint32 NPC_HORDE_MAGE                   = 34449;
+    constexpr uint32 NPC_HORDE_WARLOCK                = 34450;
+    constexpr uint32 NPC_HORDE_PRIEST_SHADOW          = 34441;
+    constexpr uint32 NPC_HORDE_DRUID_BALANCE          = 34451;
+    constexpr uint32 NPC_HORDE_ROGUE                  = 34454;
+    constexpr uint32 NPC_HORDE_DEATH_KNIGHT           = 34458;
+    constexpr uint32 NPC_HORDE_WARRIOR                = 34453;
+    constexpr uint32 NPC_HORDE_PALADIN_RETRIBUTION    = 34456;
+    constexpr uint32 NPC_HORDE_SHAMAN_ENHANCEMENT     = 34455;
+
     // Barrett Ramsey, summoned per stage on Locs[LOC_BARRETT]. One entry per stage, the
     // Beasts' also per difficulty.
     constexpr uint32 NPC_BARRETT_BEASTS    = 34816;
     constexpr uint32 NPC_BARRETT_BEASTS_HC = 35909;
     constexpr uint32 NPC_BARRETT_JARAXXUS  = 35035;
+    constexpr uint32 NPC_BARRETT_CHAMPIONS = 35766;
     constexpr uint32 NPC_BARRETT_VALKYR    = 35770;
     constexpr float BARRETT_X = 559.1528f, BARRETT_Y = 90.55729f, BARRETT_Z = 395.2734f;
 
     // His gossip_menu ids. Normal: 10599 -> 10600. Heroic: 10704 -> 10706 -> 10600
-    // on a first pull, 10704 -> 10600 on a retry. Jaraxxus and the Val'kyr are two
-    // menus each, option 0 on a first pull and 1 once the stage's boss reads FAIL.
+    // on a first pull, 10704 -> 10600 on a retry. Jaraxxus, the champions and the
+    // Val'kyr are two menus each, option 0 on a first pull and 1 once the stage's
+    // boss reads FAIL, on every difficulty.
     constexpr uint32 MENU_BEASTS          = 10599;
     constexpr uint32 MENU_BEASTS_HC       = 10704;
     constexpr uint32 MENU_BEASTS_HC_FIRST = 10706;
     constexpr uint32 MENU_BEASTS_START    = 10600;
     constexpr uint32 MENU_JARAXXUS        = 10609;
     constexpr uint32 MENU_JARAXXUS_START  = 10610;
+    constexpr uint32 MENU_CHAMPIONS       = 10678;
+    constexpr uint32 MENU_CHAMPIONS_START = 10687;
     constexpr uint32 MENU_VALKYR          = 10679;
     constexpr uint32 MENU_VALKYR_START    = 10688;
 
@@ -6084,7 +6119,7 @@ void RegisterOculusRoster(std::vector<BossRosterPatch>& t);
 // with the event anchors that summon them. See KarazhanEvents.cpp.
 void RegisterKarazhanRoster(std::vector<BossRosterPatch>& t);
 // Trial of the Crusader (649) — every boss is a script summon, so the derived list
-// is empty and `dc on` refuses the map. Adds the Northrend Beasts.
+// is empty and `dc on` refuses the map. Adds a boss-state anchor per stage up to the Val'kyr.
 void RegisterTrialOfTheCrusaderRoster(std::vector<BossRosterPatch>& t);
 // Ulduar (603): adds the Assembly of Iron and Hodir, credited by spell, which
 // BossSpawnIndex drops.
