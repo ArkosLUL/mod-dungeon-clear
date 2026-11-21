@@ -215,15 +215,16 @@ namespace
         return out;
     }
 
-    // re-equips a snapshot the way InitEquipment equips: fresh items, random suffix applied after
+    // re-equips a snapshot the way InitEquipment equips: fresh items, random suffix applied after.
+    // No CanEquipNewItem gate: it refuses while the bot casts, is stunned or fights, and the
+    // snapshot is a set the bot wore a few ticks ago, so a self-buff would leave it naked
     void RestoreGear(Player* bot, std::vector<Job::SavedItem> const& items)
     {
+        bot->InterruptNonMeleeSpells(true);
         DcBotProvisioning::StripEquipment(bot);
         for (Job::SavedItem const& s : items)
         {
-            uint16 dest = 0;
-            if (bot->CanEquipNewItem(s.slot, dest, s.entry, false) != EQUIP_ERR_OK)
-                continue;
+            uint16 const dest = (INVENTORY_SLOT_BAG_0 << 8) | s.slot;
             Item* item = bot->EquipNewItem(dest, s.entry, true);
             if (item && s.randomProp)
             {
@@ -472,7 +473,16 @@ namespace
     void FinishItem(Job& j, Job::Item& it, Player* bot)
     {
         if (!it.search.LastIsBest())
+        {
             RestoreGear(bot, it.best);
+            float const restored = DcBotProvisioning::AverageItemLevel(bot);
+            if (restored + 1.f < it.search.bestAvg)
+            {
+                FailItem(j, it, Acore::StringFormat("best roll restored at average ilvl {:.1f}, rolled {:.1f}",
+                                                    restored, it.search.bestAvg));
+                return;
+            }
+        }
         DcProgressionTier::Hold(bot, static_cast<uint8>(j.rec.tier));
 
         PlayerbotFactory factory(bot, bot->GetLevel(), j.rec.quality, GearLimit(it.search.bestCap, j.rec.quality));
