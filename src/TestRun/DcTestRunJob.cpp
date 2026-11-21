@@ -1258,23 +1258,25 @@ void DcTestRunJob::UnbindFromMap() const
 {
     // Guid-keyed and offline-safe, which is why the teardown copy can run after
     // the party has logged out.
+    //
+    // Raid saves are PERMANENT once a boss dies (non-resettable; "reset all
+    // instances" skips raids), so one leaked bind poisons every later run of
+    // the map for that character. The two raid-only difficulty values are
+    // covered as well; raw 0/1 are already covered by the dungeon pair.
+    static constexpr Difficulty kDifficulties[] = {DUNGEON_DIFFICULTY_NORMAL, DUNGEON_DIFFICULTY_HEROIC,
+                                                   RAID_DIFFICULTY_10MAN_HEROIC, RAID_DIFFICULTY_25MAN_HEROIC};
     for (Slot const& slot : _slots)
     {
         if (!slot.guid)
             continue;
-        sInstanceSaveMgr->PlayerUnbindInstance(slot.guid, _mapId, DUNGEON_DIFFICULTY_NORMAL,
-                                               /*deleteFromDB*/ true);
-        sInstanceSaveMgr->PlayerUnbindInstance(slot.guid, _mapId, DUNGEON_DIFFICULTY_HEROIC,
-                                               /*deleteFromDB*/ true);
-        // Raid saves are PERMANENT once a boss dies (non-resettable; "reset all
-        // instances" skips raids), so one leaked bind poisons every later run
-        // of the map for that character. Cover the two raid-only difficulty
-        // values as well — raw 0/1 are already covered by the dungeon pair —
-        // deleteFromDB both. No-ops for maps/difficulties with no bind.
-        sInstanceSaveMgr->PlayerUnbindInstance(slot.guid, _mapId, RAID_DIFFICULTY_10MAN_HEROIC,
-                                               /*deleteFromDB*/ true);
-        sInstanceSaveMgr->PlayerUnbindInstance(slot.guid, _mapId, RAID_DIFFICULTY_25MAN_HEROIC,
-                                               /*deleteFromDB*/ true);
+        for (Difficulty difficulty : kDifficulties)
+        {
+            // PlayerUnbindInstance dereferences the guid's bind storage without
+            // a null check, and a guid whose binds were never loaded has none.
+            BoundInstancesMap const& binds = sInstanceSaveMgr->PlayerGetBoundInstances(slot.guid, difficulty);
+            if (binds.find(_mapId) != binds.end())
+                sInstanceSaveMgr->PlayerUnbindInstance(slot.guid, _mapId, difficulty, /*deleteFromDB*/ true);
+        }
     }
 }
 
