@@ -49,6 +49,14 @@ namespace
     {
         return mgr.CanEquipArmor(clazz, level, proto);
     }
+
+    // Some playerbots branches keep RollUniqueCheck file-local, so the module carries its own.
+    bool DcRollUniqueCheck(ItemTemplate const* proto, Player* bot)
+    {
+        return proto && bot &&
+               (proto->HasFlag(ITEM_FLAG_UNIQUE_EQUIPPABLE) || proto->MaxCount == 1) &&
+               bot->GetItemCount(proto->ItemId, true) > 0;
+    }
 }
 
 bool DcLootRoll::IsVotablePendingRoll(Roll const* roll, Player* bot)
@@ -148,7 +156,7 @@ bool DungeonClearBetterLootRollAction::Execute(Event event)
         // Same post-processing as stock LootRollAction::Execute.
         if (vote == NEED)
         {
-            if (DC_PB_CONFIG(LootNeedRollLevel, lootNeedRollLevel) == 0 || RollUniqueCheck(proto, bot))
+            if (DC_PB_CONFIG(LootNeedRollLevel, lootNeedRollLevel) == 0 || DcRollUniqueCheck(proto, bot))
                 vote = PASS;
             else if (DC_PB_CONFIG(LootNeedRollLevel, lootNeedRollLevel) == 1)
                 vote = GREED;
