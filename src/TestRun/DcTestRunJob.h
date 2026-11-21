@@ -7,6 +7,7 @@
 #define _PLAYERBOT_DCTESTRUNJOB_H
 
 #include <atomic>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -469,6 +470,9 @@ private:
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
     std::string _lastStartWhy;   // logged once per distinct reason
+    std::deque<ObjectGuid> _refreshQueue;  // members the open refresh has yet to reach
+    DcTestRepull::RefreshTally _refreshTally;
+    uint64 _refreshStartMs = 0;  // steady-clock ms the open refresh was queued
 
     void TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::Observation& obs);
     DcTestRepull::Sample SampleRepull(Player* anchor, uint32 mask) const;
@@ -484,7 +488,12 @@ private:
     // an aggro start: false (with why) until a living focus creature can be set on the tank
     bool EngageFocus(Player* tank, std::string* why);
     void ReviveAtDropPoint(Player* tank);
-    void RefreshParty();
+    void QueueRefresh();
+    // every world tick: refreshes the next queued member once the realm-wide pacer allows
+    void TickRefresh();
+    void RefreshMember(Player* bot, Player* gm);
+    void DropRefresh(char const* why);
+    void LogRefreshDone() const;
     // false (with why) until the NPC is in reach and offers a chain, retried next step
     bool RunGossipStart(Player* leader, std::string* why);
     void OpenBossPull(uint32 mask);

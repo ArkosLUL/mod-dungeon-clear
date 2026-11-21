@@ -191,8 +191,11 @@ a raid refuses `heroic`.
 A raid scenario of one boss pulls that boss again and again in the same
 instance: after a wipe the raid is revived at the drop point, refreshed
 (`maintenance`, cooldowns, health and mana, pets) and sent in again once the
-boss is back home, until the kill or `pulls=N` pulls (default 3). The run record
-lists every pull with its start and end time.
+boss is back home, until the kill or `pulls=N` pulls (default 3). The refresh
+goes one member at a time, spaced so it never holds more than a quarter of the
+world thread from the other raids on the realm, and the raid gets 30 s to rebuff
+after the last member. The run record lists every pull with its start and end
+time.
 For runs that must field the same characters every time, a roster pool is a
 fixed set of characters on their own `dcroster<pool><n>` accounts, listed in a
 template (`conf/roster/dc_roster_demo.conf`), created, levelled, specced and
