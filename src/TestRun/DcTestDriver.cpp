@@ -43,6 +43,9 @@ namespace DcTestDriver
         std::string _provisionRefusal;  // replayed, so the retry keeps the real reason
         bool _awaitingFlush = false;
         uint32 _flushProbedAt = 0;  // getMSTime() of the last "is it there yet" probe
+        // Cores that queue the account INSERT make the read-back right after
+        // CreateAccount miss; that is a wait, not a refusal to latch.
+        bool _accountInFlight = false;
 
         std::string ConfName()
         {
@@ -166,8 +169,9 @@ namespace DcTestDriver
                 accountId = AccountMgr::GetId(account);
                 if (!accountId)
                 {
+                    _accountInFlight = true;
                     *why = "created the test driver account '" + account +
-                           "' but cannot read it back — " + ManualSetup(name);
+                           "', waiting for it to reach the database";
                     return false;
                 }
                 LOG_INFO("playerbots.dungeonclear",
@@ -281,6 +285,15 @@ namespace DcTestDriver
             std::string provisionWhy;
             if (!TryProvision(name, &provisionWhy))
             {
+                if (_accountInFlight)
+                {
+                    _accountInFlight = false;
+                    _provisionTried = false;
+                    if (why)
+                        *why = provisionWhy;
+                    return Readiness::PendingLogin;
+                }
+
                 LOG_WARN("playerbots.dungeonclear", "TESTDRIVER {}", provisionWhy);
                 _provisionRefusal = provisionWhy;
                 if (why)
