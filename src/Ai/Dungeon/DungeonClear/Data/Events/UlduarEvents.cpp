@@ -28,5 +28,8 @@ void RegisterUlduarRoster(std::vector<BossRosterPatch>& t)
     p.add.push_back(MakeBossWithBit(U::NPC_BRUNDIR, U::MAP, "Stormcaller Brundir", 1567.86f, 129.128f, 427.268f,
                                     U::BOSS_ASSEMBLY));
     p.add.push_back(MakeBossWithBit(U::NPC_HODIR, U::MAP, "Hodir", 2000.85f, -204.335f, 432.758f, U::BOSS_HODIR));
+
+    // Freya is credited by spell 65074 too
+    p.add.push_back(MakeBossWithBit(U::NPC_FREYA, U::MAP, "Freya", 2338.46f, -52.3255f, 425.552f, U::BOSS_FREYA));
     t.push_back(std::move(p));
 }

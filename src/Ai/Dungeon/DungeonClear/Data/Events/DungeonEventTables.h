@@ -5942,6 +5942,12 @@ namespace DcUlduar
     constexpr uint32 NPC_STORM_TEMPERED_KEEPER_2 = 33722;
 
     constexpr uint32 NPC_HODIR = 32845;  // credited by spell, he never dies
+
+    constexpr uint32 BOSS_FREYA = 9;
+    constexpr uint32 NPC_FREYA  = 32906;  // credited by spell 65074, she never dies
+
+    constexpr uint32 BOSS_VEZAX = 11;
+    constexpr uint32 NPC_VEZAX  = 33271;
 }
 
 // --- roster patches (one appender per dungeon that corrects the boss list) -

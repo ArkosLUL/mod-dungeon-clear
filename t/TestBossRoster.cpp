@@ -860,7 +860,7 @@ TEST(BossRosterRegistryTest, UlduarAddsItsSpellCreditedEncountersOnTheirDbcBits)
     for (uint32 difficulty = 0; difficulty < 2; ++difficulty)
     {
         std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(603, DcDiffKey::Raid(difficulty), base);
-        ASSERT_EQ(out.size(), 7u) << "difficulty " << difficulty;
+        ASSERT_EQ(out.size(), 8u) << "difficulty " << difficulty;
         // Steelbreaker, Molgeim and Brundir share the Assembly of Iron's bit 4, Hodir has 7
         for (uint32 entry : {32867u, 32927u, 32857u, 32845u})
         {
@@ -878,6 +878,11 @@ TEST(BossRosterRegistryTest, UlduarAddsItsSpellCreditedEncountersOnTheirDbcBits)
         EXPECT_EQ(out[4].entry, 32930u);
         EXPECT_EQ(out[5].entry, 33515u);
         EXPECT_EQ(out[6].entry, 32845u);
+        // Freya is spell-credited too, on bit 9 after Hodir
+        EXPECT_EQ(out[7].entry, 32906u);
+        EXPECT_EQ(out[7].kind, DungeonAnchorKind::Boss);
+        EXPECT_EQ(out[7].encounterIndex, 9u);
+        EXPECT_EQ(out[7].doneBossStateIndex, -1);
     }
 }
 

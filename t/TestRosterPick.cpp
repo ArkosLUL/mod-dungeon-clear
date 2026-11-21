@@ -116,16 +116,22 @@ TEST(DcRosterPick, RoleLimitedNeed)
 TEST(DcRosterPick, MainTankGoesFirst)
 {
     Comp comp = C(2, 2);
-    comp.mainTank = NeedClass(kDeathKnight, 1);
+    comp.mainTank = {NeedClass(kDeathKnight, 1)};
     std::vector<std::size_t> const got = Picked(Pick(Pool(), comp, 10));
     ASSERT_FALSE(got.empty());
     EXPECT_EQ(got[0], 1u);
     EXPECT_EQ(got[1], 0u);
 
-    comp.mainTank = NeedClass(kWarrior, 1);  // the fury warrior is no tank
+    comp.mainTank = {NeedClass(kWarrior, 1)};  // the fury warrior is no tank
     Result const none = Pick(Pool(), comp, 10);
     EXPECT_FALSE(none.ok);
     EXPECT_NE(none.err.find("main tank"), std::string::npos) << none.err;
+
+    // a pool without the first choice falls through to the next one that has a tank
+    comp.mainTank = {NeedClass(kWarrior, 1), NeedClass(kDeathKnight, 1)};
+    std::vector<std::size_t> const fallback = Picked(Pick(Pool(), comp, 10));
+    ASSERT_FALSE(fallback.empty());
+    EXPECT_EQ(fallback[0], 1u);
 }
 
 TEST(DcRosterPick, UnusableMembersAreSkipped)
@@ -171,7 +177,7 @@ TEST(DcRosterPick, ValidateComp)
     EXPECT_NE(ValidateComp(C(2, 3, {NeedClass(kDeathKnight, 3, Role::Tank)}), 10), "");
     EXPECT_NE(ValidateComp(C(2, 3, {NeedClass(10, 1)}), 10), "");  // no class 10
     Comp noTanks = C(0, 3);
-    noTanks.mainTank = NeedClass(kPaladin, 1);
+    noTanks.mainTank = {NeedClass(kPaladin, 1)};
     EXPECT_NE(ValidateComp(noTanks, 10), "");
     EXPECT_NE(ValidateComp(C(1, 1), 0), "");
 }

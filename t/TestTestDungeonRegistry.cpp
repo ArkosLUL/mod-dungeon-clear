@@ -1016,6 +1016,98 @@ TEST(DcTestDungeonRegistryTest, RazorscaleAssemblyAuriayaAndHodirScenarioRows)
     }
 }
 
+TEST(DcTestDungeonRegistryTest, FreyaAndVezaxScenarioRows)
+{
+    Row const* freya = Find("uld-freya");
+    Row const* vezax = Find("uld-vezax");
+    ASSERT_NE(freya, nullptr);
+    ASSERT_NE(vezax, nullptr);
+    for (Row const* row : {freya, vezax})
+    {
+        EXPECT_STREQ(row->scenarioOf, "uld");
+        EXPECT_EQ(row->mapId, 603u);
+        EXPECT_TRUE(DcTestDungeonRegistry::SuccessIsKill(row->success));
+        EXPECT_FALSE(row->start.IsGossip());
+        EXPECT_TRUE(row->preDone.empty());
+        EXPECT_EQ(row->firstPullAfterS, 0u);
+        EXPECT_EQ(row->overallTimeoutS, DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS);
+        EXPECT_EQ(row->clearRoomBeforeBoss, DcTestDungeonRegistry::RoomClear::Off);
+    }
+
+    EXPECT_EQ(freya->focusEntries, (std::vector<std::uint32_t>{32906}));
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(freya->success), "bossState(9)==3");
+    EXPECT_EQ(freya->preDespawn, (std::vector<std::uint32_t>{33430, 33431}));
+    // her patrol legs: the drop stays well out of her aggro, which is about 17yd
+    std::vector<std::pair<float, float>> const path = {
+        {2338.46f, -52.3255f}, {2327.02f, -69.6158f}, {2303.44f, -90.4726f}, {2333.0f, -57.6831f},
+        {2342.89f, -46.9514f}, {2397.74f, -42.1693f}, {2409.76f, -74.4735f}, {2400.14f, -96.7861f},
+        {2397.64f, -46.4373f}, {2358.94f, -41.1169f}, {2349.04f, -40.7049f}, {2359.69f, -40.2757f}};
+    for (auto const& [x, y] : path)
+        EXPECT_GT(std::hypot(freya->x - x, freya->y - y), 30.0f);
+    // the Elders stay far from the drop, so nothing pulls them before Freya does
+    for (auto const& [x, y] : {std::pair{2387.63f, -179.109f}, std::pair{2199.53f, -88.9684f},
+                               std::pair{2385.09f, 131.341f}})
+        EXPECT_GT(std::hypot(freya->x - x, freya->y - y), 100.0f);
+
+    EXPECT_EQ(vezax->focusEntries, (std::vector<std::uint32_t>{33271}));
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(vezax->success), "bossState(11)==3");
+    EXPECT_EQ(vezax->preDespawn,
+              (std::vector<std::uint32_t>{33772, 33818, 33819, 33820, 33822, 33823, 33824, 33838}));
+    // inside the hall: north of his door (y 31.5), on the floor he is tanked on
+    EXPECT_GT(vezax->y, 31.5f);
+    EXPECT_NEAR(vezax->z, 342.4f, 0.5f);
+    // short of the nearest Twilight spawn (a 25-man Guardian), inside the camp's inner radius
+    EXPECT_GT(std::hypot(vezax->x - 1850.5469f, vezax->y - 118.33334f), 20.0f);
+    EXPECT_GT(std::hypot(vezax->x - 1837.0955f, vezax->y - 117.03646f), 20.0f);
+    EXPECT_LT(std::hypot(vezax->x - 1852.78f, vezax->y - 81.3856f), 24.5f);
+
+    // Freya is spell-credited, so only the roster patch puts her on the map's roster
+    std::vector<std::uint32_t> const roster = {32906, 33271};
+    for (Row const* row : {freya, vezax})
+        EXPECT_EQ(ValidateScenario(*row, All(), &roster), "") << row->token;
+    std::vector<std::uint32_t> const derivedOnly = {33271};
+    EXPECT_NE(ValidateScenario(*freya, All(), &derivedOnly), "");
+
+    DcRosterPick::Comp const* f25 = DcRosterPick::CompFor(freya->comps, 25);
+    DcRosterPick::Comp const* f10 = DcRosterPick::CompFor(freya->comps, 10);
+    DcRosterPick::Comp const* v25 = DcRosterPick::CompFor(vezax->comps, 25);
+    DcRosterPick::Comp const* v10 = DcRosterPick::CompFor(vezax->comps, 10);
+    ASSERT_NE(f25, nullptr);
+    ASSERT_NE(f10, nullptr);
+    ASSERT_NE(v25, nullptr);
+    ASSERT_NE(v10, nullptr);
+    for (DcRosterPick::Comp const* c : {f25, v25})
+    {
+        EXPECT_EQ(c->tanks, 2u);
+        EXPECT_EQ(c->healers, 4u);
+    }
+    for (DcRosterPick::Comp const* c : {f10, v10})
+    {
+        EXPECT_EQ(c->tanks, 2u);
+        EXPECT_EQ(c->healers, 2u);
+    }
+    // two dps death knights (class 6), a mage (8) and a hunter (3)
+    for (DcRosterPick::Comp const* c : {f25, f10})
+    {
+        EXPECT_TRUE(c->mainTank.empty());
+        ASSERT_EQ(c->needs.size(), 3u);
+        EXPECT_EQ(c->needs[0].classId, 6u);
+        EXPECT_EQ(c->needs[0].count, 2u);
+        EXPECT_EQ(c->needs[0].role, DcRosterPick::Role::Dps);
+        EXPECT_EQ(c->needs[1].classId, 8u);
+        EXPECT_EQ(c->needs[2].classId, 3u);
+    }
+    // no mana bar to run dry under Aura of Despair: a death knight (6), else a warrior (1) or a bear (11)
+    for (DcRosterPick::Comp const* c : {v25, v10})
+    {
+        EXPECT_TRUE(c->needs.empty());
+        ASSERT_EQ(c->mainTank.size(), 3u);
+        EXPECT_EQ(c->mainTank[0].classId, 6u);
+        EXPECT_EQ(c->mainTank[1].classId, 1u);
+        EXPECT_EQ(c->mainTank[2].classId, 11u);
+    }
+}
+
 TEST(DcTestDungeonRegistryTest, ScenarioSidecarShape)
 {
     // The fragment the Test Deck's catalogue parses (GET /api/testdungeons).
