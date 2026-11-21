@@ -138,9 +138,8 @@ namespace DcTestDungeonRegistry
         // granted to the clicker before the gossip when it lacks them, for an
         // option gated on an achievement (Barrett's heroic first pull)
         std::vector<std::uint32_t> clickerAchievements{};
-        // The start brings the focus in (script summons): focus entries need not
-        // be on the map's roster, and DC stays held through the pull, since it
-        // has nothing to walk to or engage.
+        // The start brings the focus in (script summons), so focus entries need
+        // not be on the map's roster.
         bool summonsFocus = false;
 
         bool IsGossip() const { return kind == Kind::Gossip; }

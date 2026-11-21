@@ -466,7 +466,7 @@ private:
     DcTestRepull::Tracker _pullTracker;
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
-    std::string _lastGossipWhy;  // logged once per distinct reason
+    std::string _lastStartWhy;   // logged once per distinct reason
 
     void TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::Observation& obs);
     DcTestRepull::Sample SampleRepull(Player* anchor, uint32 mask) const;
@@ -479,7 +479,8 @@ private:
     // the tank if it stands in the run's instance, else any member that does
     Player* AnchorInInstance() const;
     void HoldDc(Player* tank, std::string const& why);
-    void ReleaseDc(Player* tank);
+    // an aggro start: false (with why) until a living focus creature can be set on the tank
+    bool EngageFocus(Player* tank, std::string* why);
     void ReviveAtDropPoint(Player* tank);
     void RefreshParty();
     // false (with why) until the NPC is in reach and offers a chain, retried next step

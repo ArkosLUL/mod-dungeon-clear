@@ -214,30 +214,21 @@ void DcTestRunJob::HoldDc(Player* tank, std::string const& why)
     ctx->GetValue<std::string&>(DcKey::StallReason)->Get().clear();
 }
 
-void DcTestRunJob::ReleaseDc(Player* tank)
+bool DcTestRunJob::EngageFocus(Player* tank, std::string* why)
 {
-    PlayerbotAI* ai = tank ? GET_PLAYERBOT_AI(tank) : nullptr;
-    if (!ai)
-        return;
-    AiObjectContext* ctx = ai->GetAiObjectContext();
-    DcRunState& run = DcRun::Of(ctx);
-    if (!run.enabled || !run.paused)
-        return;
-
-    // DC's own resume rebuilds its route from where the tank stands now
-    ai->DoSpecificAction("dc pause", Event("dc", "resume", FindGm()), true);
-    if (!run.paused)
-        return;
-
-    // the resume only takes on the elected leader
-    LOG_WARN("playerbots.dungeonclear",
-             "TESTRUN {} `dc pause resume` did not take on {}, releasing the hold directly", RunId(),
-             tank->GetName());
-    run.OnResume();
-    ctx->GetValue<DcPullContext&>(DcKey::PullContext)->Get().Reset();
-    ctx->GetValue<DcApproachState&>(DcKey::ApproachState)->Get().Reset();
-    ctx->GetValue<ChunkedPathfinder::Result&>(DcKey::LongPath)->Reset();
-    ctx->GetValue<std::string&>(DcKey::StallReason)->Get().clear();
+    if (!tank || !tank->IsAlive())
+    {
+        *why = "no living tank";
+        return false;
+    }
+    for (uint32 entry : _focus)
+        if (Creature* boss = FindOnMap(tank, entry))
+        {
+            boss->EngageWithTarget(tank);
+            return true;
+        }
+    *why = "no living focus creature on the map";
+    return false;
 }
 
 void DcTestRunJob::ReviveAtDropPoint(Player* tank)
@@ -286,8 +277,6 @@ void DcTestRunJob::ReviveAtDropPoint(Player* tank)
         run.noRezzerQuietSinceMs = 0;
         run.rezBlockedSinceMs = 0;
         run.progress.stampMs = 0;
-        // re-arms DC's pre-boss muster, so every pull is staged like the first
-        run.musterBossEntry = 0;
     }
 
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} reset: {} member(s) resurrected, raid sent to the drop point",
@@ -485,35 +474,31 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             break;
         case DcTestRepull::Action::Start:
         {
-            if (_start.IsGossip())
+            // DC stays held through every pull: its pull logic and multipliers would stand in for the
+            // encounter strategies under test, so an aggro start sets the boss on the tank instead
+            std::string why;
+            bool const started = _start.IsGossip() ? RunGossipStart(tank, &why) : EngageFocus(tank, &why);
+            if (!started)
             {
-                std::string why;
-                if (!RunGossipStart(tank, &why))
-                {
-                    if (why != _lastGossipWhy)
-                        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}: gossip start waits: {}",
-                                 _record.runId, _pullTracker.pulls + 1, why);
-                    _lastGossipWhy = why;
-                    break;
-                }
+                if (why != _lastStartWhy)
+                    LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}: start waits: {}", _record.runId,
+                             _pullTracker.pulls + 1, why);
+                _lastStartWhy = why;
+                break;
             }
-            _lastGossipWhy.clear();
+            _lastStartWhy.clear();
             // a pet the refresh resummoned loads async, with the cooldowns it was saved with
             for (Slot const& slot : _slots)
                 if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
                     if (Pet* pet = bot->GetPet())
                         pet->m_CreatureSpellCooldowns.clear();
             _pullTracker.PullStarted();
-            if (!_start.summonsFocus)
-                ReleaseDc(tank);
             OpenBossPull(mask);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} started ({})", _record.runId,
                      _pullTracker.pulls, _pullCap, DcTestDungeonRegistry::StartStepName(_start));
             break;
         }
         case DcTestRepull::Action::Engaged:
-            if (!_start.summonsFocus)
-                ReleaseDc(tank);
             OpenBossPull(mask);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: the boss engaged before the start step",
                      _record.runId, _pullTracker.pulls, _pullCap);
