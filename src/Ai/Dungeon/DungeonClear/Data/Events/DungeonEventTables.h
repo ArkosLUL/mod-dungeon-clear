@@ -5913,6 +5913,37 @@ namespace DcTrialOfTheCrusader
     constexpr float ARENA_CENTER_X = 563.672974f, ARENA_CENTER_Y = 139.571f, ARENA_CENTER_Z = 393.837006f;
 }
 
+// Ulduar (map 603), off the core's ulduar.h and the world DB. Shared by the roster
+// patch and the test harness's Ulduar scenarios.
+namespace DcUlduar
+{
+    constexpr uint32 MAP = 603;
+
+    // UlduarBossIds: the boss-state slots, equal to the DBC bits
+    constexpr uint32 BOSS_RAZORSCALE = 2;
+    constexpr uint32 BOSS_ASSEMBLY   = 4;
+    constexpr uint32 BOSS_AURIAYA    = 6;
+    constexpr uint32 BOSS_HODIR      = 7;
+
+    constexpr uint32 NPC_RAZORSCALE = 33186;
+    // summoned by her with the rest of the expedition on every reset
+    constexpr uint32 NPC_EXPEDITION_COMMANDER = 33210;
+    // option 0 starts her fight, offered while she isn't DONE
+    constexpr uint32 MENU_EXPEDITION_COMMANDER = 10314;
+
+    // one encounter, credited by spell when the last of the three dies
+    constexpr uint32 NPC_STEELBREAKER = 32867;
+    constexpr uint32 NPC_MOLGEIM      = 32927;
+    constexpr uint32 NPC_BRUNDIR      = 32857;
+
+    constexpr uint32 NPC_AURIAYA = 33515;
+    // each Observation Ring corner holds one of each
+    constexpr uint32 NPC_STORM_TEMPERED_KEEPER   = 33699;
+    constexpr uint32 NPC_STORM_TEMPERED_KEEPER_2 = 33722;
+
+    constexpr uint32 NPC_HODIR = 32845;  // credited by spell, he never dies
+}
+
 // --- roster patches (one appender per dungeon that corrects the boss list) -
 // Each relocates that dungeon's BossRosterPatch out of BossRosterRegistry.cpp
 // so a dungeon's whole clear definition lives in one file. Aggregated by
@@ -6021,6 +6052,9 @@ void RegisterKarazhanRoster(std::vector<BossRosterPatch>& t);
 // Trial of the Crusader (649) — every boss is a script summon, so the derived list
 // is empty and `dc on` refuses the map. Adds the Northrend Beasts.
 void RegisterTrialOfTheCrusaderRoster(std::vector<BossRosterPatch>& t);
+// Ulduar (603): adds the Assembly of Iron and Hodir, credited by spell, which
+// BossSpawnIndex drops.
+void RegisterUlduarRoster(std::vector<BossRosterPatch>& t);
 
 // --- wing layouts (one appender per split map) ---------------------------
 // Records which boss credit-entries belong to which wing of a multi-wing map;

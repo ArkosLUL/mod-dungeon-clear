@@ -848,6 +848,39 @@ TEST(BossRosterRegistryTest, TrialOfTheCrusaderAnchorsEachBossOnItsBossStateSlot
     }
 }
 
+TEST(BossRosterRegistryTest, UlduarAddsItsSpellCreditedEncountersOnTheirDbcBits)
+{
+    EXPECT_TRUE(BossRosterRegistry::HasPatch(603));
+    // part of what BossSpawnIndex derives: XT-002 (bit 3), Kologarn (5), Auriaya (6)
+    std::vector<DungeonBossInfo> const base = {
+        Boss(33293, 3, "XT-002 Deconstructor", 603),
+        Boss(32930, 5, "Kologarn", 603),
+        Boss(33515, 6, "Auriaya", 603),
+    };
+    for (uint32 difficulty = 0; difficulty < 2; ++difficulty)
+    {
+        std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(603, DcDiffKey::Raid(difficulty), base);
+        ASSERT_EQ(out.size(), 7u) << "difficulty " << difficulty;
+        // Steelbreaker, Molgeim and Brundir share the Assembly of Iron's bit 4, Hodir has 7
+        for (uint32 entry : {32867u, 32927u, 32857u, 32845u})
+        {
+            DungeonBossInfo const* b = Find(out, entry);
+            ASSERT_NE(b, nullptr) << "entry " << entry;
+            EXPECT_EQ(b->kind, DungeonAnchorKind::Boss);
+            EXPECT_EQ(b->encounterIndex, entry == 32845u ? 7u : 4u);
+            EXPECT_EQ(b->doneBossStateIndex, -1);
+            EXPECT_EQ(b->mapId, 603u);
+        }
+        // in clear order: XT-002, the council, Kologarn, Auriaya, Hodir
+        EXPECT_EQ(out[0].entry, 33293u);
+        for (std::size_t i = 1; i <= 3; ++i)
+            EXPECT_EQ(out[i].encounterIndex, 4u);
+        EXPECT_EQ(out[4].entry, 32930u);
+        EXPECT_EQ(out[5].entry, 33515u);
+        EXPECT_EQ(out[6].entry, 32845u);
+    }
+}
+
 TEST(BossRosterRegistryTest, UnpatchedMapReturnsBaseUnchanged)
 {
     std::vector<DungeonBossInfo> base = {

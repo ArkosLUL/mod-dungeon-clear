@@ -1,0 +1,32 @@
+/*
+ * Copyright (C) 2016+ AzerothCore <www.azerothcore.org>, released under GNU AGPL v3 license, you may redistribute it
+ * and/or modify it under version 3 of the License, or (at your option), any later version.
+ */
+
+#include "Ai/Dungeon/DungeonClear/Data/Events/DungeonEventTables.h"
+#include "Ai/Dungeon/DungeonClear/Data/Events/DungeonRosterBuilders.h"
+
+// --- Ulduar (map 603) ------------------------------------------------------
+//
+// The Assembly of Iron and Hodir are credited by a spell cast (65195, 64899), so
+// BossSpawnIndex finds no credit entry to anchor on. Each gets its real DBC bit,
+// the same value as its boss-state slot, set by that spell. The three council
+// members share the one bit.
+
+void RegisterUlduarRoster(std::vector<BossRosterPatch>& t)
+{
+    using namespace DcRoster;
+    namespace U = DcUlduar;
+
+    BossRosterPatch p;
+    p.mapId = U::MAP;
+    // creature spawns
+    p.add.push_back(MakeBossWithBit(U::NPC_STEELBREAKER, U::MAP, "Steelbreaker", 1587.18f, 121.027f, 427.268f,
+                                    U::BOSS_ASSEMBLY));
+    p.add.push_back(MakeBossWithBit(U::NPC_MOLGEIM, U::MAP, "Runemaster Molgeim", 1589.54f, 106.986f, 427.419f,
+                                    U::BOSS_ASSEMBLY));
+    p.add.push_back(MakeBossWithBit(U::NPC_BRUNDIR, U::MAP, "Stormcaller Brundir", 1567.86f, 129.128f, 427.268f,
+                                    U::BOSS_ASSEMBLY));
+    p.add.push_back(MakeBossWithBit(U::NPC_HODIR, U::MAP, "Hodir", 2000.85f, -204.335f, 432.758f, U::BOSS_HODIR));
+    t.push_back(std::move(p));
+}
