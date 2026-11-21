@@ -33,6 +33,13 @@ namespace DcTestDungeonRegistry
         // 25-man spawns keep this entry, difficulty_entry_1 (33885) only swaps the template
         constexpr std::uint32_t kXt002 = 33293;
         constexpr std::uint32_t kXt002BossId = 3;  // BOSS_XT002 in the core's ulduar.h
+        constexpr std::uint32_t kIgnis = 33118;
+        constexpr std::uint32_t kIgnisBossId = 1;  // BOSS_IGNIS
+        constexpr std::uint32_t kKologarn = 32930;
+        constexpr std::uint32_t kKologarnBossId = 5;  // BOSS_KOLOGARN
+        // the Colossal Forge's trash, pairs patrolling through Ignis' fight
+        constexpr std::uint32_t kForgeConstruct = 34085;
+        constexpr std::uint32_t kMagmaRager = 34086;
 
         DcRosterPick::SizedComp Sized(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
                                       std::vector<DcRosterPick::Need> needs = {})
@@ -58,6 +65,15 @@ namespace DcTestDungeonRegistry
                  {{T::MENU_BEASTS_HC, 0}, {T::MENU_BEASTS_HC_FIRST, 0}, {T::MENU_BEASTS_START, 0}},
                  {{T::MENU_BEASTS_HC, 2}, {T::MENU_BEASTS_START, 1}}});
             s.clickerAchievements = {T::ACHIEVEMENT_CALL_OF_THE_CRUSADE_25};
+            s.summonsFocus = true;
+            return s;
+        }
+
+        // A later stage's Barrett: one entry on every difficulty, option 0 of both
+        // menus on a first pull and option 1 once the stage's boss reads FAIL.
+        StartStep BarrettStageStart(std::uint32_t npc, std::uint32_t menu, std::uint32_t startMenu)
+        {
+            StartStep s = GossipStart(npc, {{{menu, 0}, {startMenu, 0}}, {{menu, 1}, {startMenu, 1}}});
             s.summonsFocus = true;
             return s;
         }
@@ -216,10 +232,11 @@ namespace DcTestDungeonRegistry
             //     "<parent>", { focus entries }, InstanceDataEquals(id, v),
             //     graceS, overallTimeoutS, noProgressS,
             //     { preDone boss ids }, GossipStart(...) or {} for aggro,
-            //     RoomClear::Off|On },
-            // A raid boss row (no predicate, or a boss state reaching DONE)
-            // re-pulls in place until the kill (DcTestRepull); it takes
-            // kRaidScenarioOverallTimeoutS and RoomClear::Off, then its comps.
+            //     RoomClear::Off|On, { comps }, { preDespawn entries },
+            //     firstPullAfterS },
+            // A raid boss row (a boss state reaching DONE) re-pulls in place
+            // until the kill (DcTestRepull); it takes kRaidScenarioOverallTimeoutS
+            // and RoomClear::Off, then its comps.
             // ValidateScenario (gtest-pinned over this table) rejects a row
             // whose parent, map or focus does not line up.
 
@@ -264,6 +281,61 @@ namespace DcTestDungeonRegistry
               // a paladin's Hand of Protection resets Gormok's Impale stacks
               { Sized(25, 3, 4, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}) } },
+
+            // Trial of the Crusader: Lord Jaraxxus, same drop. A first pull plays
+            // Fizzlebang's ~70s summoning before he attacks, a retry frees the
+            // Jaraxxus left chained at the centre right away.
+            { "totc-jaraxxus",   "Trial of the Crusader: Lord Jaraxxus", DcTrialOfTheCrusader::MAP,
+              DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
+              1.571f, 80, "", 0,
+              "totc", { DcTrialOfTheCrusader::NPC_JARAXXUS },
+              BossStateEquals(DcTrialOfTheCrusader::BOSS_JARAXXUS, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              { DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS },
+              BarrettStageStart(DcTrialOfTheCrusader::NPC_BARRETT_JARAXXUS, DcTrialOfTheCrusader::MENU_JARAXXUS,
+                                DcTrialOfTheCrusader::MENU_JARAXXUS_START),
+              RoomClear::Off,
+              // Spellsteal takes his Nether Power stacks
+              { Sized(25, 3, 4, {DcRosterPick::NeedClass(CLASS_MAGE, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_MAGE, 1)}) } },
+
+            // Trial of the Crusader: Twin Val'kyr, same drop. preDone order matters,
+            // each DONE moves the stage on. Jaraxxus' DONE ends ~50s later in a
+            // Barrett summon: a pick before that gets a second Barrett with his
+            // gossip up mid-intro, which ends the bots' staging early.
+            { "totc-twins",      "Trial of the Crusader: Twin Val'kyr", DcTrialOfTheCrusader::MAP,
+              DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
+              1.571f, 80, "", 0,
+              "totc", { DcTrialOfTheCrusader::NPC_FJOLA, DcTrialOfTheCrusader::NPC_EYDIS },
+              BossStateEquals(DcTrialOfTheCrusader::BOSS_TWIN_VALKYR, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              { DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS, DcTrialOfTheCrusader::BOSS_JARAXXUS,
+                DcTrialOfTheCrusader::BOSS_FACTION_CHAMPIONS },
+              BarrettStageStart(DcTrialOfTheCrusader::NPC_BARRETT_VALKYR, DcTrialOfTheCrusader::MENU_VALKYR,
+                                DcTrialOfTheCrusader::MENU_VALKYR_START),
+              RoomClear::Off,
+              // a shaman's lust for heroic Eydis's Pact, a dps one so the healers stay the default
+              { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}) },
+              {}, 60 },
+
+            // Ulduar: Ignis. Four trash pairs patrol the room he's fought in, so
+            // they're despawned. He and his constructs never aggro on sight, so the
+            // drop sits at his feet, out of the patrols' reach until the despawn lands.
+            { "uld-ignis",       "Ulduar: Ignis the Furnace Master", 603,   586.5f,   365.0f,  360.9f, 4.712f, 80, "", 0,
+              "uld", { kIgnis }, BossStateEquals(kIgnisBossId, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              { Sized(25, 2, 4), Sized(10, 2, 2) },
+              { kForgeConstruct, kMagmaRager } },
+
+            // Ulduar: Kologarn. On the walkway 39yd short of him: he aggroes only
+            // inside 30yd, and the antechamber trash stands 20yd below and 75yd off.
+            { "uld-kologarn",    "Ulduar: Kologarn",              603,  1758.0f,   -24.0f,  448.8f, 0.0f, 80, "", 0,
+              "uld", { kKologarn }, BossStateEquals(kKologarnBossId, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              // Aspect of the Wild against his nature damage
+              { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) } },
         };
         return rows;
     }
@@ -368,9 +440,10 @@ namespace DcTestDungeonRegistry
             // focus there would silently skip most of the dungeon.
             if (!row.focusEntries.empty() || row.success.IsSet() || row.successGraceS ||
                 !row.preDone.empty() || row.start.IsGossip() || row.start.summonsFocus ||
-                !row.start.clickerAchievements.empty() || row.clearRoomBeforeBoss != RoomClear::Default)
-                return "focus/success/preDone/start/room clear set on a row that is not a scenario "
-                       "(no scenarioOf)";
+                !row.start.clickerAchievements.empty() || row.clearRoomBeforeBoss != RoomClear::Default ||
+                !row.preDespawn.empty() || row.firstPullAfterS)
+                return "focus/success/preDone/start/room clear/preDespawn/first pull wait set on a row that "
+                       "is not a scenario (no scenarioOf)";
             return "";
         }
 
@@ -429,6 +502,20 @@ namespace DcTestDungeonRegistry
         for (std::uint32_t id : row.preDone)
             if (!doneIds.insert(id).second)
                 return "duplicate preDone boss id " + std::to_string(id);
+
+        std::set<std::uint32_t> despawnIds;
+        for (std::uint32_t entry : row.preDespawn)
+        {
+            if (entry == 0)
+                return "preDespawn entry 0";
+            if (!despawnIds.insert(entry).second)
+                return "duplicate preDespawn entry " + std::to_string(entry);
+            if (seen.count(entry))
+                return "preDespawn names focus entry " + std::to_string(entry);
+        }
+
+        if (row.firstPullAfterS && !SuccessIsKill(row.success))
+            return "firstPullAfterS needs a row whose success is the focus kill (the rows that re-pull)";
 
         if (row.start.IsGossip())
         {

@@ -820,20 +820,31 @@ TEST(BossRosterRegistryTest, SunkenTempleReordersPhaseGatedBosses)
 
 // --- Apply: pass-through for unpatched maps -------------------------------
 
-TEST(BossRosterRegistryTest, TrialOfTheCrusaderGetsTheBeastsOnItsBossStateSlot)
+TEST(BossRosterRegistryTest, TrialOfTheCrusaderAnchorsEachBossOnItsBossStateSlot)
 {
     // every boss there is a script summon, so the derived list is empty
     EXPECT_TRUE(BossRosterRegistry::HasPatch(649));
+    struct Expected
+    {
+        uint32 entry;
+        int32 bossId;
+    };
+    // Icehowl, Jaraxxus, Eydis: each encounter's kill credit, in stage order
+    Expected const expected[] = {{34797, 0}, {34780, 1}, {34496, 3}};
     for (uint32 difficulty = 0; difficulty < 4; ++difficulty)
     {
         std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(649, DcDiffKey::Raid(difficulty), {});
-        ASSERT_EQ(out.size(), 1u) << "difficulty " << difficulty;
-        DungeonBossInfo const& b = out[0];
-        EXPECT_EQ(b.entry, 34797u);  // Icehowl, the kill credit
-        EXPECT_EQ(b.kind, DungeonAnchorKind::Boss);
-        EXPECT_EQ(b.doneBossStateIndex, 0);
-        // Icehowl can die before the worms on heroic, so DBC bit 0 must not complete it
-        EXPECT_GE(b.encounterIndex, 32u);
+        ASSERT_EQ(out.size(), 3u) << "difficulty " << difficulty;
+        for (std::size_t i = 0; i < out.size(); ++i)
+        {
+            DungeonBossInfo const& b = out[i];
+            EXPECT_EQ(b.entry, expected[i].entry) << "difficulty " << difficulty;
+            EXPECT_EQ(b.kind, DungeonAnchorKind::Boss);
+            EXPECT_EQ(b.doneBossStateIndex, expected[i].bossId);
+            EXPECT_EQ(b.orderOverride, expected[i].bossId);
+            // Icehowl can die before the worms on heroic, so no DBC bit may complete an anchor
+            EXPECT_GE(b.encounterIndex, 32u);
+        }
     }
 }
 

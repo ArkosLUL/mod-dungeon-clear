@@ -9,8 +9,8 @@
 // --- Trial of the Crusader (map 649) ------------------------------------------
 //
 // Every boss is a script summon started from Barrett Ramsey's gossip, so
-// BossSpawnIndex finds no spawn to anchor on. The Beasts anchor completes on the
-// instance's boss-state slot, not DBC bit 0: Icehowl's kill credit sets that bit
+// BossSpawnIndex finds no spawn to anchor on. Each anchor completes on the
+// instance's boss-state slot, not its DBC bit: Icehowl's kill credit sets bit 0
 // even when he dies before the worms on heroic, mid-encounter.
 
 void RegisterTrialOfTheCrusaderRoster(std::vector<BossRosterPatch>& t)
@@ -18,12 +18,17 @@ void RegisterTrialOfTheCrusaderRoster(std::vector<BossRosterPatch>& t)
     using namespace DcRoster;
     namespace T = DcTrialOfTheCrusader;
 
-    int32 const beasts = static_cast<int32>(T::BOSS_NORTHREND_BEASTS);
+    auto const anchor = [](uint32 entry, char const* name, uint32 bossId)
+    {
+        int32 const slot = static_cast<int32>(bossId);
+        return MakeBoss(entry, T::MAP, name, T::ARENA_CENTER_X, T::ARENA_CENTER_Y, T::ARENA_CENTER_Z,
+                        /*completionFrom*/ 0, /*orderOverride*/ slot, /*doneBossStateIndex*/ slot);
+    };
 
     BossRosterPatch p;
     p.mapId = T::MAP;
-    p.add.push_back(MakeBoss(T::NPC_ICEHOWL, T::MAP, "Northrend Beasts",
-                             T::ARENA_CENTER_X, T::ARENA_CENTER_Y, T::ARENA_CENTER_Z,
-                             /*completionFrom*/ 0, /*orderOverride*/ beasts, /*doneBossStateIndex*/ beasts));
+    p.add.push_back(anchor(T::NPC_ICEHOWL, "Northrend Beasts", T::BOSS_NORTHREND_BEASTS));
+    p.add.push_back(anchor(T::NPC_JARAXXUS, "Lord Jaraxxus", T::BOSS_JARAXXUS));
+    p.add.push_back(anchor(T::NPC_EYDIS, "Twin Val'kyr", T::BOSS_TWIN_VALKYR));
     t.push_back(std::move(p));
 }

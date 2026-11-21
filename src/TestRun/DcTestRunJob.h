@@ -463,6 +463,8 @@ private:
     DcTestDungeonRegistry::RoomClear _roomClear = DcTestDungeonRegistry::RoomClear::Default;
     bool _preDoneApplied = false;
     uint32 _preDoneMask = 0;
+    std::vector<uint32> _preDespawn;
+    bool _preDespawnApplied = false;
     DcTestRepull::Tracker _pullTracker;
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed

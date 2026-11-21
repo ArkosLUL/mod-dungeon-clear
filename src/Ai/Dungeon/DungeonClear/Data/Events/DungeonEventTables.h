@@ -5867,30 +5867,44 @@ std::vector<uint32> const& VioletHoldKeeperEntries();
 std::vector<uint32> const& VioletHoldPrisonerEntries();
 
 // Trial of the Crusader (map 649), off the core's trial_of_the_crusader.h and the
-// world DB. Shared by the roster patch and the test harness's Beasts scenario.
+// world DB. Shared by the roster patch and the test harness's ToC scenarios.
 namespace DcTrialOfTheCrusader
 {
     constexpr uint32 MAP = 649;
 
     // TrialOfTheCrusaderBossIds: the boss-state slots, equal to the DBC bits
-    constexpr uint32 BOSS_NORTHREND_BEASTS = 0;
+    constexpr uint32 BOSS_NORTHREND_BEASTS  = 0;
+    constexpr uint32 BOSS_JARAXXUS          = 1;
+    constexpr uint32 BOSS_FACTION_CHAMPIONS = 2;
+    constexpr uint32 BOSS_TWIN_VALKYR       = 3;
 
     constexpr uint32 NPC_GORMOK     = 34796;
     constexpr uint32 NPC_DREADSCALE = 34799;
     constexpr uint32 NPC_ACIDMAW    = 35144;
     constexpr uint32 NPC_ICEHOWL    = 34797;  // the encounter's kill credit
+    constexpr uint32 NPC_JARAXXUS   = 34780;
+    constexpr uint32 NPC_FJOLA      = 34497;  // Lightbane
+    constexpr uint32 NPC_EYDIS      = 34496;  // Darkbane, the encounter's kill credit
 
-    // Barrett Ramsey, summoned per stage on Locs[LOC_BARRETT]
+    // Barrett Ramsey, summoned per stage on Locs[LOC_BARRETT]. One entry per stage, the
+    // Beasts' also per difficulty.
     constexpr uint32 NPC_BARRETT_BEASTS    = 34816;
     constexpr uint32 NPC_BARRETT_BEASTS_HC = 35909;
+    constexpr uint32 NPC_BARRETT_JARAXXUS  = 35035;
+    constexpr uint32 NPC_BARRETT_VALKYR    = 35770;
     constexpr float BARRETT_X = 559.1528f, BARRETT_Y = 90.55729f, BARRETT_Z = 395.2734f;
 
     // His gossip_menu ids. Normal: 10599 -> 10600. Heroic: 10704 -> 10706 -> 10600
-    // on a first pull, 10704 -> 10600 on a retry.
+    // on a first pull, 10704 -> 10600 on a retry. Every later stage is two menus,
+    // option 0 on a first pull and 1 once the stage's boss reads FAIL.
     constexpr uint32 MENU_BEASTS          = 10599;
     constexpr uint32 MENU_BEASTS_HC       = 10704;
     constexpr uint32 MENU_BEASTS_HC_FIRST = 10706;
     constexpr uint32 MENU_BEASTS_START    = 10600;
+    constexpr uint32 MENU_JARAXXUS        = 10609;
+    constexpr uint32 MENU_JARAXXUS_START  = 10610;
+    constexpr uint32 MENU_VALKYR          = 10679;
+    constexpr uint32 MENU_VALKYR_START    = 10688;
 
     // Call of the Crusade (25 player). Either size's unlocks the heroic first pull on both.
     constexpr uint32 ACHIEVEMENT_CALL_OF_THE_CRUSADE_25 = 3916;

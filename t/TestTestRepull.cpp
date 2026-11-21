@@ -177,6 +177,37 @@ TEST(DcTestRepullTest, FirstPullWaitsForTheRaidThenRefreshesAndSettles)
     EXPECT_FALSE(t.HoldsDc());
 }
 
+TEST(DcTestRepullTest, ARowsFirstPullWaitHoldsOnlyTheFirstPull)
+{
+    // Twin Val'kyr: the Barrett summon a preDone kill schedules lands ~50s in
+    Tracker t;
+    t.firstStartMs = 60000;
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    for (std::uint32_t ms = 2 * kStep; ms < t.firstStartMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Ready()), Action::None) << ms;
+    EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
+    t.PullStarted();
+
+    // after a wipe the next pull is back on the plain settle
+    ASSERT_EQ(StepAggro(t, Fighting()), Action::None);
+    Sample dead = Fighting();
+    dead.anyAlive = false;
+    dead.anyDead = true;
+    ASSERT_EQ(StepUntil(t, dead, kWipeGrace * 2), Action::Wipe);
+    Sample quiet = dead;
+    quiet.encounterInProgress = false;
+    quiet.focus.inCombat = false;
+    ASSERT_EQ(StepAggro(t, quiet), Action::Revive);
+    StartFirstPull(t);
+    EXPECT_EQ(t.pulls, 2u);
+
+    // a wait shorter than the settle changes nothing
+    Tracker shorter;
+    shorter.firstStartMs = kSettleMs / 2;
+    StartFirstPull(shorter);
+    EXPECT_EQ(shorter.pulls, 1u);
+}
+
 TEST(DcTestRepullTest, StartWaitsForTheBossToFinishWalkingHome)
 {
     Tracker t;

@@ -5,8 +5,10 @@
 
 #include "gtest/gtest.h"
 
+#include <cmath>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "TestRun/DcTestDungeonRegistry.h"
@@ -574,6 +576,37 @@ TEST(DcTestDungeonRegistryTest, RowCompsValidatePerSize)
     EXPECT_NE(ValidateScenario(r, rows), "");  // below the smallest party
 }
 
+TEST(DcTestDungeonRegistryTest, PreDespawnAndAFirstPullWaitAreValidated)
+{
+    std::vector<Row> const rows = ScenarioFixture();
+    Row r = BossRow();
+    r.preDespawn = {34085, 34086};
+    r.firstPullAfterS = 60;
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    r.preDespawn = {34085, 34085};
+    EXPECT_NE(ValidateScenario(r, rows), "");
+    r.preDespawn = {0};
+    EXPECT_NE(ValidateScenario(r, rows), "");
+    r.preDespawn = {16812};  // the focus itself
+    EXPECT_NE(ValidateScenario(r, rows), "");
+
+    // a row that never re-pulls has no first pull to hold
+    r = BossRow();
+    r.start = StartStep{};
+    r.success = InstanceDataEquals(8, 3);
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    r.firstPullAfterS = 60;
+    EXPECT_NE(ValidateScenario(r, rows).find("firstPullAfterS"), std::string::npos);
+
+    Row plain = rows[0];
+    plain.preDespawn = {34085};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.firstPullAfterS = 60;
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
 TEST(DcTestDungeonRegistryTest, StartStepNames)
 {
     EXPECT_STREQ(StartStepName(StartStep{}), "aggro");
@@ -714,6 +747,161 @@ TEST(DcTestDungeonRegistryTest, NorthrendBeastsScenarioRow)
         ASSERT_EQ(c->needs.size(), 1u);
         EXPECT_EQ(c->needs[0].classId, 2u);  // paladin
         EXPECT_EQ(c->needs[0].count, 1u);
+    }
+}
+
+namespace
+{
+    bool ChainIs(std::vector<DcTestDungeonRegistry::GossipPick> const& chain,
+                 std::vector<std::pair<std::uint32_t, std::uint32_t>> const& picks)
+    {
+        if (chain.size() != picks.size())
+            return false;
+        for (std::size_t i = 0; i < chain.size(); ++i)
+            if (chain[i].menuId != picks[i].first || chain[i].optionId != picks[i].second)
+                return false;
+        return true;
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, JaraxxusAndTwinValkyrScenarioRows)
+{
+    Row const* jaraxxus = Find("totc-jaraxxus");
+    Row const* twins = Find("totc-twins");
+    ASSERT_NE(jaraxxus, nullptr);
+    ASSERT_NE(twins, nullptr);
+    for (Row const* row : {jaraxxus, twins})
+    {
+        EXPECT_STREQ(row->scenarioOf, "totc");
+        EXPECT_EQ(row->mapId, 649u);
+        // Barrett's spot, north of the portcullis, as for the Beasts
+        EXPECT_NEAR(row->x, 559.1528f, 0.01f);
+        EXPECT_NEAR(row->y, 90.55729f, 0.01f);
+        EXPECT_TRUE(DcTestDungeonRegistry::SuccessIsKill(row->success));
+        ASSERT_TRUE(row->start.IsGossip());
+        EXPECT_TRUE(row->start.summonsFocus);
+        EXPECT_TRUE(row->start.clickerAchievements.empty());
+        ASSERT_EQ(row->start.chains.size(), 2u);
+        EXPECT_TRUE(row->preDespawn.empty());
+        EXPECT_EQ(row->overallTimeoutS, DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS);
+        EXPECT_EQ(row->clearRoomBeforeBoss, DcTestDungeonRegistry::RoomClear::Off);
+    }
+
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(jaraxxus->success), "bossState(1)==3");
+    EXPECT_EQ(jaraxxus->focusEntries, (std::vector<std::uint32_t>{34780}));
+    EXPECT_EQ(jaraxxus->preDone, (std::vector<std::uint32_t>{0}));
+    EXPECT_EQ(jaraxxus->start.npcEntries, (std::vector<std::uint32_t>{35035}));
+    EXPECT_TRUE(ChainIs(jaraxxus->start.chains[0], {{10609, 0}, {10610, 0}}));
+    EXPECT_TRUE(ChainIs(jaraxxus->start.chains[1], {{10609, 1}, {10610, 1}}));
+    EXPECT_EQ(jaraxxus->firstPullAfterS, 0u);
+
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(twins->success), "bossState(3)==3");
+    EXPECT_EQ(twins->focusEntries, (std::vector<std::uint32_t>{34497, 34496}));
+    // in stage order: each DONE moves the instance one stage on
+    EXPECT_EQ(twins->preDone, (std::vector<std::uint32_t>{0, 1, 2}));
+    EXPECT_EQ(twins->start.npcEntries, (std::vector<std::uint32_t>{35770}));
+    EXPECT_TRUE(ChainIs(twins->start.chains[0], {{10679, 0}, {10688, 0}}));
+    EXPECT_TRUE(ChainIs(twins->start.chains[1], {{10679, 1}, {10688, 1}}));
+    // past the Barrett summon Jaraxxus' DONE schedules ~50s in
+    EXPECT_GT(twins->firstPullAfterS, 51u);
+
+    // each focus has its anchor on the map's roster (Icehowl, Jaraxxus, Eydis)
+    std::vector<std::uint32_t> const roster = {34797, 34780, 34496};
+    EXPECT_EQ(ValidateScenario(*jaraxxus, All(), &roster), "");
+    EXPECT_EQ(ValidateScenario(*twins, All(), &roster), "");
+    std::vector<std::uint32_t> const beastsOnly = {34797};
+    EXPECT_NE(ValidateScenario(*jaraxxus, All(), &beastsOnly), "");
+
+    DcRosterPick::Comp const* j25 = DcRosterPick::CompFor(jaraxxus->comps, 25);
+    DcRosterPick::Comp const* j10 = DcRosterPick::CompFor(jaraxxus->comps, 10);
+    ASSERT_NE(j25, nullptr);
+    ASSERT_NE(j10, nullptr);
+    EXPECT_EQ(j25->tanks, 3u);
+    EXPECT_EQ(j25->healers, 4u);
+    EXPECT_EQ(j10->tanks, 2u);
+    EXPECT_EQ(j10->healers, 2u);
+    for (DcRosterPick::Comp const* c : {j25, j10})
+    {
+        ASSERT_EQ(c->needs.size(), 1u);
+        EXPECT_EQ(c->needs[0].classId, 8u);  // mage
+    }
+
+    DcRosterPick::Comp const* t25 = DcRosterPick::CompFor(twins->comps, 25);
+    DcRosterPick::Comp const* t10 = DcRosterPick::CompFor(twins->comps, 10);
+    ASSERT_NE(t25, nullptr);
+    ASSERT_NE(t10, nullptr);
+    EXPECT_EQ(t25->tanks, 2u);
+    EXPECT_EQ(t25->healers, 4u);
+    EXPECT_EQ(t10->tanks, 2u);
+    EXPECT_EQ(t10->healers, 2u);
+    for (DcRosterPick::Comp const* c : {t25, t10})
+    {
+        ASSERT_EQ(c->needs.size(), 1u);
+        EXPECT_EQ(c->needs[0].classId, 7u);  // shaman
+        EXPECT_EQ(c->needs[0].role, DcRosterPick::Role::Dps);
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, IgnisAndKologarnScenarioRows)
+{
+    Row const* ignis = Find("uld-ignis");
+    Row const* kologarn = Find("uld-kologarn");
+    ASSERT_NE(ignis, nullptr);
+    ASSERT_NE(kologarn, nullptr);
+    for (Row const* row : {ignis, kologarn})
+    {
+        EXPECT_STREQ(row->scenarioOf, "uld");
+        EXPECT_EQ(row->mapId, 603u);
+        EXPECT_TRUE(DcTestDungeonRegistry::SuccessIsKill(row->success));
+        EXPECT_FALSE(row->start.IsGossip());
+        EXPECT_TRUE(row->preDone.empty());
+        EXPECT_EQ(row->firstPullAfterS, 0u);
+        EXPECT_EQ(row->overallTimeoutS, DcTestDungeonRegistry::kRaidScenarioOverallTimeoutS);
+        EXPECT_EQ(row->clearRoomBeforeBoss, DcTestDungeonRegistry::RoomClear::Off);
+    }
+
+    EXPECT_EQ(ignis->focusEntries, (std::vector<std::uint32_t>{33118}));
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(ignis->success), "bossState(1)==3");
+    // the Forge Construct and Magma Rager pairs patrolling his room
+    EXPECT_EQ(ignis->preDespawn, (std::vector<std::uint32_t>{34085, 34086}));
+    // inside the box he evades out of
+    EXPECT_GT(ignis->x, 490.0f);
+    EXPECT_LT(ignis->x, 690.0f);
+    EXPECT_GT(ignis->y, 130.0f);
+    EXPECT_LT(ignis->y, 410.0f);
+
+    EXPECT_EQ(kologarn->focusEntries, (std::vector<std::uint32_t>{32930}));
+    EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(kologarn->success), "bossState(5)==3");
+    EXPECT_TRUE(kologarn->preDespawn.empty());
+    // he aggroes only inside 30yd (2D) of his spawn; the walkway ends at the broken span
+    EXPECT_GT(std::hypot(kologarn->x - 1797.15f, kologarn->y + 24.4027f), 30.0f);
+    EXPECT_GE(kologarn->x, 1745.0f);
+    EXPECT_LE(kologarn->x, 1780.0f);
+
+    DcRosterPick::Comp const* i25 = DcRosterPick::CompFor(ignis->comps, 25);
+    DcRosterPick::Comp const* i10 = DcRosterPick::CompFor(ignis->comps, 10);
+    DcRosterPick::Comp const* k25 = DcRosterPick::CompFor(kologarn->comps, 25);
+    DcRosterPick::Comp const* k10 = DcRosterPick::CompFor(kologarn->comps, 10);
+    ASSERT_NE(i25, nullptr);
+    ASSERT_NE(i10, nullptr);
+    ASSERT_NE(k25, nullptr);
+    ASSERT_NE(k10, nullptr);
+    for (DcRosterPick::Comp const* c : {i25, k25})
+    {
+        EXPECT_EQ(c->tanks, 2u);
+        EXPECT_EQ(c->healers, 4u);
+    }
+    for (DcRosterPick::Comp const* c : {i10, k10})
+    {
+        EXPECT_EQ(c->tanks, 2u);
+        EXPECT_EQ(c->healers, 2u);
+    }
+    EXPECT_TRUE(i25->needs.empty());
+    EXPECT_TRUE(i10->needs.empty());
+    for (DcRosterPick::Comp const* c : {k25, k10})
+    {
+        ASSERT_EQ(c->needs.size(), 1u);
+        EXPECT_EQ(c->needs[0].classId, 3u);  // hunter
     }
 }
 
