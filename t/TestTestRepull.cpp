@@ -15,6 +15,8 @@ using DcTestRepull::kReviveRetryMs;
 using DcTestRepull::kSettleMs;
 using DcTestRepull::ParsePullCap;
 using DcTestRepull::Phase;
+using DcTestRepull::RefreshPacer;
+using DcTestRepull::RefreshTally;
 using DcTestRepull::Sample;
 using DcTestRepull::Tracker;
 
@@ -49,16 +51,25 @@ namespace
         return s;
     }
 
+    // Members of the raid still waiting for their turn in the refresh.
+    Sample Refreshing()
+    {
+        Sample s = Ready();
+        s.refreshPending = true;
+        return s;
+    }
+
     Action StepAggro(Tracker& t, Sample const& s, std::uint32_t cap = kCap)
     {
         return t.Step(s, kStep, cap, /*gossipStart*/ false, kWipeGrace);
     }
 
-    // Drive a fresh tracker from Prepare to the first pull.
+    // Drive a fresh tracker from Prepare to the first pull. The refresh is done
+    // by the step after Refresh, which starts the settle.
     void StartFirstPull(Tracker& t)
     {
         ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
-        for (std::uint32_t ms = kStep; ms < kSettleMs; ms += kStep)
+        for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
             ASSERT_EQ(StepAggro(t, Ready()), Action::None);
         ASSERT_EQ(StepAggro(t, Ready()), Action::Start);
         t.PullStarted();
@@ -163,8 +174,9 @@ TEST(DcTestRepullTest, FirstPullWaitsForTheRaidThenRefreshesAndSettles)
     EXPECT_EQ(StepAggro(t, arriving), Action::None);
 
     EXPECT_EQ(StepAggro(t, Ready()), Action::Refresh);
-    // Bots get kSettleMs to buff after the refresh, boss ready or not.
-    for (std::uint32_t ms = kStep; ms < kSettleMs; ms += kStep)
+    // Bots get kSettleMs to buff from the first step that finds the refresh
+    // done, boss ready or not.
+    for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
         EXPECT_EQ(StepAggro(t, Ready()), Action::None) << ms;
     EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
 
@@ -252,6 +264,85 @@ TEST(DcTestRepullTest, DeadMembersInPrepareAreRevivedAtMostEveryRetryWindow)
 
     // Once everyone stands, the raid is refreshed again before any start.
     EXPECT_EQ(StepAggro(t, Ready()), Action::Refresh);
+}
+
+// ---- the refresh, a member at a time ----------------------------------------------------
+
+TEST(DcTestRepullTest, AStartWaitsForTheWholeRefreshAndAFullSettleAfterIt)
+{
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    // a refresh still going after a settle's worth of time holds the start by itself
+    for (std::uint32_t ms = 0; ms < 2 * kSettleMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Refreshing()), Action::None) << ms;
+
+    // the last member is done: the settle counts from here, not from the Refresh
+    for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Ready()), Action::None) << ms;
+    EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
+}
+
+TEST(DcTestRepullTest, AMemberDyingMidRefreshGetsTheRaidRevivedAndRefreshedAgain)
+{
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    ASSERT_EQ(StepAggro(t, Refreshing()), Action::None);
+
+    Sample died = Refreshing();
+    died.anyDead = true;
+    died.allReady = false;
+    EXPECT_EQ(StepAggro(t, died), Action::Revive);
+
+    // the glue drops the queue with the revive, so nothing is left pending
+    EXPECT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Ready()), Action::None) << ms;
+    EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
+}
+
+TEST(DcTestRepullTest, ABossThatEngagesMidRefreshIsThePull)
+{
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    Sample s = Fighting();
+    s.refreshPending = true;
+    EXPECT_EQ(StepAggro(t, s), Action::Engaged);
+    EXPECT_EQ(t.phase, Phase::Pulling);
+    EXPECT_EQ(t.pulls, 1u);
+}
+
+TEST(DcTestRepullTest, ThePacerKeepsTheRefreshToAQuarterOfTheWorldThread)
+{
+    RefreshPacer p;
+    EXPECT_TRUE(p.Ready(0));
+
+    // a 250 ms member ending at 10.25 s: the next one waits 750 ms
+    p.Spent(10250, 250);
+    EXPECT_FALSE(p.Ready(10250));
+    EXPECT_FALSE(p.Ready(10999));
+    EXPECT_TRUE(p.Ready(11000));
+
+    // a slower member buys a longer gap, the share stays the same
+    p.Spent(12000, 1000);
+    EXPECT_FALSE(p.Ready(14999));
+    EXPECT_TRUE(p.Ready(15000));
+}
+
+TEST(DcTestRepullTest, TheRefreshTallyNamesTheSlowestMember)
+{
+    RefreshTally t;
+    t.Add("Tank", 180);
+    t.Add("Hunter", 410);
+    t.Add("Priest", 410);
+    t.Add("Mage", 0);
+    EXPECT_EQ(t.refreshed, 4u);
+    EXPECT_EQ(t.totalMs, 1000u);
+    EXPECT_EQ(t.slowest, "Hunter");  // the first of a tie
+    EXPECT_EQ(t.slowestMs, 410u);
+
+    RefreshTally instant;
+    instant.Add("Rogue", 0);
+    EXPECT_EQ(instant.slowest, "Rogue");
 }
 
 // ---- how a pull ends ------------------------------------------------------------------

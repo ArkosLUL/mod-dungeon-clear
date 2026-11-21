@@ -8,14 +8,16 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 // Pure kernel for re-pulling one raid boss in the same instance until the kill
 // or `pulls=N`. DcTestRunJob feeds it a Sample per monitor step and carries out
 // the Action it returns.
 //
-//   Prepare   DC held at the drop point: revive, refresh, settle, then start
-//             once the boss is home. A boss that engages first is the pull.
+//   Prepare   DC held at the drop point: revive, refresh member by member,
+//             settle once the last one is done, then start once the boss is
+//             home. A boss that engages first is the pull.
 //   Pulling   DC runs the fight, or stays held when the start summons the
 //             focus. A kill ends the run; a wipe is everyone dead past the
 //             grace, or the encounter over with no kill.
@@ -26,7 +28,8 @@ namespace DcTestRepull
     inline constexpr std::uint32_t kDefaultPullCap = 3;
     inline constexpr std::uint32_t kMaxPullCap = 50;
 
-    // bots rebuff themselves after a rez, this is their window
+    // bots rebuff themselves after a rez, this is their window, counted from the
+    // last member's refresh
     inline constexpr std::uint32_t kSettleMs = 30 * 1000;
     // lets a kill's encounter credit land before a quiet encounter counts as a wipe
     inline constexpr std::uint32_t kEncounterOverMs = 5 * 1000;
@@ -73,6 +76,7 @@ namespace DcTestRepull
         // every member alive, in world, in the run's instance, not mid-teleport
         bool allReady = false;
         bool gossipReady = true; // gossip NPC up with its gossip flag; always true for aggro
+        bool refreshPending = false;  // members the last Refresh queued are still waiting
     };
 
     enum class Phase : std::uint8_t
@@ -87,10 +91,12 @@ namespace DcTestRepull
     enum class Action : std::uint8_t
     {
         None,
-        Revive,    // everyone up at the drop point, out of combat
-        Refresh,   // maintenance, cooldowns, Sated/Exhaustion, health and mana, pets
+        Revive,    // everyone up at the drop point, out of combat; drops a refresh underway
+        // queue every member for maintenance, cooldowns, Sated/Exhaustion, health
+        // and mana, pets; report refreshPending until the queue is empty
+        Refresh,
         Start,     // run the start step; call PullStarted once it really ran
-        Engaged,   // the boss engaged before the start step: that is the pull
+        Engaged,   // the boss engaged before the start step: that is the pull; drops a refresh underway
         Wipe,      // the pull ended without a kill and another one follows
         CapSpent   // the pull ended without a kill and it was the last allowed
     };
@@ -106,7 +112,9 @@ namespace DcTestRepull
         // Prepare
         bool revived = false;
         std::uint32_t revivedAtMs = 0;
-        bool refreshed = false;
+        bool refreshed = false;   // Refresh handed out
+        bool refreshing = false;  // and not yet seen finished
+        // the first step that saw it finished, so the settle never starts before the last member
         std::uint32_t refreshedAtMs = 0;
 
         // Pulling
@@ -123,6 +131,37 @@ namespace DcTestRepull
 
     private:
         void Enter(Phase p);
+    };
+
+    // A member's maintenance runs on the world thread, and every other raid on the
+    // realm waits for it. After a member that took c ms, the next one of any run
+    // waits kRefreshGapPerCost * c, so refreshing holds at most a quarter of the
+    // world thread.
+    inline constexpr std::uint32_t kRefreshGapPerCost = 3;
+
+    struct RefreshPacer
+    {
+        std::uint64_t readyAtMs = 0;
+
+        bool Ready(std::uint64_t nowMs) const { return nowMs >= readyAtMs; }
+
+        void Spent(std::uint64_t endMs, std::uint32_t costMs)
+        {
+            readyAtMs = endMs + static_cast<std::uint64_t>(kRefreshGapPerCost) * costMs;
+        }
+    };
+
+    // what one refresh cost, for its log line
+    struct RefreshTally
+    {
+        std::uint32_t queued = 0;
+        std::uint32_t refreshed = 0;
+        std::uint32_t skipped = 0;  // gone when their turn came
+        std::uint64_t totalMs = 0;
+        std::uint32_t slowestMs = 0;
+        std::string slowest;
+
+        void Add(std::string const& member, std::uint32_t costMs);
     };
 }
 

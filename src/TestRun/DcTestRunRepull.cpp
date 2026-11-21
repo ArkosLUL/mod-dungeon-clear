@@ -35,6 +35,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
+#include "Util/DcProvisionBudget.h"
 
 using DcTestDungeonRegistry::GossipPick;
 
@@ -47,10 +48,20 @@ namespace
     // grid search range for script summons, the spawn store never holds them
     constexpr float kSummonScanRange = 200.0f;
 
+    // shared by every run's refresh; world thread only, like every job tick
+    DcTestRepull::RefreshPacer g_refreshPacer;
+
     uint64 NowEpochMs()
     {
         return static_cast<uint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                        std::chrono::system_clock::now().time_since_epoch())
+                                       .count());
+    }
+
+    uint64 SteadyMs()
+    {
+        return static_cast<uint64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                       std::chrono::steady_clock::now().time_since_epoch())
                                        .count());
     }
 
@@ -195,6 +206,7 @@ DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) con
         Creature* npc = FindGossipNpc(anchor);
         s.gossipReady = npc && npc->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP);
     }
+    s.refreshPending = !_refreshQueue.empty();
     return s;
 }
 
@@ -283,53 +295,118 @@ void DcTestRunJob::ReviveAtDropPoint(Player* tank)
              _record.runId, raised);
 }
 
-void DcTestRunJob::RefreshParty()
+void DcTestRunJob::QueueRefresh()
 {
-    Player* const gm = FindGm();
+    _refreshQueue.clear();
     for (Slot const& slot : _slots)
+        _refreshQueue.push_back(slot.guid);
+    _refreshTally = DcTestRepull::RefreshTally{};
+    _refreshTally.queued = static_cast<uint32>(_refreshQueue.size());
+    _refreshStartMs = SteadyMs();
+}
+
+void DcTestRunJob::TickRefresh()
+{
+    if (_refreshQueue.empty() || !g_refreshPacer.Ready(SteadyMs()))
+        return;
+
+    // nobody waits on a member who is gone
+    Player* bot = nullptr;
+    while (!_refreshQueue.empty())
     {
-        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
-        if (!bot || !bot->IsInWorld() || !bot->IsAlive())
-            continue;
-
-        // maintenance first: its talent re-init changes max health and mana, and
-        // it may bring a pet back
-        if (PlayerbotAI* ai = GET_PLAYERBOT_AI(bot))
-            ai->DoSpecificAction("maintenance", Event("dc test", "", gm), true);
-
-        bot->RemoveAurasDueToSpell(kSpellSated);
-        bot->RemoveAurasDueToSpell(kSpellExhaustion);
-        bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
-        bot->RemoveAllSpellCooldown();
-
-        Pet* pet = bot->GetPet();
-        if (!pet)
-        {
-            bot->ResummonPetTemporaryUnSummonedIfAny();
-            pet = bot->GetPet();
-        }
-        if (!pet)
-        {
-            // dying leaves the pet unslotted in the stable, this is Call Pet's
-            // load at full health (lands async)
-            PetStable const* stable = bot->GetPetStable();
-            if (stable && (stable->CurrentPet || !stable->UnslottedPets.empty()))
-                bot->SummonPet(0, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
-                               bot->GetOrientation(), SUMMON_PET, 0ms, 100);
-        }
-        else
-        {
-            if (!pet->IsAlive())
-                RevivePet(bot, pet);
-            pet->SetFullHealth();
-            if (pet->GetMaxPower(POWER_MANA) > 0)
-                pet->SetPower(POWER_MANA, pet->GetMaxPower(POWER_MANA));
-        }
-
-        bot->SetFullHealth();
-        if (bot->GetMaxPower(POWER_MANA) > 0)
-            bot->SetPower(POWER_MANA, bot->GetMaxPower(POWER_MANA));
+        bot = ObjectAccessor::FindPlayer(_refreshQueue.front());
+        if (bot && bot->IsInWorld())
+            break;
+        _refreshQueue.pop_front();
+        ++_refreshTally.skipped;
     }
+    if (_refreshQueue.empty())
+    {
+        LogRefreshDone();
+        return;
+    }
+
+    // a dead one holds the queue till the tracker's revive requeues the raid,
+    // skipping him lets a healer's rez send him into the pull unrefreshed
+    if (!bot->IsAlive())
+        return;
+
+    // never in the same tick as a provisioning roll
+    if (!DcProvisionBudget::Take())
+        return;
+
+    _refreshQueue.pop_front();
+    uint64 const startMs = SteadyMs();
+    RefreshMember(bot, FindGm());
+    uint64 const endMs = SteadyMs();
+    uint32 const costMs = static_cast<uint32>(endMs - startMs);
+    g_refreshPacer.Spent(endMs, costMs);
+    _refreshTally.Add(bot->GetName(), costMs);
+    if (_refreshQueue.empty())
+        LogRefreshDone();
+}
+
+void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
+{
+    // maintenance first: its talent re-init changes max health and mana, and
+    // it may bring a pet back
+    if (PlayerbotAI* ai = GET_PLAYERBOT_AI(bot))
+        ai->DoSpecificAction("maintenance", Event("dc test", "", gm), true);
+
+    bot->RemoveAurasDueToSpell(kSpellSated);
+    bot->RemoveAurasDueToSpell(kSpellExhaustion);
+    bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
+    bot->RemoveAllSpellCooldown();
+
+    Pet* pet = bot->GetPet();
+    if (!pet)
+    {
+        bot->ResummonPetTemporaryUnSummonedIfAny();
+        pet = bot->GetPet();
+    }
+    if (!pet)
+    {
+        // dying leaves the pet unslotted in the stable, this is Call Pet's
+        // load at full health (lands async)
+        PetStable const* stable = bot->GetPetStable();
+        if (stable && (stable->CurrentPet || !stable->UnslottedPets.empty()))
+            bot->SummonPet(0, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
+                           bot->GetOrientation(), SUMMON_PET, 0ms, 100);
+    }
+    else
+    {
+        if (!pet->IsAlive())
+            RevivePet(bot, pet);
+        pet->SetFullHealth();
+        if (pet->GetMaxPower(POWER_MANA) > 0)
+            pet->SetPower(POWER_MANA, pet->GetMaxPower(POWER_MANA));
+    }
+
+    bot->SetFullHealth();
+    if (bot->GetMaxPower(POWER_MANA) > 0)
+        bot->SetPower(POWER_MANA, bot->GetMaxPower(POWER_MANA));
+}
+
+void DcTestRunJob::DropRefresh(char const* why)
+{
+    if (_refreshQueue.empty())
+        return;
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} refresh dropped after {}/{} member(s), {} ms on the world thread: {}", _record.runId,
+             _refreshTally.refreshed, _refreshTally.queued, _refreshTally.totalMs, why);
+    _refreshQueue.clear();
+}
+
+void DcTestRunJob::LogRefreshDone() const
+{
+    DcTestRepull::RefreshTally const& t = _refreshTally;
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} pull {}/{}: raid refreshed (maintenance, cooldowns, health and mana, pets): "
+             "{}/{} member(s) over {:.1f}s, {} skipped; {} ms on the world thread, slowest {} at {} ms; "
+             "{}s to settle",
+             _record.runId, _pullTracker.pulls + 1, _pullCap, t.refreshed, t.queued,
+             static_cast<double>(SteadyMs() - _refreshStartMs) / 1000.0, t.skipped, t.totalMs,
+             t.slowest.empty() ? std::string("-") : t.slowest, t.slowestMs, DcTestRepull::kSettleMs / 1000);
 }
 
 bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
@@ -463,14 +540,11 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
         case DcTestRepull::Action::None:
             break;
         case DcTestRepull::Action::Revive:
+            DropRefresh("a member died");
             ReviveAtDropPoint(tank);
             break;
         case DcTestRepull::Action::Refresh:
-            RefreshParty();
-            LOG_INFO("playerbots.dungeonclear",
-                     "TESTRUN {} pull {}/{}: raid refreshed (maintenance, cooldowns, health and mana, pets), "
-                     "{}s to settle",
-                     _record.runId, _pullTracker.pulls + 1, _pullCap, DcTestRepull::kSettleMs / 1000);
+            QueueRefresh();
             break;
         case DcTestRepull::Action::Start:
         {
@@ -499,6 +573,7 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             break;
         }
         case DcTestRepull::Action::Engaged:
+            DropRefresh("the boss engaged first");
             OpenBossPull(mask);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: the boss engaged before the start step",
                      _record.runId, _pullTracker.pulls, _pullCap);

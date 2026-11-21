@@ -20,7 +20,8 @@
 // Hoisted here so the ration is realm-wide: Reset() once per world tick from
 // the module's global tick, Take() from every provisioner. First caller of the
 // tick wins; everyone else retries next tick, bounded by their own stage
-// timeout.
+// timeout. A re-pulled raid's refresh takes it for each member's `maintenance`,
+// the same factory work.
 //
 // World-thread only by construction — the only Reset() call site is the world
 // tick and every Take() call site is reached from it, so a plain static bool is

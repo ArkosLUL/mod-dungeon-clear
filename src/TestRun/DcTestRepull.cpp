@@ -48,6 +48,7 @@ namespace DcTestRepull
         revived = false;
         revivedAtMs = 0;
         refreshed = false;
+        refreshing = false;
         refreshedAtMs = 0;
         engaged = false;
         allDeadMs = 0;
@@ -82,6 +83,7 @@ namespace DcTestRepull
                     revived = true;
                     revivedAtMs = phaseMs;
                     refreshed = false;
+                    refreshing = false;
                     return Action::Revive;
                 }
                 if (!s.allReady)
@@ -89,8 +91,15 @@ namespace DcTestRepull
                 if (!refreshed)
                 {
                     refreshed = true;
-                    refreshedAtMs = phaseMs;
+                    refreshing = true;
                     return Action::Refresh;
+                }
+                if (refreshing)
+                {
+                    if (s.refreshPending)
+                        return Action::None;
+                    refreshing = false;
+                    refreshedAtMs = phaseMs;
                 }
                 if (phaseMs - refreshedAtMs < kSettleMs)
                     return Action::None;
@@ -131,5 +140,16 @@ namespace DcTestRepull
             }
         }
         return Action::None;
+    }
+
+    void RefreshTally::Add(std::string const& member, std::uint32_t costMs)
+    {
+        ++refreshed;
+        totalMs += costMs;
+        if (refreshed == 1 || costMs > slowestMs)
+        {
+            slowestMs = costMs;
+            slowest = member;
+        }
     }
 }

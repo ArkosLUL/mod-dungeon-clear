@@ -881,6 +881,9 @@ void DcTestRunJob::Tick(uint32 diff)
                 _monitorAccumMs = 0;
                 TickMonitoring(dt);
             }
+            // the monitor step may have ended the run
+            if (_repull && _stage.load() == Stage::Monitoring)
+                TickRefresh();
             break;
         default:
             break;
