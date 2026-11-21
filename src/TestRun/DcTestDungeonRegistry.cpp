@@ -77,12 +77,18 @@ namespace DcTestDungeonRegistry
         }
 
         DcRosterPick::SizedComp SizedMainTank(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
-                                              DcRosterPick::Need mainTank,
+                                              std::vector<DcRosterPick::Need> mainTank,
                                               std::vector<DcRosterPick::Need> needs = {})
         {
             DcRosterPick::SizedComp c = Sized(size, tanks, healers, std::move(needs));
             c.comp.mainTank = std::move(mainTank);
             return c;
+        }
+
+        std::vector<DcRosterPick::Need> VezaxMainTank()
+        {
+            return { DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1), DcRosterPick::NeedClass(CLASS_WARRIOR, 1),
+                     DcRosterPick::NeedClass(CLASS_DRUID, 1) };
         }
 
         // Barrett Ramsey, one entry per difficulty, each with a first pull and a
@@ -450,9 +456,9 @@ namespace DcTestDungeonRegistry
               "uld", { DcUlduar::NPC_VEZAX }, BossStateEquals(DcUlduar::BOSS_VEZAX, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
               {}, {}, RoomClear::Off,
-              // Aura of Despair blocks every mana return, so a mana tank runs dry and loses him
-              { SizedMainTank(25, 2, 4, DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1)),
-                SizedMainTank(10, 2, 2, DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 1)) },
+              // Aura of Despair blocks every mana return, so a mana tank runs dry and loses him.
+              // A death knight first, else a warrior or a bear for pools without a DK tank.
+              { SizedMainTank(25, 2, 4, VezaxMainTank()), SizedMainTank(10, 2, 2, VezaxMainTank()) },
               { kFacelessHorror, kTwilightAdherent, kTwilightFrostMage, kTwilightPyromancer, kTwilightGuardian,
                 kTwilightSlayer, kTwilightShadowblade, kEnslavedFireElemental } },
         };

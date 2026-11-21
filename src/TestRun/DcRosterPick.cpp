@@ -112,14 +112,17 @@ namespace DcRosterPick
             return "";
         };
 
-        if (comp.mainTank)
+        if (!comp.mainTank.empty())
         {
             if (comp.tanks == 0)
                 return "a main tank needs at least one tank in the comp";
-            if (comp.mainTank->role != Role::Any && comp.mainTank->role != Role::Tank)
-                return "the main tank must be a tank";
-            if (std::string const why = check(*comp.mainTank); !why.empty())
-                return why;
+            for (Need const& mt : comp.mainTank)
+            {
+                if (mt.role != Role::Any && mt.role != Role::Tank)
+                    return "the main tank must be a tank";
+                if (std::string const why = check(mt); !why.empty())
+                    return why;
+            }
         }
         for (Need const& n : comp.needs)
             if (std::string const why = check(n); !why.empty())
@@ -168,21 +171,25 @@ namespace DcRosterPick
                                    " and " + std::to_string(dps) + " dps";
 
         std::optional<std::size_t> mainTank;
-        if (comp.mainTank)
+        if (!comp.mainTank.empty())
         {
-            Need mt = *comp.mainTank;
-            mt.role = Role::Tank;
-            for (std::size_t i = 0; i < members.size() && !mainTank; ++i)
-                if (open(i) && Matches(members[i], mt))
-                {
-                    take(i);
-                    mainTank = i;
-                }
-            if (!mainTank)
+            std::string wanted;
+            for (Need mt : comp.mainTank)
             {
+                mt.role = Role::Tank;
                 mt.count = 1;
-                return fail("no tank in the pool fits the main tank (" + Describe(mt).substr(2) + ")");
+                for (std::size_t i = 0; i < members.size() && !mainTank; ++i)
+                    if (open(i) && Matches(members[i], mt))
+                    {
+                        take(i);
+                        mainTank = i;
+                    }
+                if (mainTank)
+                    break;
+                wanted += (wanted.empty() ? "" : " or ") + Describe(mt).substr(2);
             }
+            if (!mainTank)
+                return fail("no tank in the pool fits the main tank (" + wanted + ")");
         }
 
         for (Need const& n : comp.needs)

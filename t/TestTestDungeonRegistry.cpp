@@ -1089,7 +1089,7 @@ TEST(DcTestDungeonRegistryTest, FreyaAndVezaxScenarioRows)
     // two dps death knights (class 6), a mage (8) and a hunter (3)
     for (DcRosterPick::Comp const* c : {f25, f10})
     {
-        EXPECT_FALSE(c->mainTank.has_value());
+        EXPECT_TRUE(c->mainTank.empty());
         ASSERT_EQ(c->needs.size(), 3u);
         EXPECT_EQ(c->needs[0].classId, 6u);
         EXPECT_EQ(c->needs[0].count, 2u);
@@ -1097,12 +1097,14 @@ TEST(DcTestDungeonRegistryTest, FreyaAndVezaxScenarioRows)
         EXPECT_EQ(c->needs[1].classId, 8u);
         EXPECT_EQ(c->needs[2].classId, 3u);
     }
-    // a death knight has no mana bar to run dry under Aura of Despair
+    // no mana bar to run dry under Aura of Despair: a death knight (6), else a warrior (1) or a bear (11)
     for (DcRosterPick::Comp const* c : {v25, v10})
     {
         EXPECT_TRUE(c->needs.empty());
-        ASSERT_TRUE(c->mainTank.has_value());
-        EXPECT_EQ(c->mainTank->classId, 6u);
+        ASSERT_EQ(c->mainTank.size(), 3u);
+        EXPECT_EQ(c->mainTank[0].classId, 6u);
+        EXPECT_EQ(c->mainTank[1].classId, 1u);
+        EXPECT_EQ(c->mainTank[2].classId, 11u);
     }
 }
 

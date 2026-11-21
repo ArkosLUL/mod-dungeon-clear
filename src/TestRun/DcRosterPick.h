@@ -60,8 +60,9 @@ namespace DcRosterPick
         std::uint32_t tanks = 0;
         std::uint32_t healers = 0;
         std::vector<Need> needs;
-        // the first slot, the group's main tank, goes to the first pool tank matching this
-        std::optional<Need> mainTank;
+        // the first slot, the group's main tank, goes to the first pool tank matching the first of these that
+        // any pool tank matches, so a pool without the preferred class still gets a fitting main tank
+        std::vector<Need> mainTank;
     };
 
     // a row's comp for one party size
