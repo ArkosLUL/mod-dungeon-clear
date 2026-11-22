@@ -1045,7 +1045,8 @@ TEST(DcTestDungeonRegistryTest, FreyaAndVezaxScenarioRows)
 
     EXPECT_EQ(freya->focusEntries, (std::vector<std::uint32_t>{32906}));
     EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(freya->success), "bossState(9)==3");
-    EXPECT_EQ(freya->preDespawn, (std::vector<std::uint32_t>{33430, 33431}));
+    // the Guardian Lasher patrol, the Swarmers and the four Elder trash packs
+    EXPECT_EQ(freya->preDespawn, (std::vector<std::uint32_t>{33430, 33431, 33525, 33526, 33527, 33528}));
     // her patrol legs: the drop stays well out of her aggro, which is about 17yd
     std::vector<std::pair<float, float>> const path = {
         {2338.46f, -52.3255f}, {2327.02f, -69.6158f}, {2303.44f, -90.4726f}, {2333.0f, -57.6831f},

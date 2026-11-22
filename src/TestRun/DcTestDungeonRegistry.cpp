@@ -56,6 +56,11 @@ namespace DcTestDungeonRegistry
         // Freya's conservatory: the Guardian Lasher patrols through her fight area
         constexpr std::uint32_t kGuardianLasher = 33430;
         constexpr std::uint32_t kForestSwarmer = 33431;
+        // the four Elder trash packs, one of each per pack; the Guardian of Life wanders into the fight
+        constexpr std::uint32_t kMangroveEnt = 33525;
+        constexpr std::uint32_t kIronrootLasher = 33526;
+        constexpr std::uint32_t kNaturesBlade = 33527;
+        constexpr std::uint32_t kGuardianOfLife = 33528;
         // Vezax's hall: Faceless Horrors patrol it, the Twilight packs stand where his camp forms
         constexpr std::uint32_t kFacelessHorror = 33772;
         constexpr std::uint32_t kTwilightAdherent = 33818;
@@ -539,8 +544,9 @@ namespace DcTestDungeonRegistry
             // Ulduar: Freya. She patrols the conservatory on path 1365540 and aggroes on sight, so the
             // drop sits south of it, 35yd from the nearest leg and from her spawn.
             // The Guardian Lasher patrol (path 1366040) crosses the fight area and the Swarmers lie
-            // 50yd north of it, so both go. The three Elders stand 140 to 180yd out, alive at every
-            // pull: that is her hard mode.
+            // 50yd north of it, so both go, and so do the four Elder trash packs a raid clears on the
+            // way in (a Sun Beam dodge pulled one into the fight). The three Elders stand 140 to 180yd
+            // out, alive at every pull: that is her hard mode.
             { "uld-freya",       "Ulduar: Freya",                 DcUlduar::MAP, 2362.0f, -78.0f, 425.8f, 1.571f, 80, "", 0,
               "uld", { DcUlduar::NPC_FREYA }, BossStateEquals(DcUlduar::BOSS_FREYA, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
@@ -550,7 +556,7 @@ namespace DcTestDungeonRegistry
                                  DcRosterPick::NeedClass(CLASS_MAGE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 2, DcRosterPick::Role::Dps),
                                  DcRosterPick::NeedClass(CLASS_MAGE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) },
-              { kGuardianLasher, kForestSwarmer } },
+              { kGuardianLasher, kForestSwarmer, kMangroveEnt, kIronrootLasher, kNaturesBlade, kGuardianOfLife } },
 
             // Ulduar: Mimiron, hard mode. The tank presses his Big Red Button every pull: it arms hard mode
             // and pulls him onto the presser, and his reset after a wipe clears hard mode and frees the
