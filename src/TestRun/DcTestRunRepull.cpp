@@ -29,6 +29,7 @@
 #include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
+#include "SpellAuras.h"
 #include "StringFormat.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -544,6 +545,16 @@ void DcTestRunJob::TickRefresh()
         LogRefreshDone();
 }
 
+void DcTestRunJob::ClearCarriedAuras(Player* bot)
+{
+    bot->RemoveAurasByType(SPELL_AURA_PERIODIC_TRIGGER_SPELL, bot->GetGUID());
+    bot->RemoveAppliedAuras([](AuraApplication const* aurApp)
+    {
+        Aura const* aura = aurApp->GetBase();
+        return !aurApp->IsPositive() && !aura->IsPassive() && !aura->IsDeathPersistent();
+    });
+}
+
 void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
 {
     // maintenance first: its talent re-init changes max health and mana, and
@@ -551,6 +562,7 @@ void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
     if (PlayerbotAI* ai = GET_PLAYERBOT_AI(bot))
         ai->DoSpecificAction("maintenance", Event("dc test", "", gm), true);
 
+    ClearCarriedAuras(bot);
     bot->RemoveAurasDueToSpell(kSpellSated);
     bot->RemoveAurasDueToSpell(kSpellExhaustion);
     bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
