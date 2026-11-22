@@ -111,6 +111,13 @@ namespace
         botAI->ChangeStrategy("+ss tank", BOT_STATE_NON_COMBAT);
     }
 
+    // a buff's remaining time survives logout, so a Starfall cast at the last kill comes back
+    // live at the next drop and can pull the boss before the start step
+    void StopCarriedPulses(Player* bot)
+    {
+        bot->RemoveAurasByType(SPELL_AURA_PERIODIC_TRIGGER_SPELL, bot->GetGUID());
+    }
+
 }
 
 DcTestRunJob::~DcTestRunJob() = default;
@@ -1476,6 +1483,7 @@ void DcTestRunJob::TickTeleporting()
                 FailSetup("tank vanished before teleport");
             return;
         }
+        StopCarriedPulses(leader);
         leader->TeleportTo(_mapId, _x, _y, _z, _o);
         _teleportIssued = true;
     }
@@ -1496,7 +1504,10 @@ void DcTestRunJob::TickTeleporting()
         _destInstanceId = tank->GetInstanceId();
         for (std::size_t i = 1; i < _slots.size(); ++i)
             if (Player* bot = ObjectAccessor::FindPlayer(_slots[i].guid))
+            {
+                StopCarriedPulses(bot);
                 bot->TeleportTo(_mapId, _x, _y, _z, _o);
+            }
         _followersTeleported = true;
     }
 
