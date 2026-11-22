@@ -101,6 +101,16 @@ namespace
         return std::string(buf) + "-" + std::to_string(++counter);
     }
 
+    // A strategy rebuild gives every warlock stock "ss self"; a raid's soulstones belong on its
+    // tanks. "ss tank" takes the main tank first, then the other tanks, one warlock per tank.
+    void SoulstoneTanks(Player* bot, PlayerbotAI* botAI)
+    {
+        if (bot->getClass() != CLASS_WARLOCK)
+            return;
+        botAI->ChangeStrategy("-ss self", BOT_STATE_NON_COMBAT);
+        botAI->ChangeStrategy("+ss tank", BOT_STATE_NON_COMBAT);
+    }
+
 }
 
 DcTestRunJob::~DcTestRunJob() = default;
@@ -218,6 +228,7 @@ void DcTestRunJob::ReassertMaster()
         // toward the invisible driver parked outside the instance.
         botAI->ChangeStrategy("-follow", BOT_STATE_NON_COMBAT);
         botAI->ChangeStrategy("-follow", BOT_STATE_COMBAT);
+        SoulstoneTanks(bot, botAI);
         // That rebuild ran while the master was cleared, so stock playerbots left
         // out the master-gated "avoid aoe". Put it back with the master.
         if (DC_PB_CONFIG(AutoAvoidAoe, autoAvoidAoe) && !botAI->HasStrategy("avoid aoe", BOT_STATE_COMBAT))
@@ -1256,6 +1267,7 @@ void DcTestRunJob::TickGrouping()
                     botAI->ResetStrategies();
                     botAI->ChangeStrategy("-follow", BOT_STATE_NON_COMBAT);
                     botAI->ChangeStrategy("-follow", BOT_STATE_COMBAT);
+                    SoulstoneTanks(bot, botAI);
                     if (botAI->HasStrategy("avoid aoe", BOT_STATE_COMBAT))
                         ++avoidAoe;
                 }
