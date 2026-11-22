@@ -34,6 +34,8 @@ namespace DcRosterPool
     inline constexpr std::uint32_t kMaxTier = 18;
     inline constexpr std::uint32_t kNameAttempts = 27;
     inline constexpr std::uint32_t kDeathKnightMinLevel = 55;
+    inline constexpr std::uint8_t kDeathKnightClass = 6;
+    inline constexpr std::uint32_t kEbonHoldMap = 609;
 
     // "warrior" .. "druid", the tokens DcBotProvisioning::ClassToken prints. 0 when unknown.
     std::uint8_t ParseClass(std::string_view text);
@@ -153,6 +155,38 @@ namespace DcRosterPool
     // Gear: every member that has a character. One a create never finished gets the full roll
     // too, or the gear pass would mark a level-1 character provisioned.
     WorkPlan PlanGear(Record const& rec);
+    // Respec: every geared death knight. Not an error when the pool has none.
+    WorkPlan PlanRespec(Record const& rec);
+
+    // Where a job puts a member before touching its talents. On Ebon Hold the core grants a
+    // death knight only its level-55 points plus quest rewards, and at every login there it
+    // resets talents spent past that. A new death knight is created and bound there.
+    struct Placement
+    {
+        bool move = false;    // to the faction capital
+        bool rebind = false;  // homebind where it then stands
+    };
+    Placement PlanPlacement(std::uint8_t classId, std::uint32_t mapId, std::uint32_t homebindMapId);
+
+    struct RespecOutcome
+    {
+        std::uint32_t index = 0;
+        std::string name;
+        std::string spec;
+        std::string roleBefore;  // as recorded
+        std::string roleAfter;   // read off the new talents
+        std::uint32_t mapBefore = 0;
+        std::uint32_t mapAfter = 0;
+        std::uint32_t homeBefore = 0;
+        std::uint32_t homeAfter = 0;
+        std::uint32_t talentsBefore = 0;
+        std::uint32_t talentsAfter = 0;
+        std::uint32_t allowance = 0;  // points the core grants where it stands now
+    };
+    // off Ebon Hold, bound off it, every point spent
+    bool RespecComplete(RespecOutcome const& o);
+    // "#13 Uldxam (blood pve, tank): map 609 -> 0, homebind 609 -> 0, talents 25 -> 71 of 71"
+    std::string DescribeRespec(RespecOutcome const& o);
 }
 
 #endif  // _PLAYERBOT_DCROSTERPOOL_H

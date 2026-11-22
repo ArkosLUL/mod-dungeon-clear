@@ -201,7 +201,12 @@ fixed set of characters on their own `dcroster<pool><n>` accounts, listed in a
 template (`conf/roster/dc_roster_demo.conf`), created, levelled, specced and
 geared once to an average item level with `.dc test roster create <pool>`,
 re-geared with `.dc test roster gear <pool> <ilvl>` and shown by `.dc test
-roster list <pool>`. `.dc test start <dungeon> roster=<pool>` (or `roster=` on a
+roster list <pool>`. Death knights are moved to their faction capital and bound
+there before their talents are set: on Ebon Hold the core grants a death knight
+only part of its talent points and takes back the rest at login.
+`.dc test roster respec <pool>` does that for the death knights of a pool created
+before, learns their spec's talents again and lists the result per death knight
+in `.dc test roster list <pool>`. `.dc test start <dungeon> roster=<pool>` (or `roster=` on a
 plan) picks the members that meet the row's comp for the run's size: tanks,
 healers and any required classes or specs, roles read from their talents.
 

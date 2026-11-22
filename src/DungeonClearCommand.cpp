@@ -324,6 +324,7 @@ public:
         {
             { "create", HandleTestRosterCreate, SEC_GAMEMASTER, Console::Yes },
             { "gear",   HandleTestRosterGear,   SEC_GAMEMASTER, Console::Yes },
+            { "respec", HandleTestRosterRespec, SEC_GAMEMASTER, Console::Yes },
             { "list",   HandleTestRosterList,   SEC_GAMEMASTER, Console::Yes },
         };
         static ChatCommandTable dcTestTable =
@@ -1345,6 +1346,27 @@ public:
         }
         std::string msg;
         DcRosterManager::Instance().Gear(pool, static_cast<uint32>(ilvl), &msg);
+        handler->SendSysMessage(msg);
+        return true;
+    }
+
+    // `.dc test roster respec <pool>`: move the pool's death knights off Ebon Hold, bind them in
+    // their capital and learn their spec's talents again. Runs in the background; `list` shows
+    // progress, then one result line per death knight.
+    static bool HandleTestRosterRespec(ChatHandler* handler, Tail args)
+    {
+        if (DcDisabledNotice(handler))
+            return true;
+
+        std::istringstream in{std::string(args)};
+        std::string pool, extra;
+        if (!(in >> pool) || (in >> extra))
+        {
+            handler->SendSysMessage("Usage: .dc test roster respec <pool>");
+            return true;
+        }
+        std::string msg;
+        DcRosterManager::Instance().Respec(pool, &msg);
         handler->SendSysMessage(msg);
         return true;
     }

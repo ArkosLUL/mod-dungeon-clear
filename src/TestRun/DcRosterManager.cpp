@@ -15,6 +15,7 @@
 #include <system_error>
 
 #include "AccountMgr.h"
+#include "AreaDefines.h"
 #include "CharacterCache.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -25,6 +26,7 @@
 #include "Player.h"
 #include "StringFormat.h"
 
+#include "AiFactory.h"
 #include "PlayerbotAI.h"
 #include "PlayerbotFactory.h"
 #include "Playerbots.h"
@@ -34,11 +36,22 @@
 #include "TestRun/DcTestRunManager.h"
 #include "Util/DcBotProvisioning.h"
 #include "Util/DcPlayerbotsConfig.h"
+#include "Util/DcPoolBots.h"
 #include "Util/DcProgressionTier.h"
 #include "Util/DcProvisionBudget.h"
 
+static_assert(DcRosterPool::kEbonHoldMap == static_cast<uint32>(MAP_EBON_HOLD));
+static_assert(static_cast<uint32>(DcRosterPool::kDeathKnightClass) == static_cast<uint32>(CLASS_DEATH_KNIGHT));
+
 struct DcRosterManager::Job
 {
+    enum class Kind : uint8
+    {
+        Create,
+        Gear,
+        Respec,
+    };
+
     enum class Stage : uint8
     {
         Accounts,
@@ -53,8 +66,10 @@ struct DcRosterManager::Job
     {
         Login,
         Ready,
+        Place,
         Roll,
         Probe,
+        Respec,
         Finish,
         Done,
         Failed,
@@ -78,14 +93,16 @@ struct DcRosterManager::Job
         bool parked = false;
         uint32 logins = 0;
         uint32 offlineMs = 0;
+        uint32 placeMs = 0;
         int specNo = -1;
         std::string spec;
         DcRosterGear::Search search;
         std::vector<SavedItem> best;
+        DcRosterPool::RespecOutcome respec;
         std::string error;
     };
 
-    bool create = false;
+    Kind kind = Kind::Create;
     std::string pool;
     DcRosterPool::Template tmpl;  // create only
     DcRosterPool::Record rec;
@@ -101,7 +118,16 @@ struct DcRosterManager::Job
     std::size_t cursor = 0;
     std::string failure;
 
-    char const* Mode() const { return create ? "create" : "gear"; }
+    char const* Mode() const
+    {
+        switch (kind)
+        {
+            case Kind::Create: return "create";
+            case Kind::Gear:   return "gear";
+            case Kind::Respec: return "respec";
+        }
+        return "?";
+    }
     std::string Tag() const { return "ROSTER " + pool; }
 };
 
@@ -116,21 +142,22 @@ namespace
     constexpr uint32 kLoginPerMemberMs = 3 * 1000;
     constexpr uint32 kReloginAfterMs = 5 * 1000;
     constexpr uint32 kMaxLogins = 3;
+    constexpr uint32 kPlaceWaitMs = 30 * 1000;
 
     uint64 NowUnixMs()
     {
         return static_cast<uint64>(std::time(nullptr)) * 1000;
     }
 
-    char const* StageName(Job::Stage s)
+    char const* StageName(Job const& j)
     {
-        switch (s)
+        switch (j.stage)
         {
             case Job::Stage::Accounts:   return "accounts";
             case Job::Stage::Characters: return "characters";
             case Job::Stage::Flush:      return "saving characters";
             case Job::Stage::Login:      return "logging in";
-            case Job::Stage::Provision:  return "gearing";
+            case Job::Stage::Provision:  return j.kind == Job::Kind::Respec ? "respeccing" : "gearing";
             case Job::Stage::Done:       return "done";
         }
         return "?";
@@ -204,6 +231,19 @@ namespace
     {
         if (guid && sRandomPlayerbotMgr.GetPlayerBot(guid))
             sRandomPlayerbotMgr.LogoutPlayerBot(guid);
+    }
+
+    uint32 SpentTalentPoints(Player* bot)
+    {
+        uint32 spent = 0;
+        for (auto const& tab : AiFactory::GetPlayerSpecTabs(bot))
+            spent += tab.second;
+        return spent;
+    }
+
+    char const* RoleOf(Player* bot)
+    {
+        return PlayerbotAI::IsTank(bot, true) ? "tank" : PlayerbotAI::IsHeal(bot, true) ? "heal" : "dps";
     }
 
     std::vector<Job::SavedItem> SnapshotGear(Player* bot)
@@ -499,7 +539,7 @@ namespace
         m.race = bot->getRace();
         m.gender = bot->getGender();
         m.spec = it.spec;
-        m.role = PlayerbotAI::IsTank(bot, true) ? "tank" : PlayerbotAI::IsHeal(bot, true) ? "heal" : "dps";
+        m.role = RoleOf(bot);
         m.level = bot->GetLevel();
         m.ilvl = DcBotProvisioning::AverageItemLevel(bot);
         m.cap = it.search.bestCap;
@@ -511,6 +551,68 @@ namespace
                  "({} rolls), tier {}",
                  j.Tag(), it.work.index + 1, m.name, m.spec, m.role, m.level, m.ilvl, m.cap, it.search.probes,
                  DcProgressionTier::Get(bot));
+        Logout(it.guid);
+        it.step = Job::Step::Done;
+    }
+
+    bool OnEbonHold(Player* bot)
+    {
+        return DcRosterPool::PlanPlacement(bot->getClass(), bot->GetMapId(), bot->m_homebindMapId).move;
+    }
+
+    // True once the member stands and is bound where the core grants all its talent points. The
+    // far teleport ends on the holder's worldport ack a tick later; until then EvictToCapital is false.
+    bool Place(Job& j, Job::Item& it, Player* bot, uint32 diff)
+    {
+        DcRosterPool::Placement const p =
+            DcRosterPool::PlanPlacement(bot->getClass(), bot->GetMapId(), bot->m_homebindMapId);
+        if (!p.move)
+            return true;
+
+        bool const alliance = bot->GetTeamId(true) == TEAM_ALLIANCE;
+        if (!DcPoolBots::EvictToCapital(bot, alliance, j.Tag().c_str(), j.Mode()))
+        {
+            it.placeMs += diff;
+            if (it.placeMs >= kPlaceWaitMs)
+                FailItem(j, it, Acore::StringFormat("did not reach {} from map {}", DcPoolBots::CapitalName(alliance),
+                                                    bot->GetMapId()));
+            return false;
+        }
+        if (p.rebind)
+            bot->SetHomebind(bot->GetWorldLocation(), bot->GetAreaId());
+        LOG_INFO("playerbots.dungeonclear", "{} member {} {} placed in {} from map {}{}", j.Tag(), it.work.index + 1,
+                 it.name, DcPoolBots::CapitalName(alliance), it.respec.mapBefore,
+                 p.rebind ? ", homebind moved there" : "");
+        return true;
+    }
+
+    // The talent half of a roll: the same spec template, then glyphs, which read the talents.
+    void RespecItem(Job& j, Job::Item& it, Player* bot)
+    {
+        // free points still hold the allowance the login worked out, on Ebon Hold if it was there
+        bot->InitTalentForLevel();
+        PlayerbotFactory::InitTalentsBySpecNo(bot, it.specNo, true);
+
+        PlayerbotFactory factory(bot, bot->GetLevel());
+        factory.InitGlyphs(false);
+
+        DcRosterPool::MemberRecord& m = j.rec.Upsert(it.work.index);
+        DcRosterPool::RespecOutcome& o = it.respec;
+        o.index = it.work.index;
+        o.name = bot->GetName();
+        o.spec = it.spec;
+        o.roleBefore = m.role;
+        o.roleAfter = RoleOf(bot);
+        o.mapAfter = bot->GetMapId();
+        o.homeAfter = bot->m_homebindMapId;
+        o.talentsAfter = SpentTalentPoints(bot);
+        o.allowance = bot->CalculateTalentsPoints();
+
+        // a run picks members by the recorded role and refuses one whose talents read another
+        m.role = o.roleAfter;
+        bot->SaveToDB(false, false);
+        WriteRecord(j);
+        LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterPool::DescribeRespec(o));
         Logout(it.guid);
         it.step = Job::Step::Done;
     }
@@ -562,9 +664,10 @@ namespace
             case Job::Step::Ready:
             {
                 DcRosterPool::MemberRecord const* m = j.rec.Find(it.work.index);
-                std::string const spec = j.create ? j.tmpl.members[it.work.index].spec : (m ? m->spec : std::string());
+                std::string const spec =
+                    j.kind == Job::Kind::Create ? j.tmpl.members[it.work.index].spec : (m ? m->spec : std::string());
                 it.spec = spec;
-                if (it.work.fullRoll)
+                if (it.work.fullRoll || j.kind == Job::Kind::Respec)
                 {
                     std::string picked;
                     it.specNo = DcBotProvisioning::ResolveSpecNo(bot->getClass(), spec.c_str(), spec.c_str(), &picked);
@@ -578,10 +681,27 @@ namespace
                 }
                 DcProgressionTier::Hold(bot, tier);
                 it.search = DcRosterGear::StartSearch(j.target);
-                it.step = it.work.fullRoll ? Job::Step::Roll : Job::Step::Probe;
+                it.respec.mapBefore = bot->GetMapId();
+                it.respec.homeBefore = bot->m_homebindMapId;
+                it.respec.talentsBefore = SpentTalentPoints(bot);
+                it.step = Job::Step::Place;
                 return;
             }
+            case Job::Step::Place:
+                if (!Place(j, it, bot, diff))
+                    return;
+                if (j.kind == Job::Kind::Respec)
+                    it.step = Job::Step::Respec;
+                else
+                    it.step = it.work.fullRoll ? Job::Step::Roll : Job::Step::Probe;
+                return;
             case Job::Step::Roll:
+                // talents learned on Ebon Hold stop at its allowance
+                if (OnEbonHold(bot))
+                {
+                    it.step = Job::Step::Place;
+                    return;
+                }
                 if (!DcProvisionBudget::Take())
                     return;
                 DcBotProvisioning::Roll(bot, j.rec.level, j.rec.quality, GearLimit(it.search.cap, j.rec.quality),
@@ -601,6 +721,17 @@ namespace
                 Measure(j, it, bot);
                 return;
             }
+            case Job::Step::Respec:
+                if (OnEbonHold(bot))
+                {
+                    it.step = Job::Step::Place;
+                    return;
+                }
+                if (!DcProvisionBudget::Take())
+                    return;
+                RespecItem(j, it, bot);
+                ++j.cursor;
+                return;
             case Job::Step::Finish:
                 if (!DcProvisionBudget::Take())
                     return;
@@ -633,16 +764,26 @@ std::string DcRosterManager::PathOf(std::string const& file)
 
 bool DcRosterManager::StartJob(std::unique_ptr<Job> job, std::string* msg)
 {
+    auto busy = [&](std::string const& name) -> bool
+    {
+        if (msg)
+            *msg = "Roster pool '" + job->pool + "' busy: a live test run holds " + name + ", .dc test stop it or wait";
+        return false;
+    };
     for (Job::Item const& it : job->items)
         if (it.guid && DcTestRunManager::Instance().IsReserved(it.guid))
-        {
-            if (msg)
-                *msg = "Roster pool '" + job->pool + "' busy: a live test run holds " + it.name +
-                       ", .dc test stop it or wait";
-            return false;
-        }
+            return busy(it.name);
+    for (DcRosterPool::MemberRecord const& m : job->rec.members)
+        if (m.guid && DcTestRunManager::Instance().IsReserved(ObjectGuid(m.guid)))
+            return busy(m.name);
 
-    if (msg)
+    if (msg && job->kind == Job::Kind::Respec)
+        *msg = Acore::StringFormat("Roster pool '{}': respec started for {} death knight(s), the other {} member(s) "
+                                   "left alone. .dc test roster list {} shows progress and, once done, each "
+                                   "death knight's result.",
+                                   job->pool, job->items.size(), job->rec.members.size() - job->items.size(),
+                                   job->pool);
+    else if (msg)
         *msg = Acore::StringFormat("Roster pool '{}': {} started for {} member(s), target ilvl {}{}. "
                                    ".dc test roster list {} shows progress.",
                                    job->pool, job->Mode(), job->items.size(), job->target,
@@ -699,7 +840,7 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
     }
 
     auto job = std::make_unique<Job>();
-    job->create = true;
+    job->kind = Job::Kind::Create;
     job->pool = pool;
 
     std::string const recPath = PathOf(DcRosterPool::RecordFile(pool));
@@ -792,11 +933,61 @@ bool DcRosterManager::Gear(std::string const& pool, uint32 ilvl, std::string* ms
     if (!plan.ok)
         return fail(plan.err);
 
-    job->create = false;
+    job->kind = Job::Kind::Gear;
     job->pool = pool;
     job->rec.pool = pool;
     job->rec.ilvl = ilvl;
     job->target = ilvl;
+    for (DcRosterPool::Work const& w : plan.work)
+    {
+        Job::Item it;
+        it.work = w;
+        if (DcRosterPool::MemberRecord const* m = job->rec.Find(w.index))
+        {
+            it.guid = ObjectGuid(m->guid);
+            it.name = m->name;
+        }
+        job->items.push_back(std::move(it));
+    }
+    Enter(*job, Job::Stage::Login);
+    return StartJob(std::move(job), msg);
+}
+
+bool DcRosterManager::Respec(std::string const& pool, std::string* msg)
+{
+    auto fail = [&](std::string const& why) -> bool
+    {
+        if (msg)
+            *msg = "Roster pool not respecced: " + why;
+        return false;
+    };
+
+    if (std::string const bad = DcRosterPool::ValidatePoolName(pool); !bad.empty())
+        return fail(bad);
+    if (_job)
+        return fail(std::string("a roster ") + _job->Mode() + " for pool '" + _job->pool + "' is still running");
+
+    auto job = std::make_unique<Job>();
+    std::string const recPath = PathOf(DcRosterPool::RecordFile(pool));
+    std::string recText;
+    if (!ReadFile(recPath, recText))
+        return fail("pool '" + pool + "' has no record at " + recPath + ", .dc test roster create " + pool + " first");
+    std::string why;
+    if (!DcRosterPool::FromJson(recText, job->rec, &why))
+        return fail(recPath + ": " + why);
+
+    DcRosterPool::WorkPlan const plan = DcRosterPool::PlanRespec(job->rec);
+    if (plan.work.empty())
+    {
+        if (msg)
+            *msg = "Roster pool '" + pool + "' has no geared death knight, nothing to respec.";
+        return true;
+    }
+
+    job->kind = Job::Kind::Respec;
+    job->pool = pool;
+    job->rec.pool = pool;
+    job->target = job->rec.ilvl;
     for (DcRosterPool::Work const& w : plan.work)
     {
         Job::Item it;
@@ -889,19 +1080,25 @@ std::vector<std::string> DcRosterManager::List(std::string const& pool) const
             failed += it.step == Job::Step::Failed ? 1 : 0;
         }
         out.push_back(Acore::StringFormat("  {} running: {}, {}/{} done, {} failed", _job->Mode(),
-                                          StageName(_job->stage), done, _job->items.size(), failed));
+                                          StageName(*_job), done, _job->items.size(), failed));
     }
-    else if (!_lastOutcome.empty() && _lastOutcome.rfind("pool '" + pool + "'", 0) == 0)
-        out.push_back("  last job: " + _lastOutcome);
+    else if (auto const last = _lastJobs.find(pool); last != _lastJobs.end())
+    {
+        out.push_back("  last job: " + last->second.outcome);
+        for (std::string const& line : last->second.members)
+            out.push_back("    " + line);
+    }
     return out;
 }
 
-void DcRosterManager::EndJob(std::string const& outcome)
+void DcRosterManager::EndJob(std::string const& outcome, std::vector<std::string> members)
 {
     for (Job::Item const& it : _job->items)
         Logout(it.guid);
     LOG_INFO("playerbots.dungeonclear", "{} {} {}", _job->Tag(), _job->Mode(), outcome);
-    _lastOutcome = "pool '" + _job->pool + "' " + _job->Mode() + " " + outcome;
+    LastJob& last = _lastJobs[_job->pool];
+    last.outcome = "pool '" + _job->pool + "' " + _job->Mode() + " " + outcome;
+    last.members = std::move(members);
     _job.reset();
 }
 
@@ -943,16 +1140,30 @@ void DcRosterManager::Tick(uint32 diff)
     }
 
     std::size_t done = 0;
+    std::size_t complete = 0;
     std::string failures;
+    std::vector<std::string> members;
     for (Job::Item const& it : j.items)
     {
+        std::string const failure =
+            Acore::StringFormat("#{} {}: {}", it.work.index + 1, it.name.empty() ? "-" : it.name,
+                                it.error.empty() ? std::string("not finished") : it.error);
         if (it.step == Job::Step::Done)
+        {
             ++done;
+            complete += DcRosterPool::RespecComplete(it.respec) ? 1 : 0;
+        }
         else
-            failures += Acore::StringFormat("; #{} {}: {}", it.work.index + 1, it.name.empty() ? "-" : it.name,
-                                            it.error.empty() ? std::string("not finished") : it.error);
+            failures += "; " + failure;
+        if (j.kind == Job::Kind::Respec)
+            members.push_back(it.step == Job::Step::Done ? DcRosterPool::DescribeRespec(it.respec) : failure);
     }
     WriteRecord(j);
-    EndJob(Acore::StringFormat("finished: {}/{} geared, pool average ilvl {:.1f} (target {}){}", done, j.items.size(),
-                               j.rec.AverageIlvl(), j.target, failures));
+    if (j.kind == Job::Kind::Respec)
+        EndJob(Acore::StringFormat("finished: {}/{} death knights at full talents off Ebon Hold{}", complete,
+                                   j.items.size(), failures),
+               std::move(members));
+    else
+        EndJob(Acore::StringFormat("finished: {}/{} geared, pool average ilvl {:.1f} (target {}){}", done,
+                                   j.items.size(), j.rec.AverageIlvl(), j.target, failures));
 }

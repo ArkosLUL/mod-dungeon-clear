@@ -6,6 +6,7 @@
 #ifndef _PLAYERBOT_DCROSTERMANAGER_H
 #define _PLAYERBOT_DCROSTERMANAGER_H
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -14,15 +15,18 @@
 #include "ObjectGuid.h"
 #include "TestRun/DcRosterPool.h"
 
-// `.dc test roster create|gear|list`: builds and re-gears roster pools (DcRosterPool) and
-// hands a run its pool's record. One job at a time, ticked from the world tick, one factory
-// pass per tick through DcProvisionBudget.
+// `.dc test roster create|gear|respec|list`: builds, re-gears and re-specs roster pools
+// (DcRosterPool) and hands a run its pool's record. One job at a time, ticked from the world
+// tick, one factory pass per tick through DcProvisionBudget.
 //
 // Files live in DungeonClear.TestRun.RosterDir (default: the worldserver's working
 // directory): the template dc_roster_<pool>.conf and the record dc_roster_<pool>.json, which
 // is the pool once created. A create run again resumes where it stopped and adds members the
 // template gained; the record's target ilvl wins over the template's once set, its tier
 // follows the template.
+//
+// Every job moves a death knight standing or bound on Ebon Hold to its faction capital and
+// binds it there before touching it (DcRosterPool::PlanPlacement).
 class DcRosterManager
 {
 public:
@@ -30,13 +34,16 @@ public:
 
     bool Create(std::string const& pool, std::string* msg);
     bool Gear(std::string const& pool, uint32 ilvl, std::string* msg);
+    // Death knights only: off Ebon Hold, then the talents and glyphs of their recorded spec
+    // learned again. List shows each one's result once the job ends.
+    bool Respec(std::string const& pool, std::string* msg);
     std::vector<std::string> List(std::string const& pool) const;
 
     enum class LoadResult : uint8
     {
         Ok,
         Missing,  // no record, or it doesn't parse
-        Busy,     // a create or gear job is working on it
+        Busy,     // a roster job is working on it
     };
     LoadResult LoadForRun(std::string const& pool, DcRosterPool::Record* out, std::string* why) const;
 
@@ -53,10 +60,16 @@ private:
     DcRosterManager();
 
     bool StartJob(std::unique_ptr<Job> job, std::string* msg);
-    void EndJob(std::string const& outcome);
+    void EndJob(std::string const& outcome, std::vector<std::string> members = {});
+
+    struct LastJob
+    {
+        std::string outcome;
+        std::vector<std::string> members;  // one line per member, respec only
+    };
 
     std::unique_ptr<Job> _job;
-    std::string _lastOutcome;
+    std::map<std::string, LastJob> _lastJobs;  // by pool
 };
 
 #endif  // _PLAYERBOT_DCROSTERMANAGER_H
