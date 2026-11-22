@@ -25,8 +25,8 @@
 // template gained; the record's target ilvl wins over the template's once set, its tier
 // follows the template.
 //
-// Every job moves a death knight standing or bound on Ebon Hold to its faction capital and
-// binds it there before touching it (DcRosterPool::PlanPlacement).
+// Every job moves a death knight standing or bound on Ebon Hold to its faction capital before
+// touching it, and rebinds it there if it was bound on Ebon Hold (DcRosterPool::PlanPlacement).
 class DcRosterManager
 {
 public:
