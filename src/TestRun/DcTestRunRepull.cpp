@@ -562,10 +562,13 @@ void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
         bot->ResummonPetTemporaryUnSummonedIfAny();
         pet = bot->GetPet();
     }
-    if (!pet)
+    if (!pet && bot->getClass() == CLASS_HUNTER)
     {
         // dying leaves the pet unslotted in the stable, this is Call Pet's
-        // load at full health (lands async)
+        // load at full health (lands async). Hunters only: other classes' saved
+        // pets (a Master of Ghouls ghoul, a demon) come back through their own
+        // spells, and a load that fails here builds a pet of entry 0, which
+        // crashes the core naming it.
         PetStable const* stable = bot->GetPetStable();
         if (stable && (stable->CurrentPet || !stable->UnslottedPets.empty()))
             bot->SummonPet(0, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
