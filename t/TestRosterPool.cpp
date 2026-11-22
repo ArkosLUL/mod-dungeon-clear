@@ -344,6 +344,99 @@ TEST(DcRosterPool, GearTakesEveryMemberWithACharacter)
     EXPECT_FALSE(PlanGear(rec).ok);
 }
 
+TEST(DcRosterPool, RespecTakesGearedDeathKnightsOnly)
+{
+    Record rec;
+    rec.pool = "uld";
+    rec.members.push_back(Member(0, 2, "prot pve", 11));
+    rec.members.push_back(Member(1, 6, "frost pve", 1));
+    rec.members.push_back(Member(2, 6, "blood pve", 3, false));  // create never finished
+    rec.members.push_back(Member(3, 6, "unholy pve", 3));
+    rec.members.back().guid = 0;
+    rec.members.push_back(Member(4, 6, "blood pve", 3));
+    WorkPlan const plan = PlanRespec(rec);
+    ASSERT_TRUE(plan.ok);
+    ASSERT_EQ(plan.work.size(), 2u);
+    EXPECT_EQ(plan.work[0].index, 1u);
+    EXPECT_EQ(plan.work[1].index, 4u);
+    for (Work const& w : plan.work)
+    {
+        EXPECT_FALSE(w.needsCharacter);
+        EXPECT_FALSE(w.fullRoll);
+    }
+
+    Record noDk;
+    noDk.members.push_back(Member(0, 2, "prot pve", 11));
+    WorkPlan const none = PlanRespec(noDk);
+    EXPECT_TRUE(none.ok);
+    EXPECT_TRUE(none.work.empty());
+}
+
+TEST(DcRosterPool, DeathKnightsLeaveEbonHoldBeforeTheirTalents)
+{
+    Placement const fresh = PlanPlacement(kDeathKnightClass, kEbonHoldMap, kEbonHoldMap);
+    EXPECT_TRUE(fresh.move);
+    EXPECT_TRUE(fresh.rebind);
+
+    // sent home by a run's teardown
+    Placement const boundThere = PlanPlacement(kDeathKnightClass, 0, kEbonHoldMap);
+    EXPECT_TRUE(boundThere.move);
+    EXPECT_TRUE(boundThere.rebind);
+
+    Placement const standingThere = PlanPlacement(kDeathKnightClass, kEbonHoldMap, 0);
+    EXPECT_TRUE(standingThere.move);
+    EXPECT_FALSE(standingThere.rebind);
+
+    Placement const settled = PlanPlacement(kDeathKnightClass, 0, 0);
+    EXPECT_FALSE(settled.move);
+    EXPECT_FALSE(settled.rebind);
+
+    // nobody else is limited there
+    Placement const paladin = PlanPlacement(2, kEbonHoldMap, kEbonHoldMap);
+    EXPECT_FALSE(paladin.move);
+    EXPECT_FALSE(paladin.rebind);
+}
+
+TEST(DcRosterPool, RespecReportNamesWhatChanged)
+{
+    RespecOutcome o;
+    o.index = 12;
+    o.name = "Uldxam";
+    o.spec = "blood pve";
+    o.roleBefore = "tank";
+    o.roleAfter = "tank";
+    o.mapBefore = kEbonHoldMap;
+    o.mapAfter = 0;
+    o.homeBefore = kEbonHoldMap;
+    o.homeAfter = 0;
+    o.talentsBefore = 25;
+    o.talentsAfter = 71;
+    o.allowance = 71;
+    EXPECT_TRUE(RespecComplete(o));
+    EXPECT_EQ(DescribeRespec(o),
+              "#13 Uldxam (blood pve, tank): map 609 -> 0, homebind 609 -> 0, talents 25 -> 71 of 71");
+
+    o.mapBefore = 0;
+    o.homeBefore = 0;
+    o.talentsBefore = 71;
+    o.roleBefore = "dps";
+    EXPECT_EQ(DescribeRespec(o),
+              "#13 Uldxam (blood pve, tank): map 0, homebind 0, talents 71 -> 71 of 71, recorded role was dps");
+
+    o.roleBefore = "tank";
+    o.talentsAfter = 68;
+    EXPECT_FALSE(RespecComplete(o));
+    EXPECT_NE(DescribeRespec(o).find("3 points unspent"), std::string::npos) << DescribeRespec(o);
+
+    o.talentsAfter = 71;
+    o.homeAfter = kEbonHoldMap;
+    EXPECT_FALSE(RespecComplete(o));
+    EXPECT_NE(DescribeRespec(o).find("still on Ebon Hold"), std::string::npos) << DescribeRespec(o);
+
+    RespecOutcome const unset;
+    EXPECT_FALSE(RespecComplete(unset));
+}
+
 TEST(DcRosterPool, FileNames)
 {
     EXPECT_EQ(TemplateFile("uld"), "dc_roster_uld.conf");

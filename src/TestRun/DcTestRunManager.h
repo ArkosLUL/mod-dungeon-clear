@@ -64,7 +64,7 @@ public:
         CharacterOnline, // transient — a human is playing that character
         CharacterBusy,   // transient — another live run holds that character
         BadPool,         // permanent: no such roster pool, or it cannot field the comp
-        PoolBusy         // transient: a roster create/gear job is working on the pool
+        PoolBusy         // transient: a roster create/gear/respec job is working on the pool
     };
 
     // Validate + launch a run. On success sets *msg to the start confirmation

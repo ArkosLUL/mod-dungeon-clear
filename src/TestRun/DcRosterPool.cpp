@@ -584,4 +584,49 @@ namespace DcRosterPool
         plan.ok = true;
         return plan;
     }
+
+    WorkPlan PlanRespec(Record const& rec)
+    {
+        WorkPlan plan;
+        for (MemberRecord const& m : rec.members)
+            if (m.guid && m.provisioned && m.classId == kDeathKnightClass)
+                plan.work.push_back({m.index, false, false});
+        plan.ok = true;
+        return plan;
+    }
+
+    Placement PlanPlacement(std::uint8_t classId, std::uint32_t mapId, std::uint32_t homebindMapId)
+    {
+        Placement p;
+        if (classId != kDeathKnightClass)
+            return p;
+        p.rebind = homebindMapId == kEbonHoldMap;
+        p.move = p.rebind || mapId == kEbonHoldMap;
+        return p;
+    }
+
+    bool RespecComplete(RespecOutcome const& o)
+    {
+        return o.mapAfter != kEbonHoldMap && o.homeAfter != kEbonHoldMap && o.allowance > 0 &&
+               o.talentsAfter >= o.allowance;
+    }
+
+    std::string DescribeRespec(RespecOutcome const& o)
+    {
+        auto change = [](std::uint32_t before, std::uint32_t after)
+        {
+            return before == after ? std::to_string(after) : std::to_string(before) + " -> " + std::to_string(after);
+        };
+        std::string out = "#" + std::to_string(o.index + 1) + " " + o.name + " (" + o.spec + ", " + o.roleAfter +
+                          "): map " + change(o.mapBefore, o.mapAfter) + ", homebind " +
+                          change(o.homeBefore, o.homeAfter) + ", talents " + std::to_string(o.talentsBefore) +
+                          " -> " + std::to_string(o.talentsAfter) + " of " + std::to_string(o.allowance);
+        if (!o.roleBefore.empty() && o.roleBefore != o.roleAfter)
+            out += ", recorded role was " + o.roleBefore;
+        if (o.mapAfter == kEbonHoldMap || o.homeAfter == kEbonHoldMap)
+            out += ", still on Ebon Hold";
+        else if (o.talentsAfter < o.allowance)
+            out += ", " + std::to_string(o.allowance - o.talentsAfter) + " points unspent";
+        return out;
+    }
 }

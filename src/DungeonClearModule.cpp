@@ -717,7 +717,7 @@ public:
         DcTestDriver::Tick();
         DcTestPlanManager::Instance().Tick(diff);
         DcTestRunManager::Instance().Tick(diff);
-        // `.dc test roster create|gear` job, after the runs so they get the provisioning ration first
+        // `.dc test roster create|gear|respec` job, after the runs so they get the provisioning ration first
         DcRosterManager::Instance().Tick(diff);
         // Pull Lab scheduler: launches warm lab parties through the run
         // manager above (they tick there); this only fills free capacity.
