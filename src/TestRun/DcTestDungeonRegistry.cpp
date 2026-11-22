@@ -450,10 +450,11 @@ namespace DcTestDungeonRegistry
                 SetInstanceData(DcUlduar::DATA_KEEPER_TELEPORTED, 0) } },
 
             // Ulduar: Thorim. Damage to any of the arena's start pack starts him, so the start
-            // engages the Behemoth. Drop is inside the arena, 18yd or more from the pack, so the
-            // fence closes behind the raid. The stands' Dark Runes are immune. Two patrols outside
-            // the fence pass 36yd off, a floor down, and are removed as a precaution.
-            { "uld-thorim",      "Ulduar: Thorim",                DcUlduar::MAP, 2135.0f, -235.0f, 419.85f, 4.712f, 80, "", 0,
+            // engages the Behemoth. Drop is inside the arena's north-east edge, so the fence closes
+            // behind the raid, and 31yd or more from the pack: at 18yd the pack aggroed on the raid
+            // before the pre-pull refresh. The stands' Dark Runes are immune. Two patrols outside
+            // the fence pass 40yd off, a floor down, and are removed as a precaution.
+            { "uld-thorim",      "Ulduar: Thorim",                DcUlduar::MAP, 2152.0f, -232.0f, 420.15f, 4.712f, 80, "", 0,
               "uld", { DcUlduar::NPC_THORIM }, BossStateEquals(DcUlduar::BOSS_THORIM, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
               {}, AggroStart({ DcUlduar::NPC_JORMUNGAR_BEHEMOTH }), RoomClear::Off,
@@ -521,17 +522,19 @@ namespace DcTestDungeonRegistry
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PRIEST, 1)}) },
               { DcUlduar::NPC_STORM_TEMPERED_KEEPER, DcUlduar::NPC_STORM_TEMPERED_KEEPER_2 } },
 
-            // Ulduar: Hodir. He never aggroes on sight. Dropped in his room 20yd south of the
-            // frozen helpers (hitting an ice block pulls him). The Winter Revenant pack turns
-            // outside his door, its rear Rumbler about 36yd off at the closest. A wipe brings him
-            // back 20s later with fresh frozen helpers and the Rare Cache.
-            { "uld-hodir",       "Ulduar: Hodir",                 DcUlduar::MAP, 1998.0f, -262.0f, 432.7f, 1.571f, 80, "", 0,
+            // Ulduar: Hodir. He never aggroes on sight, but hitting a frozen helper's ice block
+            // pulls him, so the drop sits 10yd inside his entrance door, 46yd from the nearest
+            // block: out of reach of an AoE cast there. The Winter Revenant pack turns just
+            // outside that door, so it goes. A wipe brings him back 20s later with fresh frozen
+            // helpers and the Rare Cache.
+            { "uld-hodir",       "Ulduar: Hodir",                 DcUlduar::MAP, 1998.0f, -288.0f, 432.7f, 1.571f, 80, "", 0,
               "uld", { DcUlduar::NPC_HODIR }, BossStateEquals(DcUlduar::BOSS_HODIR, kEncounterDone), 0,
               kRaidScenarioOverallTimeoutS, 0,
               {}, {}, RoomClear::Off,
               // Frost Resistance Aura against Frozen Blows
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}),
-                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}) } },
+                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_PALADIN, 1)}) },
+              { DcUlduar::NPC_WINTER_REVENANT, DcUlduar::NPC_WINTER_RUMBLER } },
 
             // Ulduar: Freya. She patrols the conservatory on path 1365540 and aggroes on sight, so the
             // drop sits south of it, 35yd from the nearest leg and from her spawn.

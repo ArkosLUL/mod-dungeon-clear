@@ -5980,7 +5980,7 @@ namespace DcUlduar
     // the arena's start pack fights itself in a mock battle, one entry for both factions;
     // a player damaging any of the pack starts Thorim
     constexpr uint32 NPC_JORMUNGAR_BEHEMOTH = 32882;
-    // two patrols outside the arena fence, 35yd short of the drop
+    // two patrols outside the arena fence, 40yd short of the drop
     constexpr uint32 NPC_DARK_RUNE_THUNDERER = 33754;
     constexpr uint32 NPC_DARK_RUNE_RAVAGER   = 33755;
 
@@ -6005,6 +6005,9 @@ namespace DcUlduar
     constexpr uint32 NPC_STORM_TEMPERED_KEEPER_2 = 33722;
 
     constexpr uint32 NPC_HODIR = 32845;  // credited by spell, he never dies
+    // the pack whose patrol turns 10yd outside his entrance door
+    constexpr uint32 NPC_WINTER_REVENANT = 34134;
+    constexpr uint32 NPC_WINTER_RUMBLER  = 34135;
 
     constexpr uint32 BOSS_FREYA = 9;
     constexpr uint32 NPC_FREYA  = 32906;  // credited by spell 65074, she never dies

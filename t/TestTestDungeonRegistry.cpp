@@ -970,16 +970,17 @@ TEST(DcTestDungeonRegistryTest, RazorscaleAssemblyAuriayaAndHodirScenarioRows)
     EXPECT_EQ(hodir->focusEntries, (std::vector<std::uint32_t>{32845}));
     EXPECT_EQ(DcTestDungeonRegistry::DescribePredicate(hodir->success), "bossState(7)==3");
     EXPECT_FALSE(hodir->start.IsGossip());
-    EXPECT_TRUE(hodir->preDespawn.empty());
+    // the Winter Revenant pack, whose patrol turns just outside his entrance door
+    EXPECT_EQ(hodir->preDespawn, (std::vector<std::uint32_t>{34134, 34135}));
     // inside the y band he evades out of, behind the door that shuts during the fight
     EXPECT_GT(hodir->y, -297.793f);
     EXPECT_LT(hodir->y, -166.259f);
-    // clear of every frozen helper (both sets, 25-man), whose ice block pulls him if hit
+    // out of AoE reach of every frozen helper (both sets, 25-man), whose ice block pulls him if hit
     for (auto const& [x, y] : {std::pair{1983.75f, -243.36f}, std::pair{1999.90f, -230.50f},
                                std::pair{2010.06f, -243.46f}, std::pair{2021.12f, -236.65f},
                                std::pair{2013.20f, -232.35f}, std::pair{1976.41f, -235.07f},
                                std::pair{1988.79f, -234.15f}, std::pair{1997.36f, -241.95f}})
-        EXPECT_GE(std::hypot(hodir->x - x, hodir->y - y), 20.0f);
+        EXPECT_GE(std::hypot(hodir->x - x, hodir->y - y), 40.0f);
 
     // the council and Hodir are credited by spell, so only the roster patch puts them on
     // the map's roster; Razorscale and Auriaya derive from their kill credit
@@ -1191,11 +1192,11 @@ TEST(DcTestDungeonRegistryTest, AlgalonYoggSaronAndThorimScenarioRows)
     EXPECT_EQ(thorim->start.engageEntries, (std::vector<std::uint32_t>{32882}));
     EXPECT_FALSE(thorim->start.attackableFocus);
     EXPECT_EQ(thorim->preDespawn, (std::vector<std::uint32_t>{33754, 33755}));
-    // 18yd or more from every pack spawn point, inside the arena check box
+    // 30yd or more from every pack spawn point (at 18yd the pack aggroed), inside the arena check box
     for (auto const& [x, y] : {std::pair{2127.24f, -251.309f}, std::pair{2120.1f, -258.99f},
                                std::pair{2123.32f, -254.771f}, std::pair{2131.31f, -259.182f},
                                std::pair{2146.611f, -266.653f}, std::pair{2129.09f, -277.142f}})
-        EXPECT_GE(std::hypot(thorim->x - x, thorim->y - y), 18.0f);
+        EXPECT_GE(std::hypot(thorim->x - x, thorim->y - y), 30.0f);
     EXPECT_GT(thorim->x, 2085.0f);
     EXPECT_LT(thorim->x, 2185.0f);
     EXPECT_GT(thorim->y, -305.0f);
