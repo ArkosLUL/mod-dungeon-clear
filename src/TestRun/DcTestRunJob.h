@@ -512,7 +512,7 @@ private:
     // `user` uses the first of `entries` on the map, the row's once-per-run use or an object start;
     // false (with why) until it ran, retried next step
     bool UseObjects(Player* user, std::vector<uint32> const& entries, std::string* why);
-    void OpenBossPull(uint32 mask);
+    void OpenBossPull(uint32 mask, bool engagedFirst);
     void CloseBossPull(std::string const& outcome, uint64 endMs);
 
     // --- run wing (Blackrock Spire/Depths: a map whose wing is chosen per run) -

@@ -140,6 +140,9 @@ namespace DcTestRunRecord
         std::uint64_t startMs = 0;    // the start step ran (or the boss engaged)
         std::uint64_t endMs = 0;      // the kill landed or the wipe was called
         std::string outcome;          // "kill" | "wipe" | the run's result token
+        // "step" | "engaged": the boss engaged before the start step, so the pre-pull
+        // refresh (health, mana, cooldowns, Sated) was cut short or never ran
+        std::string start;
     };
 
     struct Record
@@ -183,7 +186,8 @@ namespace DcTestRunRecord
         // 16: added the re-pull block: pullCap, startStep, preDone, bossPulls.
         //     A re-pulled run's `deaths` and `pulls` span every boss pull.
         // 17: added pool, poolIlvl, poolTier, poolMembers and comp[].ilvl.
-        std::uint32_t schema = 17;
+        // 18: added bossPulls[].start.
+        std::uint32_t schema = 18;
         std::string runId;
         std::string planId;       // owning `.dc test plan`, "" for ad-hoc runs
         std::string dungeon;      // registry token

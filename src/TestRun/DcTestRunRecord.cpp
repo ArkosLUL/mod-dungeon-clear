@@ -336,6 +336,8 @@ namespace DcTestRunRecord
             s << "{\"n\":" << p.n << ",\"startMs\":" << p.startMs << ",\"endMs\":" << p.endMs
               << ",\"outcome\":";
             AppendEscaped(s, p.outcome);
+            s << ",\"start\":";
+            AppendEscaped(s, p.start);
             s << '}';
         }
         s << ']';

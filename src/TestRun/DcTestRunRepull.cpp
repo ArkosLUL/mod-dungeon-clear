@@ -695,11 +695,12 @@ bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
     return true;
 }
 
-void DcTestRunJob::OpenBossPull(uint32 mask)
+void DcTestRunJob::OpenBossPull(uint32 mask, bool engagedFirst)
 {
     DcTestRunRecord::BossPull pull;
     pull.n = _pullTracker.pulls;
     pull.startMs = NowEpochMs();
+    pull.start = engagedFirst ? "engaged" : "step";
     _record.bossPulls.push_back(pull);
     _pullStartMask = mask;
     _pullKillMs = 0;
@@ -790,14 +791,14 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
                     if (Pet* pet = bot->GetPet())
                         pet->m_CreatureSpellCooldowns.clear();
             _pullTracker.PullStarted();
-            OpenBossPull(mask);
+            OpenBossPull(mask, false);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} started ({})", _record.runId,
                      _pullTracker.pulls, _pullCap, DcTestDungeonRegistry::StartStepName(_start));
             break;
         }
         case DcTestRepull::Action::Engaged:
             DropRefresh("the boss engaged first");
-            OpenBossPull(mask);
+            OpenBossPull(mask, true);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: the boss engaged before the start step",
                      _record.runId, _pullTracker.pulls, _pullCap);
             break;
