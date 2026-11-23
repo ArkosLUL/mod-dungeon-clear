@@ -450,7 +450,7 @@ namespace DcTestDungeonRegistry
               {}, TeleportStart(1896.0f, -25.0f, 332.3f, 0.0f), RoomClear::Off,
               // every roster draft has the priest or shaman the strategy wants against fear
               { Sized(25, 2, 4), Sized(10, 2, 2) },
-              {}, 0,
+              { kFacelessHorror }, 0,
               { StorePersistent(DcUlduar::PERSISTENT_KEEPERS_MASK, DcUlduar::KEEPER_FREYA_BIT),
                 SetInstanceData(DcUlduar::DATA_KEEPER_TELEPORTED, 0) } },
 
