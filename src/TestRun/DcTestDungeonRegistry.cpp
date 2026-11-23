@@ -554,7 +554,7 @@ namespace DcTestDungeonRegistry
               // two dps death knights for Army of the Dead, one per lasher wave; Frost Nova and Frost Trap
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 2, DcRosterPick::Role::Dps),
                                  DcRosterPick::NeedClass(CLASS_MAGE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
-                Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 2, DcRosterPick::Role::Dps),
+                Sized(10, 2, 3, {DcRosterPick::NeedClass(CLASS_DEATH_KNIGHT, 2, DcRosterPick::Role::Dps),
                                  DcRosterPick::NeedClass(CLASS_MAGE, 1), DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) },
               { kGuardianLasher, kForestSwarmer, kMangroveEnt, kIronrootLasher, kNaturesBlade, kGuardianOfLife } },
 
