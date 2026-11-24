@@ -467,8 +467,8 @@ void DcTestRunJob::GiveEnterAid(DcTestRepull::EnterAid aid, Player* anchor)
         instance->OnPlayerEnter(anchor);
         NudgeMembersSight();
         LOG_INFO("playerbots.dungeonclear",
-                 "TESTRUN {} pull {}/{}: no focus up after the wipe, replayed the instance's player-enter hook for "
-                 "{}, focus {} present {}",
+                 "TESTRUN {} pull {}/{}: no focus up, replayed the instance's player-enter hook for {}, focus {} "
+                 "present {}",
                  _record.runId, _pullTracker.pulls + 1, _pullCap, anchor->GetName(), JoinEntries(_focus),
                  YesNo(SampleFocus(anchor).present));
         return;

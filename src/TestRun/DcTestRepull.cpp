@@ -162,7 +162,7 @@ namespace DcTestRepull
         if (enterAided && phaseMs - enterAidedAtMs < kEnterAidRetryMs)
             return EnterAid::None;
         if (!s.focus.present)
-            return pulls > 0 ? EnterAid::Replay : EnterAid::None;
+            return pulls > 0 || Settled() ? EnterAid::Replay : EnterAid::None;
         return s.focus.alive && !s.focus.attackable && !s.focus.inCombat ? EnterAid::Nudge : EnterAid::None;
     }
 

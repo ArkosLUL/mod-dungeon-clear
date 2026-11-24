@@ -882,11 +882,18 @@ TEST(DcTestRepullTest, OnlyARowThatAsksGetsHelpBringingItsFocusBack)
     EXPECT_EQ(t.EnterAidDue(Submerged()), EnterAid::None);
 }
 
-TEST(DcTestRepullTest, NothingIsReplayedBeforeTheFirstPull)
+TEST(DcTestRepullTest, TheFirstPullReplaysOnlyOnceItsWaitIsOver)
 {
     Tracker t = AnubarakTracker();
+    t.firstStartMs = kSettleMs * 4;
     ASSERT_EQ(StepAggro(t, NoFocus()), Action::Refresh);
-    EXPECT_EQ(t.EnterAidDue(NoFocus()), EnterAid::None);
+    for (std::uint32_t ms = kStep; ms < t.firstStartMs; ms += kStep)
+    {
+        ASSERT_EQ(t.EnterAidDue(NoFocus()), EnterAid::None) << ms;
+        ASSERT_EQ(StepAggro(t, NoFocus()), Action::None) << ms;
+    }
+    ASSERT_TRUE(t.Settled());
+    EXPECT_EQ(t.EnterAidDue(NoFocus()), EnterAid::Replay);
 }
 
 TEST(DcTestRepullTest, AWipeReplaysThePlayerEnterHookOnceTheRaidStandsReady)

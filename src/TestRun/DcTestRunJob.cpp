@@ -1829,7 +1829,7 @@ void DcTestRunJob::TickStarting()
                          : std::string(),
                      _pullTracker.engageAfterGossip ? ", focus engaged on the tank once attackable"
                                                     : "",
-                     _pullTracker.focusOnEnter ? ", focus brought back after a wipe by the instance's player-enter hook"
+                     _pullTracker.focusOnEnter ? ", a missing focus brought back by the instance's player-enter hook"
                                                : "");
         }
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
