@@ -32,5 +32,9 @@ void RegisterTrialOfTheCrusaderRoster(std::vector<BossRosterPatch>& t)
     // credited by spell on a random lineup, so one champion entry stands in for all of them
     p.add.push_back(anchor(T::NPC_HORDE_WARRIOR, "Faction Champions", T::BOSS_FACTION_CHAMPIONS));
     p.add.push_back(anchor(T::NPC_EYDIS, "Twin Val'kyr", T::BOSS_TWIN_VALKYR));
+    int32 const anubarakSlot = static_cast<int32>(T::BOSS_ANUBARAK);
+    p.add.push_back(MakeBoss(T::NPC_ANUBARAK, T::MAP, "Anub'arak", T::ANUBARAK_X, T::ANUBARAK_Y, T::ANUBARAK_Z,
+                             /*completionFrom*/ 0, /*orderOverride*/ anubarakSlot,
+                             /*doneBossStateIndex*/ anubarakSlot));
     t.push_back(std::move(p));
 }

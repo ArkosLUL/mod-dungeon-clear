@@ -832,6 +832,134 @@ TEST(DcTestRepullTest, EveryPullAfterAWipeEngagesAgain)
 
 namespace
 {
+    using DcTestRepull::EnterAid;
+    using DcTestRepull::kEnterAidRetryMs;
+
+    Tracker AnubarakTracker()
+    {
+        Tracker t;
+        t.focusOnEnter = true;
+        return t;
+    }
+
+    Sample NoFocus()
+    {
+        Sample s = Ready();
+        s.focus = Focus{};
+        s.focus.requireAttackable = true;
+        return s;
+    }
+
+    Sample Submerged()
+    {
+        Sample s = Ready();
+        s.focus.requireAttackable = true;
+        s.focus.attackable = false;
+        return s;
+    }
+
+    void WipeAndReset(Tracker& t)
+    {
+        StartFirstPull(t);
+        ASSERT_EQ(StepAggro(t, Fighting()), Action::None);
+        Sample dead = Fighting();
+        dead.anyAlive = false;
+        dead.anyDead = true;
+        ASSERT_EQ(StepUntil(t, dead, kWipeGrace * 2), Action::Wipe);
+        Sample cleaned;
+        cleaned.anyAlive = false;
+        cleaned.anyDead = true;
+        ASSERT_EQ(StepAggro(t, cleaned), Action::Revive);
+        ASSERT_EQ(t.phase, Phase::Prepare);
+    }
+}
+
+TEST(DcTestRepullTest, OnlyARowThatAsksGetsHelpBringingItsFocusBack)
+{
+    Tracker t;
+    WipeAndReset(t);
+    EXPECT_EQ(t.EnterAidDue(NoFocus()), EnterAid::None);
+    EXPECT_EQ(t.EnterAidDue(Submerged()), EnterAid::None);
+}
+
+TEST(DcTestRepullTest, NothingIsReplayedBeforeTheFirstPull)
+{
+    Tracker t = AnubarakTracker();
+    ASSERT_EQ(StepAggro(t, NoFocus()), Action::Refresh);
+    EXPECT_EQ(t.EnterAidDue(NoFocus()), EnterAid::None);
+}
+
+TEST(DcTestRepullTest, AWipeReplaysThePlayerEnterHookOnceTheRaidStandsReady)
+{
+    Tracker t = AnubarakTracker();
+    WipeAndReset(t);
+
+    Sample landing = NoFocus();
+    landing.allReady = false;
+    EXPECT_EQ(t.EnterAidDue(landing), EnterAid::None);
+
+    ASSERT_EQ(StepAggro(t, NoFocus()), Action::Refresh);
+    ASSERT_EQ(t.EnterAidDue(NoFocus()), EnterAid::Replay);
+    t.EnterAidGiven();
+
+    for (std::uint32_t ms = kStep; ms < kEnterAidRetryMs; ms += kStep)
+    {
+        ASSERT_EQ(StepAggro(t, NoFocus()), Action::None);
+        ASSERT_EQ(t.EnterAidDue(NoFocus()), EnterAid::None) << ms;
+    }
+    ASSERT_EQ(StepAggro(t, NoFocus()), Action::None);
+    EXPECT_EQ(t.EnterAidDue(NoFocus()), EnterAid::Replay);
+
+    Sample back = Ready();
+    back.focus.requireAttackable = true;
+    EXPECT_EQ(t.EnterAidDue(back), EnterAid::None);
+}
+
+TEST(DcTestRepullTest, AFocusUpButNotAttackableHasTheRaidLookAgainUntilItIs)
+{
+    Tracker t = AnubarakTracker();
+    ASSERT_EQ(StepAggro(t, Submerged()), Action::Refresh);
+    ASSERT_EQ(t.EnterAidDue(Submerged()), EnterAid::Nudge);
+    t.EnterAidGiven();
+    EXPECT_EQ(t.EnterAidDue(Submerged()), EnterAid::None);
+
+    for (std::uint32_t ms = 0; ms < kEnterAidRetryMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Submerged()), Action::None);
+    EXPECT_EQ(t.EnterAidDue(Submerged()), EnterAid::Nudge);
+
+    Sample up = Submerged();
+    up.focus.attackable = true;
+    EXPECT_EQ(t.EnterAidDue(up), EnterAid::None);
+    Sample pulled = Submerged();
+    pulled.focus.inCombat = true;
+    EXPECT_EQ(t.EnterAidDue(pulled), EnterAid::None);
+}
+
+TEST(DcTestRepullTest, NoHelpOnceThePullIsUnderway)
+{
+    Tracker t = AnubarakTracker();
+    WipeAndReset(t);
+    StartFirstPull(t);
+    ASSERT_EQ(t.phase, Phase::Pulling);
+    EXPECT_EQ(t.EnterAidDue(NoFocus()), EnterAid::None);
+    EXPECT_EQ(t.EnterAidDue(Submerged()), EnterAid::None);
+}
+
+TEST(DcTestRepullTest, AnUnattackableFocusHoldsTheStartWhileItIsHelped)
+{
+    Tracker t = AnubarakTracker();
+    ASSERT_EQ(StepAggro(t, Submerged()), Action::Refresh);
+    ASSERT_EQ(StepUntil(t, Submerged(), kSettleMs * 2), Action::None);
+    EXPECT_TRUE(t.Holds(Submerged(), false).focus);
+    EXPECT_TRUE(t.Holds(NoFocus(), false).focus);
+
+    Sample up = Submerged();
+    up.focus.attackable = true;
+    EXPECT_EQ(StepAggro(t, up), Action::Start);
+}
+
+namespace
+{
     using DcDoorPolicy::LockSlot;
 
     // Lock 579 (the 10-man planetarium console): either key

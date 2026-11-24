@@ -24,6 +24,7 @@
 #include "TestRun/DcTestComp.h"
 #include "TestRun/DcTestDifficulty.h"
 #include "TestRun/DcTestGearTiers.h"
+#include "TestRun/DcTestRepull.h"
 #include "TestRun/DcTestRunRecord.h"
 #include "Util/DcPlayerbotsConfig.h"
 
@@ -148,6 +149,14 @@ namespace DcTestDungeonRegistry
             return { DcRosterPick::NeedClass(CLASS_PALADIN, 1, DcRosterPick::Role::Dps),
                      DcRosterPick::NeedClass(CLASS_HUNTER, 1) };
         }
+
+        std::vector<DcRosterPick::Need> AnubarakNeeds()
+        {
+            return { DcRosterPick::NeedClass(CLASS_HUNTER, 1), DcRosterPick::NeedClass(CLASS_MAGE, 1) };
+        }
+
+        static_assert(DcTestRepull::kMaxPullCap <= DcTrialOfTheCrusader::HEROIC_ATTEMPTS,
+                      "a heroic Anub'arak run spends one attempt per wipe, and with none left he never comes back");
     }
 
     std::vector<Row> const& All()
@@ -404,9 +413,7 @@ namespace DcTestDungeonRegistry
             // gossip up mid-intro, which ends the bots' staging early.
             // The intro frees the twins ~25s after the gossip, 85yd off and out of their
             // aggro range, and the bots wait on their door stands for a player's pull, so
-            // the start sets Fjola on the main tank. Anub'arak needs more: his flag clears
-            // only with a player inside 80yd, and after a wipe no Barrett comes and he's back
-            // only once a player enters the instance.
+            // the start sets Fjola on the main tank.
             { "totc-twins",      "Trial of the Crusader: Twin Val'kyr", DcTrialOfTheCrusader::MAP,
               DcTrialOfTheCrusader::BARRETT_X, DcTrialOfTheCrusader::BARRETT_Y, DcTrialOfTheCrusader::BARRETT_Z,
               1.571f, 80, "", 0,
@@ -423,6 +430,18 @@ namespace DcTestDungeonRegistry
               { Sized(25, 2, 4, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}),
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}) },
               {}, 60 },
+
+            // keep the drop within 60yd of his spawn, he only turns attackable when a player that close moves
+            { "totc-anubarak",   "Trial of the Crusader: Anub'arak", DcTrialOfTheCrusader::MAP,
+              745.0f, 135.0f, 142.6f, 0.0f, 80, "", 0,
+              "totc", { DcTrialOfTheCrusader::NPC_ANUBARAK },
+              BossStateEquals(DcTrialOfTheCrusader::BOSS_ANUBARAK, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              { DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS, DcTrialOfTheCrusader::BOSS_JARAXXUS,
+                DcTrialOfTheCrusader::BOSS_FACTION_CHAMPIONS, DcTrialOfTheCrusader::BOSS_TWIN_VALKYR },
+              FocusOnEnter(AggroStart({}, true)), RoomClear::Off,
+              { Sized(25, 3, 4, AnubarakNeeds()), Sized(10, 3, 2, AnubarakNeeds()) },
+              {}, 140 },
 
             // Ulduar: Algalon. The antechamber console, used once with the key its lock asks for,
             // brings Brann and then him. He's immune through the intro and engaging him early
@@ -695,7 +714,7 @@ namespace DcTestDungeonRegistry
                 row.clearRoomBeforeBoss != RoomClear::Default ||
                 !row.preDespawn.empty() || row.firstPullAfterS || !row.preData.empty() || !row.useObjects.empty() ||
                 row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus ||
-                row.start.IsObject() || !row.start.objectEntries.empty())
+                row.start.IsObject() || !row.start.objectEntries.empty() || row.start.focusOnEnter)
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
                        "on a row that is not a scenario (no scenarioOf)";
             return "";
@@ -788,10 +807,10 @@ namespace DcTestDungeonRegistry
             return "useObjects needs a row whose success is the focus kill (the rows that re-pull)";
 
         if ((row.start.IsTeleport() || row.start.IsObject() || !row.start.engageEntries.empty() ||
-             row.start.attackableFocus) &&
+             row.start.attackableFocus || row.start.focusOnEnter) &&
             !SuccessIsKill(row.success))
-            return "a teleport or object start, engage entries and an attackable focus need a row whose success "
-                   "is the focus kill (the rows that re-pull)";
+            return "a teleport or object start, engage entries, an attackable focus and a focus on enter need a row "
+                   "whose success is the focus kill (the rows that re-pull)";
 
         if (row.start.IsObject())
         {

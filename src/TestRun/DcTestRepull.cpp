@@ -61,6 +61,8 @@ namespace DcTestRepull
         focusEngaged = false;
         allDeadMs = 0;
         overMs = 0;
+        enterAided = false;
+        enterAidedAtMs = 0;
     }
 
     void Tracker::PullStarted()
@@ -151,6 +153,23 @@ namespace DcTestRepull
             }
         }
         return Action::None;
+    }
+
+    EnterAid Tracker::EnterAidDue(Sample const& s) const
+    {
+        if (!focusOnEnter || phase != Phase::Prepare || !s.allReady)
+            return EnterAid::None;
+        if (enterAided && phaseMs - enterAidedAtMs < kEnterAidRetryMs)
+            return EnterAid::None;
+        if (!s.focus.present)
+            return pulls > 0 ? EnterAid::Replay : EnterAid::None;
+        return s.focus.alive && !s.focus.attackable && !s.focus.inCombat ? EnterAid::Nudge : EnterAid::None;
+    }
+
+    void Tracker::EnterAidGiven()
+    {
+        enterAided = true;
+        enterAidedAtMs = phaseMs;
     }
 
     bool Tracker::Settled() const

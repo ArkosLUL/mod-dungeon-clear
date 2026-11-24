@@ -5877,6 +5877,9 @@ namespace DcTrialOfTheCrusader
     constexpr uint32 BOSS_JARAXXUS          = 1;
     constexpr uint32 BOSS_FACTION_CHAMPIONS = 2;
     constexpr uint32 BOSS_TWIN_VALKYR       = 3;
+    constexpr uint32 BOSS_ANUBARAK          = 4;
+
+    constexpr uint32 HEROIC_ATTEMPTS = 50;
 
     constexpr uint32 NPC_GORMOK     = 34796;
     constexpr uint32 NPC_DREADSCALE = 34799;
@@ -5885,6 +5888,8 @@ namespace DcTrialOfTheCrusader
     constexpr uint32 NPC_JARAXXUS   = 34780;
     constexpr uint32 NPC_FJOLA      = 34497;  // Lightbane
     constexpr uint32 NPC_EYDIS      = 34496;  // Darkbane, the encounter's kill credit
+    constexpr uint32 NPC_ANUBARAK   = 34564;
+    constexpr float ANUBARAK_X = 785.90f, ANUBARAK_Y = 133.42f, ANUBARAK_Z = 142.612f;
 
     // Faction Champions: the raid fights the other faction's, a random lineup per pull, and the
     // encounter is credited by spell. Same entries on every difficulty.

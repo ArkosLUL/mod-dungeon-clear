@@ -172,6 +172,7 @@ namespace DcTestDungeonRegistry
         // The start brings the focus in (script summons), so focus entries need
         // not be on the map's roster.
         bool summonsFocus = false;
+        bool focusOnEnter = false;
 
         bool IsGossip() const { return kind == Kind::Gossip; }
         bool IsTeleport() const { return kind == Kind::Teleport; }
@@ -228,6 +229,12 @@ namespace DcTestDungeonRegistry
     inline StartStep EngageAfterGossip(StartStep s)
     {
         s.engageAfterGossip = true;
+        return s;
+    }
+
+    inline StartStep FocusOnEnter(StartStep s)
+    {
+        s.focusOnEnter = true;
         return s;
     }
 
@@ -400,8 +407,8 @@ namespace DcTestDungeonRegistry
     // a row whose success is the focus kill (the rows that re-pull); a clicker
     // achievement, a summoned focus or an engage after the gossip only on a
     // gossip start; preDespawn names no zero, repeated or focus entry; a
-    // first-pull wait, useObjects, a teleport or object start, engage entries
-    // and an attackable focus only on a row that re-pulls;
+    // first-pull wait, useObjects, a teleport or object start, engage entries,
+    // an attackable focus and a focus on enter only on a row that re-pulls;
     // a teleport start names a point other than the drop, an aggro start engages
     // no zero or repeated entry, an object start names objects with no zero or
     // repeat and only it names any; preData writes no data twice; on any row,

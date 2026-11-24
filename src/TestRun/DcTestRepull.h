@@ -38,6 +38,7 @@ namespace DcTestRepull
     inline constexpr std::uint32_t kReviveRetryMs = 10 * 1000;
     // a settled Prepare that still can't start logs why at most this often
     inline constexpr std::uint32_t kStartHeldLogMs = 30 * 1000;
+    inline constexpr std::uint32_t kEnterAidRetryMs = 15 * 1000;
 
     inline constexpr char kOutcomeKill[] = "kill";
     inline constexpr char kOutcomeWipe[] = "wipe";
@@ -128,6 +129,13 @@ namespace DcTestRepull
         CapSpent   // the pull ended without a kill and it was the last allowed
     };
 
+    enum class EnterAid : std::uint8_t
+    {
+        None,
+        Replay,
+        Nudge
+    };
+
     struct Tracker
     {
         Phase phase = Phase::Prepare;
@@ -137,6 +145,7 @@ namespace DcTestRepull
         std::uint32_t firstStartMs = 0;
         // the row's StartStep::engageAfterGossip
         bool engageAfterGossip = false;
+        bool focusOnEnter = false;
 
         // Prepare
         bool revived = false;
@@ -153,11 +162,17 @@ namespace DcTestRepull
         std::uint32_t allDeadMs = 0;
         std::uint32_t overMs = 0;
 
+        bool enterAided = false;
+        std::uint32_t enterAidedAtMs = 0;
+
         Action Step(Sample const& s, std::uint32_t dtMs, std::uint32_t cap, bool gossipStart,
                     std::uint32_t wipeGraceMs);
 
         void PullStarted();
         void FocusEngaged() { focusEngaged = true; }
+
+        EnterAid EnterAidDue(Sample const& s) const;
+        void EnterAidGiven();
 
         bool HoldsDc() const { return phase != Phase::Pulling; }
 

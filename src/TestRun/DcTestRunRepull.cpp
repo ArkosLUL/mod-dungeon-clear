@@ -442,6 +442,43 @@ bool DcTestRunJob::UseObjects(Player* user, std::vector<uint32> const& entries, 
     return true;
 }
 
+uint32 DcTestRunJob::NudgeMembersSight() const
+{
+    uint32 nudged = 0;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->GetMapId() != _mapId ||
+            bot->GetInstanceId() != _destInstanceId)
+            continue;
+        bot->AddToNotify(NOTIFY_AI_RELOCATION);
+        ++nudged;
+    }
+    return nudged;
+}
+
+void DcTestRunJob::GiveEnterAid(DcTestRepull::EnterAid aid, Player* anchor)
+{
+    if (aid == DcTestRepull::EnterAid::Replay)
+    {
+        InstanceScript* const instance = DcTargeting::GetInstanceScript(anchor);
+        if (!instance)
+            return;
+        instance->OnPlayerEnter(anchor);
+        NudgeMembersSight();
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} pull {}/{}: no focus up after the wipe, replayed the instance's player-enter hook for "
+                 "{}, focus {} present {}",
+                 _record.runId, _pullTracker.pulls + 1, _pullCap, anchor->GetName(), JoinEntries(_focus),
+                 YesNo(SampleFocus(anchor).present));
+        return;
+    }
+    uint32 const nudged = NudgeMembersSight();
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} pull {}/{}: focus {} up but not attackable, {} member(s) made to look again", _record.runId,
+             _pullTracker.pulls + 1, _pullCap, JoinEntries(_focus), nudged);
+}
+
 void DcTestRunJob::ReviveAtDropPoint(Player* tank)
 {
     uint32 raised = 0;
@@ -852,6 +889,12 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} wiped, no pulls left", _record.runId,
                      _pullTracker.pulls, _pullCap);
             break;
+    }
+
+    if (DcTestRepull::EnterAid const aid = _pullTracker.EnterAidDue(s); aid != DcTestRepull::EnterAid::None)
+    {
+        GiveEnterAid(aid, anchor);
+        _pullTracker.EnterAidGiven();
     }
 
     // a start step that runs but fails has its own "start waits" line
