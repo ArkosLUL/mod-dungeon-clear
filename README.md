@@ -206,10 +206,17 @@ there before their talents are set: on Ebon Hold the core grants a death knight
 only part of its talent points and takes back the rest at login.
 `.dc test roster respec <pool>` does that for the death knights of a pool
 created before, learns their spec's talents again and lists the result per
-death knight in `.dc test roster list <pool>`. `.dc test start <dungeon>
-roster=<pool>` (or `roster=` on a plan) picks the members that meet the row's
-comp for the run's size: tanks, healers and any required classes or specs,
-roles read from their talents.
+death knight in `.dc test roster list <pool>`. Every member also holds all
+eleven primary professions at the realm's top skill (450 for a level-80 Wrath
+character): each trainer rank, the perks the core grants on skill (Toughness,
+Master of Anatomy, Lifeblood), Mixology, one specialization where a profession
+has them, and every trainer recipe, so the enchant and gem pass can pick the
+profession-only enchants and gems. `create` and `gear` do that for each member
+they finish; `.dc test roster professions <pool>` does it for a pool created
+before and lists the result per member in `.dc test roster list <pool>`.
+`.dc test start <dungeon> roster=<pool>` (or `roster=` on a plan) picks the
+members that meet the row's comp for the run's size: tanks, healers and any
+required classes or specs, roles read from their talents.
 
 **[Test Runs](https://github.com/jrad7/mod-dungeon-clear/wiki/Test-Runs)** —
 the full command reference, gear and party options, plans, watching, the

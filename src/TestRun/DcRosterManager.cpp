@@ -18,13 +18,17 @@
 #include "AreaDefines.h"
 #include "CharacterCache.h"
 #include "Config.h"
+#include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "Item.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "StringFormat.h"
+#include "World.h"
 
 #include "AiFactory.h"
 #include "PlayerbotAI.h"
@@ -33,6 +37,7 @@
 #include "RandomPlayerbotMgr.h"
 
 #include "TestRun/DcRosterGear.h"
+#include "TestRun/DcRosterProfessions.h"
 #include "TestRun/DcTestRunManager.h"
 #include "Util/DcBotProvisioning.h"
 #include "Util/DcPlayerbotsConfig.h"
@@ -42,6 +47,18 @@
 
 static_assert(DcRosterPool::kEbonHoldMap == static_cast<uint32>(MAP_EBON_HOLD));
 static_assert(static_cast<uint32>(DcRosterPool::kDeathKnightClass) == static_cast<uint32>(CLASS_DEATH_KNIGHT));
+static_assert(DcRosterProfessions::kPrimary[0].skill == SKILL_ALCHEMY &&
+              DcRosterProfessions::kPrimary[1].skill == SKILL_BLACKSMITHING &&
+              DcRosterProfessions::kPrimary[2].skill == SKILL_ENCHANTING &&
+              DcRosterProfessions::kPrimary[3].skill == SKILL_ENGINEERING &&
+              DcRosterProfessions::kPrimary[4].skill == SKILL_HERBALISM &&
+              DcRosterProfessions::kPrimary[5].skill == SKILL_INSCRIPTION &&
+              DcRosterProfessions::kPrimary[6].skill == SKILL_JEWELCRAFTING &&
+              DcRosterProfessions::kPrimary[7].skill == SKILL_LEATHERWORKING &&
+              DcRosterProfessions::kPrimary[8].skill == SKILL_MINING &&
+              DcRosterProfessions::kPrimary[9].skill == SKILL_SKINNING &&
+              DcRosterProfessions::kPrimary[10].skill == SKILL_TAILORING);
+static_assert(DcRosterProfessions::kAlchemy == SKILL_ALCHEMY);
 
 struct DcRosterManager::Job
 {
@@ -50,6 +67,7 @@ struct DcRosterManager::Job
         Create,
         Gear,
         Respec,
+        Professions,
     };
 
     enum class Stage : uint8
@@ -70,6 +88,7 @@ struct DcRosterManager::Job
         Roll,
         Probe,
         Respec,
+        Professions,
         Finish,
         Done,
         Failed,
@@ -99,6 +118,7 @@ struct DcRosterManager::Job
         DcRosterGear::Search search;
         std::vector<SavedItem> best;
         DcRosterPool::RespecOutcome respec;
+        DcRosterProfessions::Outcome professions;
         std::string error;
     };
 
@@ -125,6 +145,7 @@ struct DcRosterManager::Job
             case Kind::Create: return "create";
             case Kind::Gear:   return "gear";
             case Kind::Respec: return "respec";
+            case Kind::Professions: return "professions";
         }
         return "?";
     }
@@ -157,7 +178,10 @@ namespace
             case Job::Stage::Characters: return "characters";
             case Job::Stage::Flush:      return "saving characters";
             case Job::Stage::Login:      return "logging in";
-            case Job::Stage::Provision:  return j.kind == Job::Kind::Respec ? "respeccing" : "gearing";
+            case Job::Stage::Provision:
+                return j.kind == Job::Kind::Respec        ? "respeccing"
+                       : j.kind == Job::Kind::Professions ? "learning professions"
+                                                          : "gearing";
             case Job::Stage::Done:       return "done";
         }
         return "?";
@@ -273,6 +297,140 @@ namespace
                 bot->_ApplyItemMods(item, s.slot, true);
             }
         }
+    }
+
+    uint32 KnownSpells(Player* bot)
+    {
+        uint32 n = 0;
+        for (auto const& entry : bot->GetSpellMap())
+            n += entry.second->State != PLAYERSPELL_REMOVED ? 1 : 0;
+        return n;
+    }
+
+    uint32 ProfessionsAt(Player* bot, uint32 target)
+    {
+        uint32 n = 0;
+        for (DcRosterProfessions::Profession const& p : DcRosterProfessions::kPrimary)
+            n += bot->HasSkill(p.skill) && bot->GetPureSkillValue(p.skill) >= target ? 1 : 0;
+        return n;
+    }
+
+    uint32 ProfessionEnchants(Player* bot)
+    {
+        static constexpr EnchantmentSlot kSlots[] = {PERM_ENCHANTMENT_SLOT, SOCK_ENCHANTMENT_SLOT,
+                                                     SOCK_ENCHANTMENT_SLOT_2, SOCK_ENCHANTMENT_SLOT_3,
+                                                     PRISMATIC_ENCHANTMENT_SLOT};
+        uint32 n = 0;
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+        {
+            Item* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot);
+            if (!item)
+                continue;
+            for (EnchantmentSlot e : kSlots)
+            {
+                SpellItemEnchantmentEntry const* enchant =
+                    sSpellItemEnchantmentStore.LookupEntry(item->GetEnchantmentId(e));
+                if (!enchant)
+                    continue;
+                ItemTemplate const* gem = enchant->GemID ? sObjectMgr->GetItemTemplate(enchant->GemID) : nullptr;
+                uint32 const skill = enchant->requiredSkill ? enchant->requiredSkill : gem ? gem->RequiredSkill : 0;
+                n += DcRosterProfessions::IsPrimary(skill) ? 1 : 0;
+            }
+        }
+        return n;
+    }
+
+    void ReadPerks(Player* bot, DcRosterProfessions::Outcome& o)
+    {
+        for (DcRosterProfessions::Profession const& p : DcRosterProfessions::kPrimary)
+        {
+            uint32 const value = bot->GetPureSkillValue(p.skill);
+            std::map<uint32, SkillLineAbilityEntry const*> topRank;
+            for (SkillLineAbilityEntry const* a : GetSkillLineAbilitiesBySkillLine(p.skill))
+            {
+                if (a->AcquireMethod != SKILL_LINE_ABILITY_LEARNED_ON_SKILL_VALUE || a->MinSkillLineRank <= 1 ||
+                    a->MinSkillLineRank > value)
+                    continue;
+                if ((a->RaceMask && !(a->RaceMask & bot->getRaceMask())) ||
+                    (a->ClassMask && !(a->ClassMask & bot->getClassMask())))
+                    continue;
+                SkillLineAbilityEntry const*& best = topRank[sSpellMgr->GetFirstSpellInChain(a->Spell)];
+                if (!best || a->MinSkillLineRank > best->MinSkillLineRank)
+                    best = a;
+            }
+            for (auto const& chain : topRank)
+            {
+                uint32 const spell = chain.second->Spell;
+                SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
+                if (!info)
+                    continue;
+                if (!bot->HasSpell(spell))
+                {
+                    ++o.perksMissing;
+                    continue;
+                }
+                uint32 const rank = info->GetRank();
+                o.perks.push_back(rank ? Acore::StringFormat("{} {}", info->SpellName[0], rank)
+                                       : std::string(info->SpellName[0]));
+            }
+        }
+        o.mixology = bot->HasSpell(DcRosterProfessions::kMixology);
+        if (o.mixology)
+            o.perks.emplace_back("Mixology");
+    }
+
+    void LearnProfessions(Player* bot, PlayerbotFactory& factory, uint32 memberIndex, DcRosterProfessions::Outcome& o)
+    {
+        using namespace DcRosterProfessions;
+        o.index = memberIndex;
+        o.name = bot->GetName();
+        o.target = TargetSkill(bot->GetLevel(), sWorld->getIntConfig(CONFIG_EXPANSION));
+        o.professions = static_cast<uint32>(kPrimary.size());
+        o.atTargetBefore = ProfessionsAt(bot, o.target);
+        uint32 const spellsBefore = KnownSpells(bot);
+        uint32 const ranks = RanksFor(o.target);
+
+        for (Profession const& p : kPrimary)
+        {
+            uint32 rankSpell = p.firstRankSpell;
+            for (uint32 r = 0; rankSpell && r < ranks; ++r, rankSpell = sSpellMgr->GetNextSpellInChain(rankSpell))
+                if (!bot->HasSpell(rankSpell))
+                    bot->learnSpell(rankSpell, false);
+            if (bot->GetPureSkillValue(p.skill) < o.target)
+                bot->SetSkill(p.skill, static_cast<uint16>(ranks), static_cast<uint16>(o.target),
+                              std::max<uint16>(bot->GetPureMaxSkillValue(p.skill), static_cast<uint16>(o.target)));
+        }
+
+        // one pick per account: mod-shared-professions copies a specialization to every character on it
+        uint32 const pick = memberIndex / static_cast<uint32>(DcRosterPool::kCharsPerAccount);
+        for (Specialization const& s : Specializations())
+            if (Choice const* c = ToLearn(s, [bot](uint32 spell) { return bot->HasSpell(spell); },
+                                          bot->GetBaseSkillValue(s.skill), bot->GetLevel(), pick))
+                bot->learnSpell(c->spell, false);
+        for (Specialization const& s : Specializations())
+            for (Choice const& c : s.choices)
+                if (bot->HasSpell(c.spell))
+                    o.specializations.emplace_back(c.name);
+
+        if (bot->GetBaseSkillValue(kAlchemy) >= kMixologyMinSkill && !bot->HasSpell(kMixology))
+            bot->learnSpell(kMixology, false);
+
+        // keep after the skill loop, trainers only teach up to the skill the bot has
+        factory.InitAvailableSpells();
+
+        o.atTargetAfter = ProfessionsAt(bot, o.target);
+        ReadPerks(bot, o);
+        uint32 const spellsAfter = KnownSpells(bot);
+        o.spellsLearned = spellsAfter > spellsBefore ? spellsAfter - spellsBefore : 0;
+    }
+
+    void ProfessionsPass(Player* bot, PlayerbotFactory& factory, uint32 memberIndex, DcRosterProfessions::Outcome& o)
+    {
+        o.enchantsBefore = ProfessionEnchants(bot);
+        LearnProfessions(bot, factory, memberIndex, o);
+        if (bot->GetLevel() >= DC_PB_CONFIG(MinEnchantingBotLevel, minEnchantingBotLevel))
+            factory.ApplyEnchantAndGemsNew();
+        o.enchantsAfter = ProfessionEnchants(bot);
     }
 
     void Enter(Job& j, Job::Stage s)
@@ -526,8 +684,7 @@ namespace
         DcProgressionTier::Hold(bot, static_cast<uint8>(j.rec.tier));
 
         PlayerbotFactory factory(bot, bot->GetLevel(), j.rec.quality, GearLimit(it.search.bestCap, j.rec.quality));
-        if (bot->GetLevel() >= DC_PB_CONFIG(MinEnchantingBotLevel, minEnchantingBotLevel))
-            factory.ApplyEnchantAndGemsNew();
+        ProfessionsPass(bot, factory, it.work.index, it.professions);
         factory.InitAmmo();
 
         DcRosterPool::MemberRecord& m = j.rec.Upsert(it.work.index);
@@ -551,6 +708,17 @@ namespace
                  "({} rolls), tier {}",
                  j.Tag(), it.work.index + 1, m.name, m.spec, m.role, m.level, m.ilvl, m.cap, it.search.probes,
                  DcProgressionTier::Get(bot));
+        LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterProfessions::Describe(it.professions));
+        Logout(it.guid);
+        it.step = Job::Step::Done;
+    }
+
+    void ProfessionsItem(Job& j, Job::Item& it, Player* bot)
+    {
+        PlayerbotFactory factory(bot, bot->GetLevel());
+        ProfessionsPass(bot, factory, it.work.index, it.professions);
+        bot->SaveToDB(false, false);
+        LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterProfessions::Describe(it.professions));
         Logout(it.guid);
         it.step = Job::Step::Done;
     }
@@ -692,6 +860,8 @@ namespace
                     return;
                 if (j.kind == Job::Kind::Respec)
                     it.step = Job::Step::Respec;
+                else if (j.kind == Job::Kind::Professions)
+                    it.step = Job::Step::Professions;
                 else
                     it.step = it.work.fullRoll ? Job::Step::Roll : Job::Step::Probe;
                 return;
@@ -730,6 +900,12 @@ namespace
                 if (!DcProvisionBudget::Take())
                     return;
                 RespecItem(j, it, bot);
+                ++j.cursor;
+                return;
+            case Job::Step::Professions:
+                if (!DcProvisionBudget::Take())
+                    return;
+                ProfessionsItem(j, it, bot);
                 ++j.cursor;
                 return;
             case Job::Step::Finish:
@@ -782,6 +958,14 @@ bool DcRosterManager::StartJob(std::unique_ptr<Job> job, std::string* msg)
                                    "left alone. .dc test roster list {} shows progress and, once done, each "
                                    "death knight's result.",
                                    job->pool, job->items.size(), job->rec.members.size() - job->items.size(),
+                                   job->pool);
+    else if (msg && job->kind == Job::Kind::Professions)
+        *msg = Acore::StringFormat("Roster pool '{}': professions started for {} member(s): all {} primary "
+                                   "professions to {} with their perks and recipes, then enchants and gems. .dc test "
+                                   "roster list {} shows progress and, once done, each member's result.",
+                                   job->pool, job->items.size(), DcRosterProfessions::kPrimary.size(),
+                                   DcRosterProfessions::TargetSkill(job->rec.level,
+                                                                    sWorld->getIntConfig(CONFIG_EXPANSION)),
                                    job->pool);
     else if (msg)
         *msg = Acore::StringFormat("Roster pool '{}': {} started for {} member(s), target ilvl {}{}. "
@@ -1003,6 +1187,56 @@ bool DcRosterManager::Respec(std::string const& pool, std::string* msg)
     return StartJob(std::move(job), msg);
 }
 
+bool DcRosterManager::Professions(std::string const& pool, std::string* msg)
+{
+    auto fail = [&](std::string const& why) -> bool
+    {
+        if (msg)
+            *msg = "Roster pool not given professions: " + why;
+        return false;
+    };
+
+    if (std::string const bad = DcRosterPool::ValidatePoolName(pool); !bad.empty())
+        return fail(bad);
+    if (_job)
+        return fail(std::string("a roster ") + _job->Mode() + " for pool '" + _job->pool + "' is still running");
+
+    auto job = std::make_unique<Job>();
+    std::string const recPath = PathOf(DcRosterPool::RecordFile(pool));
+    std::string recText;
+    if (!ReadFile(recPath, recText))
+        return fail("pool '" + pool + "' has no record at " + recPath + ", .dc test roster create " + pool + " first");
+    std::string why;
+    if (!DcRosterPool::FromJson(recText, job->rec, &why))
+        return fail(recPath + ": " + why);
+
+    DcRosterPool::WorkPlan const plan = DcRosterPool::PlanProfessions(job->rec);
+    if (plan.work.empty())
+    {
+        if (msg)
+            *msg = "Roster pool '" + pool + "' has no geared member, nothing to give professions to.";
+        return true;
+    }
+
+    job->kind = Job::Kind::Professions;
+    job->pool = pool;
+    job->rec.pool = pool;
+    job->target = job->rec.ilvl;
+    for (DcRosterPool::Work const& w : plan.work)
+    {
+        Job::Item it;
+        it.work = w;
+        if (DcRosterPool::MemberRecord const* m = job->rec.Find(w.index))
+        {
+            it.guid = ObjectGuid(m->guid);
+            it.name = m->name;
+        }
+        job->items.push_back(std::move(it));
+    }
+    Enter(*job, Job::Stage::Login);
+    return StartJob(std::move(job), msg);
+}
+
 DcRosterManager::LoadResult DcRosterManager::LoadForRun(std::string const& pool, DcRosterPool::Record* out,
                                                         std::string* why) const
 {
@@ -1148,20 +1382,33 @@ void DcRosterManager::Tick(uint32 diff)
         std::string const failure =
             Acore::StringFormat("#{} {}: {}", it.work.index + 1, it.name.empty() ? "-" : it.name,
                                 it.error.empty() ? std::string("not finished") : it.error);
+        bool const professions = j.kind == Job::Kind::Professions;
         if (it.step == Job::Step::Done)
         {
             ++done;
-            complete += DcRosterPool::RespecComplete(it.respec) ? 1 : 0;
+            if (professions)
+                complete += DcRosterProfessions::Complete(it.professions) ? 1 : 0;
+            else
+                complete += DcRosterPool::RespecComplete(it.respec) ? 1 : 0;
         }
         else
             failures += "; " + failure;
         if (j.kind == Job::Kind::Respec)
             members.push_back(it.step == Job::Step::Done ? DcRosterPool::DescribeRespec(it.respec) : failure);
+        else if (professions)
+            members.push_back(it.step == Job::Step::Done ? DcRosterProfessions::Describe(it.professions) : failure);
     }
     WriteRecord(j);
     if (j.kind == Job::Kind::Respec)
         EndJob(Acore::StringFormat("finished: {}/{} death knights at full talents off Ebon Hold{}", complete,
                                    j.items.size(), failures),
+               std::move(members));
+    else if (j.kind == Job::Kind::Professions)
+        EndJob(Acore::StringFormat("finished: {}/{} with every primary profession at {}, its perks and Mixology{}",
+                                   complete, j.items.size(),
+                                   DcRosterProfessions::TargetSkill(j.rec.level,
+                                                                    sWorld->getIntConfig(CONFIG_EXPANSION)),
+                                   failures),
                std::move(members));
     else
         EndJob(Acore::StringFormat("finished: {}/{} geared, pool average ilvl {:.1f} (target {}){}", done,

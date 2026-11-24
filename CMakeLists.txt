@@ -1081,3 +1081,5 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 # New files added: TestRun/DcTestObjectUse.h
 #   (A test row's once-per-run GameObject use: the key item a lock asks for, lent to
 #    the user for the use. Header-only, pinned by t/TestTestRepull.cpp.)
+
+# New files added: TestRun/DcRosterProfessions.{h,cpp}

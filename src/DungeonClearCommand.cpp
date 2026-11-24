@@ -322,10 +322,11 @@ public:
         };
         static ChatCommandTable dcTestRosterTable =
         {
-            { "create", HandleTestRosterCreate, SEC_GAMEMASTER, Console::Yes },
-            { "gear",   HandleTestRosterGear,   SEC_GAMEMASTER, Console::Yes },
-            { "respec", HandleTestRosterRespec, SEC_GAMEMASTER, Console::Yes },
-            { "list",   HandleTestRosterList,   SEC_GAMEMASTER, Console::Yes },
+            { "create",      HandleTestRosterCreate,      SEC_GAMEMASTER, Console::Yes },
+            { "gear",        HandleTestRosterGear,        SEC_GAMEMASTER, Console::Yes },
+            { "respec",      HandleTestRosterRespec,      SEC_GAMEMASTER, Console::Yes },
+            { "professions", HandleTestRosterProfessions, SEC_GAMEMASTER, Console::Yes },
+            { "list",        HandleTestRosterList,        SEC_GAMEMASTER, Console::Yes },
         };
         static ChatCommandTable dcTestTable =
         {
@@ -1367,6 +1368,24 @@ public:
         }
         std::string msg;
         DcRosterManager::Instance().Respec(pool, &msg);
+        handler->SendSysMessage(msg);
+        return true;
+    }
+
+    static bool HandleTestRosterProfessions(ChatHandler* handler, Tail args)
+    {
+        if (DcDisabledNotice(handler))
+            return true;
+
+        std::istringstream in{std::string(args)};
+        std::string pool, extra;
+        if (!(in >> pool) || (in >> extra))
+        {
+            handler->SendSysMessage("Usage: .dc test roster professions <pool>");
+            return true;
+        }
+        std::string msg;
+        DcRosterManager::Instance().Professions(pool, &msg);
         handler->SendSysMessage(msg);
         return true;
     }

@@ -595,6 +595,16 @@ namespace DcRosterPool
         return plan;
     }
 
+    WorkPlan PlanProfessions(Record const& rec)
+    {
+        WorkPlan plan;
+        for (MemberRecord const& m : rec.members)
+            if (m.guid && m.provisioned)
+                plan.work.push_back({m.index, false, false});
+        plan.ok = true;
+        return plan;
+    }
+
     Placement PlanPlacement(std::uint8_t classId, std::uint32_t mapId, std::uint32_t homebindMapId)
     {
         Placement p;
