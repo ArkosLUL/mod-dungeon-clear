@@ -143,12 +143,6 @@ namespace DcTestDungeonRegistry
                      T::NPC_HORDE_SHAMAN_ENHANCEMENT,    T::NPC_ALLIANCE_SHAMAN_ENHANCEMENT };
         }
 
-        std::vector<DcRosterPick::Need> MimironNeeds()
-        {
-            return { DcRosterPick::NeedClass(CLASS_PALADIN, 1, DcRosterPick::Role::Dps),
-                     DcRosterPick::NeedClass(CLASS_HUNTER, 1) };
-        }
-
         // Ulduar: Flame Leviathan, hard mode with all four towers up, their default. Every pull is a
         // repeat pull: SPECIAL and one evade make him attackable with no intro and lay out a usable
         // vehicle set at x 119.8, and he's moved to the home his first engage gives him. The Shield
@@ -171,6 +165,12 @@ namespace DcTestDungeonRegistry
             row.preState = { BossStateTo(DcUlduar::BOSS_LEVIATHAN, kEncounterSpecial) };
             row.focusHome = StartPoint{322.39f, -14.5f, 409.8f, 3.14f};
             return row;
+        }
+
+        std::vector<DcRosterPick::Need> MimironNeeds()
+        {
+            return { DcRosterPick::NeedClass(CLASS_PALADIN, 1, DcRosterPick::Role::Dps),
+                     DcRosterPick::NeedClass(CLASS_HUNTER, 1) };
         }
     }
 
@@ -721,10 +721,12 @@ namespace DcTestDungeonRegistry
                 row.clearRoomBeforeBoss != RoomClear::Default ||
                 !row.preDespawn.empty() || row.firstPullAfterS || !row.preData.empty() || !row.useObjects.empty() ||
                 row.start.IsTeleport() || !row.start.engageEntries.empty() || row.start.attackableFocus ||
-                row.start.IsObject() || !row.start.objectEntries.empty() || row.start.seated ||
-                row.start.staging.IsSet() || !row.preState.empty() || row.focusHome.IsSet())
-                return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects/"
-                       "preState/focus home set on a row that is not a scenario (no scenarioOf)";
+                row.start.IsObject() || !row.start.objectEntries.empty())
+                return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
+                       "on a row that is not a scenario (no scenarioOf)";
+            if (row.start.seated || row.start.staging.IsSet() || !row.preState.empty() || row.focusHome.IsSet())
+                return "seated start/staging line/preState/focus home set on a row that is not a scenario "
+                       "(no scenarioOf)";
             return "";
         }
 

@@ -1899,19 +1899,24 @@ void DcTestRunJob::TickStarting()
             DcRun::Of(ctx).externalWipeRecovery = true;
             HoldDc(tank, "test run: preparing pull 1");
             LOG_INFO("playerbots.dungeonclear",
-                     "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}{}{}{}, DC held through each pull",
+                     "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}{}{}, DC held through each pull",
                      _record.runId, _pullCap, DcTestDungeonRegistry::StartStepName(_start),
                      _start.IsGossip() ? " (NPC " + GossipNpcList() + ")" : std::string(),
                      _pullTracker.firstStartMs
                          ? ", first pull after " + std::to_string(_pullTracker.firstStartMs / 1000) + "s"
                          : std::string(),
                      _pullTracker.engageAfterGossip ? ", focus engaged on the tank once attackable"
-                                                    : "",
-                     !_start.seated              ? ""
-                     : _start.staging.IsSet() ? " once every member is seated, their vehicles moved to the staging "
-                                                "line first"
-                                              : " once every member is seated");
+                                                    : "");
         }
+        if (_repull && _start.seated)
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} every pull starts once every member sits in a vehicle{}",
+                     _record.runId,
+                     _start.staging.IsSet()
+                         ? Acore::StringFormat(", their vehicles then moved onto the line ({:.1f}, {:.1f}) to "
+                                               "({:.1f}, {:.1f})",
+                                               _start.staging.from.x, _start.staging.from.y, _start.staging.to.x,
+                                               _start.staging.to.y)
+                         : std::string());
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
             _lastMask = inst->GetCompletedEncounterMask();
         _lastAnchors =
