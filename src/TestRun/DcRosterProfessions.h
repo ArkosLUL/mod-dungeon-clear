@@ -64,7 +64,7 @@ namespace DcRosterProfessions
     std::vector<Specialization> const& Specializations();
 
     Choice const* ToLearn(Specialization const& s, std::function<bool(std::uint32_t)> const& known,
-                          std::uint32_t skillValue, std::uint32_t level, std::uint32_t memberIndex);
+                          std::uint32_t skillValue, std::uint32_t level, std::uint32_t pick);
 
     struct Outcome
     {

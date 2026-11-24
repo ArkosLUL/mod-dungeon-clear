@@ -397,16 +397,16 @@ namespace
                               std::max<uint16>(bot->GetPureMaxSkillValue(p.skill), static_cast<uint16>(o.target)));
         }
 
+        // one pick per account: mod-shared-professions copies a specialization to every character on it
+        uint32 const pick = memberIndex / static_cast<uint32>(DcRosterPool::kCharsPerAccount);
         for (Specialization const& s : Specializations())
-        {
-            Choice const* c = ToLearn(s, [bot](uint32 spell) { return bot->HasSpell(spell); },
-                                      bot->GetBaseSkillValue(s.skill), bot->GetLevel(), memberIndex);
-            if (!c)
-                continue;
-            bot->learnSpell(c->spell, false);
-            if (bot->HasSpell(c->spell))
-                o.specializations.emplace_back(c->name);
-        }
+            if (Choice const* c = ToLearn(s, [bot](uint32 spell) { return bot->HasSpell(spell); },
+                                          bot->GetBaseSkillValue(s.skill), bot->GetLevel(), pick))
+                bot->learnSpell(c->spell, false);
+        for (Specialization const& s : Specializations())
+            for (Choice const& c : s.choices)
+                if (bot->HasSpell(c.spell))
+                    o.specializations.emplace_back(c.name);
 
         if (bot->GetBaseSkillValue(kAlchemy) >= kMixologyMinSkill && !bot->HasSpell(kMixology))
             bot->learnSpell(kMixology, false);

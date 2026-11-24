@@ -72,7 +72,7 @@ TEST(DcRosterProfessions, RanksCoverTheTarget)
     EXPECT_EQ(RanksFor(999), 6u);
 }
 
-TEST(DcRosterProfessions, SpecializationsSpreadOverMembersAndKeepAnExistingOne)
+TEST(DcRosterProfessions, SpecializationsFollowThePickAndKeepAnExistingOne)
 {
     Specialization const& alchemy = SpecFor(171);
     ASSERT_EQ(alchemy.choices.size(), 3u);

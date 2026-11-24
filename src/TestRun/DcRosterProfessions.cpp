@@ -45,7 +45,7 @@ namespace DcRosterProfessions
     }
 
     Choice const* ToLearn(Specialization const& s, std::function<bool(std::uint32_t)> const& known,
-                          std::uint32_t skillValue, std::uint32_t level, std::uint32_t memberIndex)
+                          std::uint32_t skillValue, std::uint32_t level, std::uint32_t pick)
     {
         if (s.choices.empty() || skillValue < s.minSkill || level < s.minLevel)
             return nullptr;
@@ -54,7 +54,7 @@ namespace DcRosterProfessions
         for (Choice const& c : s.choices)
             if (known(c.spell))
                 return nullptr;
-        return &s.choices[memberIndex % s.choices.size()];
+        return &s.choices[pick % s.choices.size()];
     }
 
     bool Complete(Outcome const& o)
