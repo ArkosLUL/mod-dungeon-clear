@@ -675,6 +675,110 @@ TEST(DcTestRepullTest, APendingPreStepHoldsTheStartAndSaysSo)
     EXPECT_EQ(StepAggro(t, s), Action::Start);
 }
 
+TEST(DcTestRepullTest, ASeatedStartWaitsForEveryRiderAndSaysSo)
+{
+    // Flame Leviathan: the raid boards its vehicles through the refresh and the settle
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    Sample s = Ready();
+    s.seatedReady = false;
+    for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
+    {
+        ASSERT_EQ(StepAggro(t, s), Action::None) << ms;
+        ASSERT_FALSE(t.Holds(s, false).Any()) << ms;
+    }
+    ASSERT_EQ(StepUntil(t, s, kSettleMs * 2), Action::None);
+    StartHold const h = t.Holds(s, false);
+    EXPECT_TRUE(h.seated);
+    EXPECT_FALSE(h.members);
+    EXPECT_FALSE(h.focus);
+    EXPECT_FALSE(h.gossip);
+    EXPECT_FALSE(h.preStep);
+    EXPECT_TRUE(h.Any());
+
+    s.seatedReady = true;
+    EXPECT_FALSE(t.Holds(s, false).Any());
+    EXPECT_EQ(StepAggro(t, s), Action::Start);
+}
+
+TEST(DcTestRepullTest, EveryPullAfterAWipeWaitsForTheRidersAgain)
+{
+    Tracker t;
+    StartFirstPull(t);
+    Sample dead = Fighting();
+    dead.anyAlive = false;
+    dead.anyDead = true;
+    ASSERT_EQ(StepUntil(t, dead, kWipeGrace * 2), Action::Wipe);
+    Sample quiet = dead;
+    quiet.encounterInProgress = false;
+    quiet.focus.inCombat = false;
+    ASSERT_EQ(StepAggro(t, quiet), Action::Revive);
+
+    // revived on foot at the drop, the old vehicles gone with his reset
+    Sample onFoot = Ready();
+    onFoot.seatedReady = false;
+    ASSERT_EQ(StepAggro(t, onFoot), Action::Refresh);
+    EXPECT_EQ(StepUntil(t, onFoot, kSettleMs * 3), Action::None);
+    EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
+}
+
+TEST(DcTestRepullTest, LineSlotsSpreadEvenlyFromEndToEnd)
+{
+    using DcTestRepull::LineSlots;
+    using DcTestRepull::Spot;
+    Spot const from{175.0f, 38.37f, 409.8f, 0.0f};
+    Spot const to{175.0f, -112.37f, 409.8f, 1.0f};
+
+    EXPECT_TRUE(LineSlots(from, to, 0).empty());
+
+    std::vector<Spot> const one = LineSlots(from, to, 1);
+    ASSERT_EQ(one.size(), 1u);
+    EXPECT_FLOAT_EQ(one[0].x, 175.0f);
+    EXPECT_NEAR(one[0].y, -37.0f, 0.01f);
+
+    // 25-man: five each of siege engines, choppers and demolishers
+    std::vector<Spot> const fleet = LineSlots(from, to, 15);
+    ASSERT_EQ(fleet.size(), 15u);
+    EXPECT_NEAR(fleet.front().y, 38.37f, 0.01f);
+    EXPECT_NEAR(fleet.back().y, -112.37f, 0.01f);
+    for (std::size_t i = 1; i < fleet.size(); ++i)
+    {
+        EXPECT_NEAR(fleet[i - 1].y - fleet[i].y, 150.74f / 14.0f, 0.01f) << i;
+        EXPECT_FLOAT_EQ(fleet[i].x, 175.0f) << i;
+        EXPECT_FLOAT_EQ(fleet[i].z, 409.8f) << i;
+        // every vehicle faces as the line's start does
+        EXPECT_FLOAT_EQ(fleet[i].o, 0.0f) << i;
+    }
+
+    // z follows the line
+    std::vector<Spot> const slope = LineSlots(Spot{0.0f, 0.0f, 10.0f, 0.0f}, Spot{10.0f, 0.0f, 20.0f, 0.0f}, 3);
+    ASSERT_EQ(slope.size(), 3u);
+    EXPECT_FLOAT_EQ(slope[1].x, 5.0f);
+    EXPECT_FLOAT_EQ(slope[1].z, 15.0f);
+}
+
+TEST(DcTestRepullTest, LineRanksKeepTheOrderTheFleetStoodIn)
+{
+    using DcTestRepull::LineRanks;
+    using DcTestRepull::Spot;
+    Spot const from{175.0f, 38.37f, 409.8f, 0.0f};
+    Spot const to{175.0f, -112.37f, 409.8f, 0.0f};
+
+    // the core's slots at x 119.8, north to south: a demolisher, a siege engine, a chopper
+    std::vector<Spot> const at = {Spot{119.8f, -72.37f, 409.8f, 0.0f}, Spot{119.8f, 38.37f, 409.8f, 0.0f},
+                                  Spot{119.8f, -17.37f, 409.8f, 0.0f}};
+    EXPECT_EQ(LineRanks(from, to, at), (std::vector<std::size_t>{2, 0, 1}));
+
+    // a line laid the other way round reverses the order
+    EXPECT_EQ(LineRanks(to, from, at), (std::vector<std::size_t>{0, 2, 1}));
+
+    // side by side across the line, they keep the order they were listed in
+    std::vector<Spot> const abreast = {Spot{130.0f, 0.0f, 0.0f, 0.0f}, Spot{110.0f, 0.0f, 0.0f, 0.0f}};
+    EXPECT_EQ(LineRanks(from, to, abreast), (std::vector<std::size_t>{0, 1}));
+
+    EXPECT_TRUE(LineRanks(from, to, {}).empty());
+}
+
 // ---- the engage after a gossip start ---------------------------------------------------
 
 namespace

@@ -6,10 +6,12 @@
 #ifndef _PLAYERBOT_DCTESTREPULL_H
 #define _PLAYERBOT_DCTESTREPULL_H
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Pure kernel for re-pulling one raid boss in the same instance until the kill
 // or `pulls=N`. DcTestRunJob feeds it a Sample per monitor step and carries out
@@ -17,7 +19,8 @@
 //
 //   Prepare   DC held at the drop point: revive, refresh member by member,
 //             settle once the last one is done, then start once the boss is
-//             home. A boss that engages first is the pull.
+//             home, and every member seated when the start asks for that. A
+//             boss that engages first is the pull.
 //   Pulling   DC runs the fight, or stays held when the start summons the
 //             focus. A kill ends the run; a wipe is everyone dead past the
 //             grace, or the encounter over with no kill. A row whose gossip
@@ -92,6 +95,8 @@ namespace DcTestRepull
         bool refreshPending = false;  // members the last Refresh queued are still waiting
         // the row's once-per-run steps (its object use) have not all run yet, so no pull starts
         bool preStepPending = false;
+        // every member sits in a vehicle; always true unless the start waits for it
+        bool seatedReady = true;
     };
 
     // the start conditions a settled Prepare still waits on
@@ -101,8 +106,9 @@ namespace DcTestRepull
         bool focus = false;    // !FocusReady
         bool gossip = false;   // !gossipReady
         bool preStep = false;  // preStepPending
+        bool seated = false;   // !seatedReady
 
-        bool Any() const { return members || focus || gossip || preStep; }
+        bool Any() const { return members || focus || gossip || preStep || seated; }
     };
 
     enum class Phase : std::uint8_t
@@ -185,6 +191,20 @@ namespace DcTestRepull
     private:
         void Enter(Phase p);
     };
+
+    // a point on the run's map, facing included
+    struct Spot
+    {
+        float x = 0.f, y = 0.f, z = 0.f, o = 0.f;
+    };
+
+    // `count` spots spread evenly from `from` to `to`, both ends included and facing as `from`;
+    // a single one stands midway
+    std::vector<Spot> LineSlots(Spot const& from, Spot const& to, std::size_t count);
+
+    // the slot each of `at` takes on the line: ranked by how far along from->to it stands, so the
+    // line keeps the order they already had; a tie keeps their order in `at`
+    std::vector<std::size_t> LineRanks(Spot const& from, Spot const& to, std::vector<Spot> const& at);
 
     // lets a due report through, then nothing for periodMs, due or not
     struct ReportGate

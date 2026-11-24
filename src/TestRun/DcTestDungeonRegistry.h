@@ -62,8 +62,10 @@ namespace DcTestDungeonRegistry
         bool IsSet() const { return kind != Kind::None; }
     };
 
-    // EncounterState DONE, spelled here so the catalogue needs no core header
+    // EncounterState values, spelled here so the catalogue needs no core header
     inline constexpr std::uint32_t kEncounterDone = 3;
+    inline constexpr std::uint32_t kEncounterSpecial = 4;
+    inline constexpr std::uint32_t kEncounterToBeDecided = 5;
 
     // Row-literal spelling: `InstanceDataEquals(9, 3)`.
     constexpr SuccessPredicate InstanceDataEquals(std::uint32_t dataId, std::uint32_t value)
@@ -128,9 +130,20 @@ namespace DcTestDungeonRegistry
         bool IsSet() const { return x != 0.f || y != 0.f || z != 0.f; }
     };
 
+    // The line the members' vehicles are spread along, `from` to `to`, before an aggro start's engage.
+    struct StagingLine
+    {
+        StartPoint from{};
+        StartPoint to{};
+
+        bool IsSet() const { return from.IsSet() || to.IsSet(); }
+    };
+
     // How each pull of a re-pulled scenario starts. Aggro: DC engages the focus
     // boss, or the creatures of engageEntries when the encounter starts from
-    // one of those. Gossip: the raid leader picks one option per menu from the
+    // one of those; for a fight fought from vehicles it can first wait until
+    // every member is seated and move their vehicles, riders and all, onto a
+    // staging line. Gossip: the raid leader picks one option per menu from the
     // first of npcEntries that is up (an NPC whose entry differs per difficulty
     // lists each); the first chain whose opening pick is on offer runs, so a
     // first pull and a retry that show different options (Barrett Ramsey) are
@@ -153,6 +166,11 @@ namespace DcTestDungeonRegistry
         Kind kind = Kind::Aggro;
         // aggro only: engaged instead of the focus, the first of them that is up
         std::vector<std::uint32_t> engageEntries{};
+        // aggro only: the start also waits until every member sits in a vehicle
+        bool seated = false;
+        // aggro only, needs `seated`: each vehicle carrying a member is teleported onto the line
+        // before the engage, in the order the vehicles stand along it
+        StagingLine staging{};
         // teleport only
         StartPoint point{};
         // object only: GameObject entries, so an object that differs per difficulty lists each
@@ -187,6 +205,15 @@ namespace DcTestDungeonRegistry
         StartStep s;
         s.engageEntries = std::move(engageEntries);
         s.attackableFocus = attackableFocus;
+        return s;
+    }
+
+    // Row-literal spelling: `StagedVehicleStart({175.0f, 38.4f, 409.8f, 0.0f}, {175.0f, -112.4f, 409.8f, 0.0f})`.
+    inline StartStep StagedVehicleStart(StartPoint from, StartPoint to)
+    {
+        StartStep s;
+        s.seated = true;
+        s.staging = StagingLine{from, to};
         return s;
     }
 
@@ -271,6 +298,20 @@ namespace DcTestDungeonRegistry
 
     // "setData(62941,0)" / "persistent(0,1)", for logs.
     std::string DescribeWrite(InstanceWrite const& w);
+
+    // One boss state set on the fresh instance before the first pull, for an encounter whose
+    // later pulls start differently from its first one.
+    struct BossStateWrite
+    {
+        std::uint32_t bossId = 0;
+        std::uint32_t state = 0;
+    };
+
+    // Row-literal spelling: `BossStateTo(0, kEncounterSpecial)`.
+    constexpr BossStateWrite BossStateTo(std::uint32_t bossId, std::uint32_t state)
+    {
+        return BossStateWrite{bossId, state};
+    }
 
     // A row's own DungeonClear.ClearRoomBeforeBoss for its runs; Default keeps
     // the conf value.
@@ -367,6 +408,13 @@ namespace DcTestDungeonRegistry
         // entries exist on the map are used, so a console that differs per difficulty lists
         // both. Re-pulled rows only.
         std::vector<std::uint32_t> useObjects{};
+
+        // Boss states set once on the fresh instance after preData, each off TO_BE_DECIDED first, then
+        // every living focus creature evades once so its Reset() reads them. Re-pulled rows only.
+        std::vector<BossStateWrite> preState{};
+        // where that focus is moved and homed before its evade, for a boss whose later pulls start
+        // from a home other than his spawn; needs preState
+        StartPoint focusHome{};
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }
@@ -412,7 +460,11 @@ namespace DcTestDungeonRegistry
     // an attackable focus and a focus on enter only on a row that re-pulls;
     // a teleport start names a point other than the drop, an aggro start engages
     // no zero or repeated entry, an object start names objects with no zero or
-    // repeat and only it names any; preData writes no data twice; on any row,
+    // repeat and only it names any; preData writes no data twice; preState sets
+    // no boss twice, none preDone sets, and neither DONE nor TO_BE_DECIDED; a
+    // focus home needs preState; preState, a seated start and a staging line
+    // only on a row that re-pulls, the last two only on an aggro start, and a
+    // staging line needs the seated wait and two distinct ends; on any row,
     // each comp fits its size and no size has two.
     // `rosterEntries`, when given, is the parent map's roster, and every focus
     // entry must be on it, or at least one when the start summons the focus —

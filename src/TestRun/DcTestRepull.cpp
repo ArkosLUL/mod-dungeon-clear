@@ -114,7 +114,7 @@ namespace DcTestRepull
                 }
                 if (!Settled())
                     return Action::None;
-                if (!FocusReady(s.focus, gossipStart) || !s.gossipReady || s.preStepPending)
+                if (!FocusReady(s.focus, gossipStart) || !s.gossipReady || s.preStepPending || !s.seatedReady)
                     return Action::None;
                 return Action::Start;
             }
@@ -194,7 +194,37 @@ namespace DcTestRepull
         h.focus = !FocusReady(s.focus, gossipStart);
         h.gossip = !s.gossipReady;
         h.preStep = s.preStepPending;
+        h.seated = !s.seatedReady;
         return h;
+    }
+
+    std::vector<Spot> LineSlots(Spot const& from, Spot const& to, std::size_t count)
+    {
+        std::vector<Spot> slots;
+        slots.reserve(count);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            float const t = count == 1 ? 0.5f : static_cast<float>(i) / static_cast<float>(count - 1);
+            slots.push_back(Spot{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t,
+                                 from.z + (to.z - from.z) * t, from.o});
+        }
+        return slots;
+    }
+
+    std::vector<std::size_t> LineRanks(Spot const& from, Spot const& to, std::vector<Spot> const& at)
+    {
+        float const dx = to.x - from.x;
+        float const dy = to.y - from.y;
+        std::vector<std::size_t> order(at.size());
+        for (std::size_t i = 0; i < order.size(); ++i)
+            order[i] = i;
+        auto const along = [&](std::size_t i) { return (at[i].x - from.x) * dx + (at[i].y - from.y) * dy; };
+        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return along(a) < along(b); });
+
+        std::vector<std::size_t> rank(at.size());
+        for (std::size_t slot = 0; slot < order.size(); ++slot)
+            rank[order[slot]] = slot;
+        return rank;
     }
 
     bool ReportGate::Pass(bool due, std::uint32_t dtMs, std::uint32_t periodMs)

@@ -1613,3 +1613,195 @@ TEST(DcTestDungeonRegistryTest, MimironScenarioRow)
         EXPECT_EQ(c->needs[1].classId, 3u);
     }
 }
+
+// ---- Flame Leviathan ---------------------------------------------------------------------
+
+TEST(DcTestDungeonRegistryTest, FlameLeviathanScenarioRow)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* fl = Find("uld-leviathan");
+    ASSERT_NE(fl, nullptr);
+    EXPECT_STREQ(fl->scenarioOf, "uld");
+    EXPECT_EQ(fl->mapId, 603u);
+    EXPECT_EQ(fl->focusEntries, (std::vector<std::uint32_t>{33113}));
+    EXPECT_EQ(R::DescribePredicate(fl->success), "bossState(0)==3");
+    EXPECT_TRUE(R::SuccessIsKill(fl->success));
+    EXPECT_EQ(fl->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(fl->clearRoomBeforeBoss, R::RoomClear::Off);
+    EXPECT_EQ(fl->firstPullAfterS, 0u);
+    EXPECT_TRUE(fl->preDone.empty());
+    EXPECT_TRUE(fl->useObjects.empty());
+    // all four towers stand, their default: nothing writes tower data
+    EXPECT_TRUE(fl->preData.empty());
+
+    // every pull a repeat pull: SPECIAL, then his reset at homePos, where his first engage homes him
+    ASSERT_EQ(fl->preState.size(), 1u);
+    EXPECT_EQ(fl->preState[0].bossId, 0u);
+    EXPECT_EQ(fl->preState[0].state, R::kEncounterSpecial);
+    EXPECT_NEAR(fl->focusHome.x, 322.39f, 0.01f);
+    EXPECT_NEAR(fl->focusHome.y, -14.5f, 0.01f);
+    EXPECT_NEAR(fl->focusHome.z, 409.8f, 0.01f);
+
+    // the gauntlet, its generators and the arena trash by his home
+    EXPECT_EQ(fl->preDespawn, (std::vector<std::uint32_t>{33236, 33237, 34234, 33571}));
+
+    // an aggro start once everyone rides, the vehicles moved inside the Shield Wall first
+    EXPECT_FALSE(fl->start.IsGossip());
+    EXPECT_FALSE(fl->start.IsTeleport());
+    EXPECT_FALSE(fl->start.IsObject());
+    EXPECT_STREQ(R::StartStepName(fl->start), "aggro");
+    EXPECT_TRUE(fl->start.engageEntries.empty());
+    EXPECT_FALSE(fl->start.attackableFocus);
+    EXPECT_TRUE(fl->start.seated);
+    ASSERT_TRUE(fl->start.staging.IsSet());
+
+    float const shieldWallX = 148.2f;
+    float const homeX = 322.39f, homeY = -14.5f;
+    R::StagingLine const& line = fl->start.staging;
+    for (R::StartPoint const& end : {line.from, line.to})
+    {
+        // inside the wall that shuts on the engage, out of his reach before it
+        EXPECT_GT(end.x, shieldWallX + 20.0f);
+        EXPECT_GT(std::hypot(end.x - homeX, end.y - homeY), 140.0f);
+        // inside the corners the Freya ward targets mark
+        EXPECT_LT(end.y, 64.1f);
+        EXPECT_GT(end.y, -140.26f);
+        EXPECT_NEAR(end.z, 409.8f, 0.5f);
+        EXPECT_FLOAT_EQ(end.o, 0.0f);
+    }
+    // the core's vehicle slots' y span at x 119.8: 15 vehicles at 25 stand 10.8yd apart
+    EXPECT_NEAR(line.from.y, 38.37f, 0.01f);
+    EXPECT_NEAR(line.to.y, -112.37f, 0.01f);
+
+    // the drop is inside the wall as well: clear of the gauntlet trash and its generators' 80yd
+    EXPECT_GT(fl->x, shieldWallX);
+    for (auto const& [x, y] : {std::pair{142.8f, -33.4f}, std::pair{142.5f, -44.4f}, std::pair{142.3f, -23.1f},
+                               std::pair{121.3f, -38.9f}, std::pair{119.8f, -26.0f}})
+        EXPECT_GE(std::hypot(fl->x - x, fl->y - y), 30.0f) << x << ", " << y;
+    for (auto const& [x, y] : {std::pair{79.4f, -80.6f}, std::pair{77.4f, 9.8f}})
+        EXPECT_GT(std::hypot(fl->x - x, fl->y - y), 80.0f) << x << ", " << y;
+    // within boarding reach of the far ends of the vehicle line
+    EXPECT_LT(std::hypot(fl->x - 119.8f, fl->y - 38.37f), 200.0f);
+    EXPECT_LT(std::hypot(fl->x - 119.8f, fl->y + 112.37f), 200.0f);
+
+    std::vector<std::uint32_t> const roster = {33113, 33118, 33186, 33293};
+    EXPECT_EQ(ValidateScenario(*fl, All(), &roster), "");
+    std::vector<std::uint32_t> const withoutHim = {33118, 33186, 33293};
+    EXPECT_NE(ValidateScenario(*fl, All(), &withoutHim), "");
+
+    // every member rides, so a plain raid: two tanks, the default healers, nothing else asked
+    for (std::uint32_t size : {25u, 10u})
+    {
+        DcRosterPick::Comp const* c = DcRosterPick::CompFor(fl->comps, size);
+        ASSERT_NE(c, nullptr) << size;
+        EXPECT_EQ(c->tanks, 2u);
+        EXPECT_EQ(c->healers, size == 25 ? 4u : 2u);
+        EXPECT_TRUE(c->needs.empty());
+        EXPECT_TRUE(c->mainTank.empty());
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, PreStateAndAFocusHomeAreValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.preState = {R::BossStateTo(2, R::kEncounterSpecial)};
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    r.focusHome = R::StartPoint{-10890.0f, -1760.0f, 90.5f, 0.0f};
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    // any state but DONE and TO_BE_DECIDED
+    for (std::uint32_t state : {0u, 1u, 2u})
+    {
+        r.preState = {R::BossStateTo(2, state)};
+        EXPECT_EQ(ValidateScenario(r, rows), "") << state;
+    }
+
+    Row bad = r;
+    bad.preState = {R::BossStateTo(2, R::kEncounterSpecial), R::BossStateTo(2, 1)};
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // the same boss twice
+    bad = r;
+    bad.preState = {R::BossStateTo(0, R::kEncounterSpecial)};
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // preDone sets boss 0 DONE
+    bad = r;
+    bad.preState = {R::BossStateTo(2, R::kEncounterDone)};
+    EXPECT_NE(ValidateScenario(bad, rows).find("preDone"), std::string::npos);
+    bad = r;
+    bad.preState = {R::BossStateTo(2, R::kEncounterToBeDecided)};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.preState = {R::BossStateTo(2, 9)};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = r;
+    bad.preState.clear();
+    EXPECT_NE(ValidateScenario(bad, rows).find("focus home"), std::string::npos);  // nothing moves him
+    bad = r;
+    bad.start = StartStep{};
+    bad.success = InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows).find("preState"), std::string::npos);  // only a kill row re-pulls
+
+    Row plain = rows[0];
+    plain.preState = {R::BossStateTo(0, R::kEncounterSpecial)};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.focusHome = R::StartPoint{1.0f, 2.0f, 3.0f, 0.0f};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
+TEST(DcTestDungeonRegistryTest, ASeatedStartAndAStagingLineAreValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+    R::StartPoint const north{-10880.0f, -1700.0f, 90.5f, 0.0f};
+    R::StartPoint const south{-10880.0f, -1800.0f, 90.5f, 0.0f};
+
+    Row r = BossRow();
+    r.start = R::StagedVehicleStart(north, south);
+    EXPECT_TRUE(r.start.seated);
+    EXPECT_FALSE(r.start.IsGossip());
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    // it still engages another creature or waits for an attackable focus if a row asks
+    r.start.engageEntries = {17535};
+    r.start.attackableFocus = true;
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    // waiting for riders alone, the fleet driving in by itself
+    Row seatedOnly = BossRow();
+    seatedOnly.start = R::AggroStart();
+    seatedOnly.start.seated = true;
+    EXPECT_EQ(ValidateScenario(seatedOnly, rows), "");
+
+    Row bad = BossRow();
+    bad.start = R::AggroStart();
+    bad.start.staging = R::StagingLine{north, south};
+    EXPECT_NE(ValidateScenario(bad, rows).find("seated"), std::string::npos);  // it moves vehicles
+    bad.start = R::StagedVehicleStart(north, R::StartPoint{});
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // one end
+    bad.start = R::StagedVehicleStart(north, north);
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // one point
+    bad.start = R::StagedVehicleStart(north, south);
+    bad.success = InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");  // only a kill row runs its start
+
+    // the other starts are no aggro start
+    bad = BossRow();
+    bad.start.seated = true;
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = BossRow();
+    bad.start = R::TeleportStart(-10890.0f, -1700.0f, 90.5f, 0.0f);
+    bad.start.seated = true;
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = BossRow();
+    bad.start = R::ObjectStart({194739});
+    bad.start.seated = true;
+    bad.start.staging = R::StagingLine{north, south};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+
+    Row plain = rows[0];
+    plain.start.seated = true;
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+    plain = rows[0];
+    plain.start.staging = R::StagingLine{north, south};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}

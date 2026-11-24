@@ -144,6 +144,30 @@ namespace DcTestDungeonRegistry
                      T::NPC_HORDE_SHAMAN_ENHANCEMENT,    T::NPC_ALLIANCE_SHAMAN_ENHANCEMENT };
         }
 
+        // Ulduar: Flame Leviathan, hard mode with all four towers up, their default. Every pull is a
+        // repeat pull: SPECIAL and one evade make him attackable with no intro and lay out a usable
+        // vehicle set at x 119.8, and he's moved to the home his first engage gives him. The Shield
+        // Wall at x 148.2 shuts on the engage, so once everyone is seated their vehicles are moved,
+        // riders and all, onto a line inside it over the core's vehicle slots' y span. The drop is
+        // inside the wall too: until the despawn of the gauntlet and the arena trash lands, the
+        // nearest trash stands 32yd off and the nearest Defender generator 105yd.
+        Row FlameLeviathanRow()
+        {
+            Row row{ "uld-leviathan", "Ulduar: Flame Leviathan", DcUlduar::MAP, 175.0f, -37.0f, 409.8f, 3.142f, 80,
+                     "", 0,
+                     "uld", { DcUlduar::NPC_FLAME_LEVIATHAN },
+                     BossStateEquals(DcUlduar::BOSS_LEVIATHAN, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
+                     {}, StagedVehicleStart({175.0f, 38.37f, 409.8f, 0.0f}, {175.0f, -112.37f, 409.8f, 0.0f}),
+                     RoomClear::Off,
+                     // every member rides: melee drive siege engines, ranged demolishers, tanks and healers too
+                     { Sized(25, 2, 4), Sized(10, 2, 2) },
+                     { DcUlduar::NPC_STEELFORGED_DEFENDER, DcUlduar::NPC_ULDUAR_COLOSSUS,
+                       DcUlduar::NPC_RUNEFORGED_SENTRY, DcUlduar::NPC_ULDUAR_GAUNTLET_GENERATOR } };
+            row.preState = { BossStateTo(DcUlduar::BOSS_LEVIATHAN, kEncounterSpecial) };
+            row.focusHome = StartPoint{322.39f, -14.5f, 409.8f, 3.14f};
+            return row;
+        }
+
         std::vector<DcRosterPick::Need> MimironNeeds()
         {
             return { DcRosterPick::NeedClass(CLASS_PALADIN, 1, DcRosterPick::Role::Dps),
@@ -606,6 +630,8 @@ namespace DcTestDungeonRegistry
               { SizedMainTank(25, 2, 4, VezaxMainTank()), SizedMainTank(10, 2, 2, VezaxMainTank()) },
               { kFacelessHorror, kTwilightAdherent, kTwilightFrostMage, kTwilightPyromancer, kTwilightGuardian,
                 kTwilightSlayer, kTwilightShadowblade, kEnslavedFireElemental } },
+
+            FlameLeviathanRow(),
         };
         return rows;
     }
@@ -717,6 +743,9 @@ namespace DcTestDungeonRegistry
                 row.start.IsObject() || !row.start.objectEntries.empty() || row.start.focusOnEnter)
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
                        "on a row that is not a scenario (no scenarioOf)";
+            if (row.start.seated || row.start.staging.IsSet() || !row.preState.empty() || row.focusHome.IsSet())
+                return "seated start/staging line/preState/focus home set on a row that is not a scenario "
+                       "(no scenarioOf)";
             return "";
         }
 
@@ -805,6 +834,43 @@ namespace DcTestDungeonRegistry
         }
         if (!row.useObjects.empty() && !SuccessIsKill(row.success))
             return "useObjects needs a row whose success is the focus kill (the rows that re-pull)";
+
+        std::set<std::uint32_t> stateIds;
+        for (BossStateWrite const& w : row.preState)
+        {
+            if (!stateIds.insert(w.bossId).second)
+                return "duplicate preState boss id " + std::to_string(w.bossId);
+            if (doneIds.count(w.bossId))
+                return "preState sets boss id " + std::to_string(w.bossId) + ", which preDone sets DONE";
+            if (w.state == kEncounterDone)
+                return "preState sets boss id " + std::to_string(w.bossId) + " DONE: that is preDone's job";
+            if (w.state >= kEncounterToBeDecided)
+                return "preState sets boss id " + std::to_string(w.bossId) + " to state " + std::to_string(w.state) +
+                       ", not a state a pull leaves";
+        }
+        if (row.focusHome.IsSet() && row.preState.empty())
+            return "a focus home needs preState (the focus moves home with the evade preState runs)";
+        if (!row.preState.empty() && !SuccessIsKill(row.success))
+            return "preState needs a row whose success is the focus kill (the rows that re-pull)";
+
+        if (row.start.seated || row.start.staging.IsSet())
+        {
+            if (!SuccessIsKill(row.success))
+                return "a seated start or a staging line needs a row whose success is the focus kill (the rows "
+                       "that re-pull)";
+            if (row.start.IsGossip() || row.start.IsTeleport() || row.start.IsObject())
+                return "a seated start and a staging line belong to an aggro start";
+        }
+        if (row.start.staging.IsSet())
+        {
+            StagingLine const& line = row.start.staging;
+            if (!row.start.seated)
+                return "a staging line needs the seated start: it moves the vehicles the members ride";
+            if (!line.from.IsSet() || !line.to.IsSet())
+                return "a staging line needs both ends";
+            if (std::hypot(line.to.x - line.from.x, line.to.y - line.from.y) < 1.0f)
+                return "a staging line's ends are the same point";
+        }
 
         if ((row.start.IsTeleport() || row.start.IsObject() || !row.start.engageEntries.empty() ||
              row.start.attackableFocus || row.start.focusOnEnter) &&
