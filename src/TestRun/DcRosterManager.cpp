@@ -328,9 +328,13 @@ namespace
                 continue;
             for (EnchantmentSlot e : kSlots)
             {
-                uint32 const id = item->GetEnchantmentId(e);
-                SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(id);
-                n += enchant && DcRosterProfessions::IsPrimary(enchant->requiredSkill) ? 1 : 0;
+                SpellItemEnchantmentEntry const* enchant =
+                    sSpellItemEnchantmentStore.LookupEntry(item->GetEnchantmentId(e));
+                if (!enchant)
+                    continue;
+                ItemTemplate const* gem = enchant->GemID ? sObjectMgr->GetItemTemplate(enchant->GemID) : nullptr;
+                uint32 const skill = enchant->requiredSkill ? enchant->requiredSkill : gem ? gem->RequiredSkill : 0;
+                n += DcRosterProfessions::IsPrimary(skill) ? 1 : 0;
             }
         }
         return n;
