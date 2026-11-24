@@ -1549,8 +1549,11 @@ TEST(DcTestDungeonRegistryTest, AFocusOnEnterNeedsARowThatRepulls)
     EXPECT_EQ(ValidateScenario(r, rows), "");
 
     Row bad = r;
+    bad.start = R::FocusOnEnter(R::AggroStart());
     bad.success = R::InstanceDataEquals(8, 3);
     EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad.start.focusOnEnter = false;
+    EXPECT_EQ(ValidateScenario(bad, rows), "");
 
     Row plain = rows[0];
     plain.start.focusOnEnter = true;

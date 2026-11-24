@@ -431,7 +431,7 @@ namespace DcTestDungeonRegistry
                 Sized(10, 2, 2, {DcRosterPick::NeedClass(CLASS_SHAMAN, 1, DcRosterPick::Role::Dps)}) },
               {}, 60 },
 
-            // keep the drop within 60yd of his spawn, he only turns attackable when a player that close moves
+            // keep the drop within 60yd of his spawn, once he's up only a member that close can make him attackable
             { "totc-anubarak",   "Trial of the Crusader: Anub'arak", DcTrialOfTheCrusader::MAP,
               745.0f, 135.0f, 142.6f, 0.0f, 80, "", 0,
               "totc", { DcTrialOfTheCrusader::NPC_ANUBARAK },

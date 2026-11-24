@@ -172,6 +172,7 @@ namespace DcTestDungeonRegistry
         // The start brings the focus in (script summons), so focus entries need
         // not be on the map's roster.
         bool summonsFocus = false;
+
         bool focusOnEnter = false;
 
         bool IsGossip() const { return kind == Kind::Gossip; }
