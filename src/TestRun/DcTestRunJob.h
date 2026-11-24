@@ -515,6 +515,8 @@ private:
     // `user` uses the first of `entries` on the map, the row's once-per-run use or an object start;
     // false (with why) until it ran, retried next step
     bool UseObjects(Player* user, std::vector<uint32> const& entries, std::string* why);
+    void GiveEnterAid(DcTestRepull::EnterAid aid, Player* anchor);
+    uint32 NudgeMembersSight() const;
     void OpenBossPull(uint32 mask, bool engagedFirst);
     void CloseBossPull(std::string const& outcome, uint64 endMs);
 

@@ -1488,6 +1488,78 @@ TEST(DcTestDungeonRegistryTest, FactionChampionsScenarioRow)
     }
 }
 
+TEST(DcTestDungeonRegistryTest, AnubarakScenarioRow)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* anub = Find("totc-anubarak");
+    ASSERT_NE(anub, nullptr);
+    EXPECT_STREQ(anub->scenarioOf, "totc");
+    EXPECT_EQ(anub->mapId, 649u);
+    EXPECT_EQ(R::DescribePredicate(anub->success), "bossState(4)==3");
+    EXPECT_TRUE(R::SuccessIsKill(anub->success));
+    EXPECT_EQ(anub->preDone, (std::vector<std::uint32_t>{0, 1, 2, 3}));
+    EXPECT_EQ(anub->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(anub->clearRoomBeforeBoss, R::RoomClear::Off);
+    EXPECT_TRUE(anub->preDespawn.empty());
+    EXPECT_TRUE(anub->preData.empty());
+    EXPECT_TRUE(anub->useObjects.empty());
+
+    EXPECT_STREQ(R::StartStepName(anub->start), "aggro");
+    EXPECT_TRUE(anub->start.engageEntries.empty());
+    EXPECT_TRUE(anub->start.attackableFocus);
+    EXPECT_TRUE(anub->start.focusOnEnter);
+    EXPECT_FALSE(anub->start.summonsFocus);
+    EXPECT_FALSE(anub->start.engageAfterGossip);
+    EXPECT_GT(anub->firstPullAfterS, 114u);
+
+    float const fromHim = std::hypot(anub->x - 785.90f, anub->y - 133.42f);
+    EXPECT_GT(fromHim, 23.0f);
+    EXPECT_LT(fromHim, 60.0f);
+    EXPECT_GT(anub->x, 661.6f);
+    EXPECT_NEAR(anub->z, 142.4f, 0.5f);
+
+    EXPECT_EQ(anub->focusEntries, (std::vector<std::uint32_t>{34564}));
+    std::vector<std::uint32_t> const roster = {34797, 34780, 34453, 34496, 34564};
+    EXPECT_EQ(ValidateScenario(*anub, All(), &roster), "");
+    std::vector<std::uint32_t> const withoutHim = {34797, 34780, 34453, 34496};
+    EXPECT_NE(ValidateScenario(*anub, All(), &withoutHim), "");
+
+    for (std::uint32_t size : {25u, 10u})
+    {
+        DcRosterPick::Comp const* c = DcRosterPick::CompFor(anub->comps, size);
+        ASSERT_NE(c, nullptr) << size;
+        EXPECT_EQ(c->tanks, 3u);
+        EXPECT_EQ(c->healers, size == 25 ? 4u : 2u);
+        ASSERT_EQ(c->needs.size(), 2u);
+        EXPECT_EQ(c->needs[0].classId, 3u);
+        EXPECT_EQ(c->needs[1].classId, 8u);
+        EXPECT_EQ(DcRosterPick::ValidateComp(*c, size), "");
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, AFocusOnEnterNeedsARowThatRepulls)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.start = R::FocusOnEnter(R::AggroStart({}, true));
+    EXPECT_TRUE(r.start.focusOnEnter);
+    EXPECT_STREQ(R::StartStepName(r.start), "aggro");
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    Row bad = r;
+    bad.start = R::FocusOnEnter(R::AggroStart());
+    bad.success = R::InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad.start.focusOnEnter = false;
+    EXPECT_EQ(ValidateScenario(bad, rows), "");
+
+    Row plain = rows[0];
+    plain.start.focusOnEnter = true;
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
 TEST(DcTestDungeonRegistryTest, MimironScenarioRow)
 {
     namespace R = DcTestDungeonRegistry;
