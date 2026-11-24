@@ -15,7 +15,7 @@
 #include "ObjectGuid.h"
 #include "TestRun/DcRosterPool.h"
 
-// `.dc test roster create|gear|respec|list`: builds, re-gears and re-specs roster pools
+// `.dc test roster create|gear|respec|professions|list`: builds, re-gears and re-specs roster pools
 // (DcRosterPool) and hands a run its pool's record. One job at a time, ticked from the world
 // tick, one factory pass per tick through DcProvisionBudget.
 //
@@ -37,6 +37,7 @@ public:
     // Death knights only: off Ebon Hold, then the talents and glyphs of their recorded spec
     // learned again. List shows each one's result once the job ends.
     bool Respec(std::string const& pool, std::string* msg);
+    bool Professions(std::string const& pool, std::string* msg);
     std::vector<std::string> List(std::string const& pool) const;
 
     enum class LoadResult : uint8
@@ -65,7 +66,7 @@ private:
     struct LastJob
     {
         std::string outcome;
-        std::vector<std::string> members;  // one line per member, respec only
+        std::vector<std::string> members;  // one line per member, respec and professions only
     };
 
     std::unique_ptr<Job> _job;

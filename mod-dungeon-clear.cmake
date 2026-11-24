@@ -159,6 +159,7 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestRosterPool.cpp"
             "${MOD_PATH}/t/TestRosterPick.cpp"
             "${MOD_PATH}/t/TestRosterGear.cpp"
+            "${MOD_PATH}/t/TestRosterProfessions.cpp"
             "${MOD_PATH}/t/TestTestGearTiers.cpp"
             "${MOD_PATH}/t/TestTestRunRecord.cpp"
             "${MOD_PATH}/t/TestTestRunSelect.cpp"

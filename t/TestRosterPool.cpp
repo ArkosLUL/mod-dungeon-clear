@@ -372,6 +372,32 @@ TEST(DcRosterPool, RespecTakesGearedDeathKnightsOnly)
     EXPECT_TRUE(none.work.empty());
 }
 
+TEST(DcRosterPool, ProfessionsTakeEveryGearedMember)
+{
+    Record rec;
+    rec.pool = "uld";
+    rec.members.push_back(Member(0, 2, "prot pve", 11));
+    rec.members.push_back(Member(1, 6, "blood pve", 3, false));
+    rec.members.push_back(Member(2, 5, "disc pve", 4));
+    rec.members.back().guid = 0;
+    rec.members.push_back(Member(3, 6, "frost pve", 1));
+    WorkPlan const plan = PlanProfessions(rec);
+    ASSERT_TRUE(plan.ok);
+    ASSERT_EQ(plan.work.size(), 2u);
+    EXPECT_EQ(plan.work[0].index, 0u);
+    EXPECT_EQ(plan.work[1].index, 3u);
+    for (Work const& w : plan.work)
+    {
+        EXPECT_FALSE(w.needsCharacter);
+        EXPECT_FALSE(w.fullRoll);
+    }
+
+    Record empty;
+    WorkPlan const none = PlanProfessions(empty);
+    EXPECT_TRUE(none.ok);
+    EXPECT_TRUE(none.work.empty());
+}
+
 TEST(DcRosterPool, DeathKnightsLeaveEbonHoldBeforeTheirTalents)
 {
     Placement const fresh = PlanPlacement(kDeathKnightClass, kEbonHoldMap, kEbonHoldMap);

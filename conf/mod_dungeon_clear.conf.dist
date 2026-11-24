@@ -1806,9 +1806,11 @@ DungeonClear.TestRun.DriverAccount = "dcdriver"
 #        template's average item level; `.dc test roster gear <pool> <ilvl>`
 #        re-gears them; `.dc test roster respec <pool>` moves the pool's
 #        death knights off Ebon Hold, binds them in their capital and learns
-#        their talents again; `.dc test start <dungeon> roster=<pool>` (and
-#        `.dc test plan start ... roster=<pool>`) fields the row's comp from
-#        them.
+#        their talents again; `.dc test roster professions <pool>` gives every
+#        member all primary professions at the realm's top skill, with their
+#        perks, then redoes enchants and gems; `.dc test start <dungeon>
+#        roster=<pool>` (and `.dc test plan start ... roster=<pool>`) fields
+#        the row's comp from them.
 #
 #        Default: "" (the worldserver's working directory)
 #

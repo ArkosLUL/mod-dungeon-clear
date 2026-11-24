@@ -157,6 +157,7 @@ namespace DcRosterPool
     WorkPlan PlanGear(Record const& rec);
     // Respec: every geared death knight. Not an error when the pool has none.
     WorkPlan PlanRespec(Record const& rec);
+    WorkPlan PlanProfessions(Record const& rec);
 
     // Where a job puts a member before touching its talents. On Ebon Hold the core grants a
     // death knight only its level-55 points plus quest rewards, and at every login there it
