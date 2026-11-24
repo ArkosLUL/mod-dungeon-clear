@@ -16,6 +16,7 @@
 #include "DBCStores.h"
 #include "Chat.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Guild.h"
@@ -299,6 +300,9 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _preDataApplied = false;
     _useObjects = row.useObjects;
     _objectsUsed = false;
+    _preState = row.preState;
+    _focusHome = row.focusHome;
+    _preStateApplied = false;
     _pullTracker = DcTestRepull::Tracker{};
     _pullTracker.firstStartMs = row.firstPullAfterS * 1000;
     _pullTracker.engageAfterGossip = row.start.engageAfterGossip;
@@ -1683,6 +1687,81 @@ void DcTestRunJob::TickStarting()
     }
     _preDataApplied = true;
 
+    // Boss states only an earlier pull leaves, then one evade of the focus so its Reset() reads them:
+    // its first Reset() ran when the instance loaded.
+    if (!_preStateApplied && !_preState.empty())
+    {
+        if (!instance)
+        {
+            FailSetup("scenario '" + _dungeonToken + "' sets boss states, but map " + std::to_string(_mapId) +
+                      " has no instance script");
+            return;
+        }
+        Map* map = tank->FindMap();
+        std::vector<Creature*> focus;
+        if (map && map->GetId() == _mapId)
+            for (auto const& kv : map->GetCreatureBySpawnIdStore())
+            {
+                Creature* c = kv.second;
+                if (c && c->IsInWorld() && c->IsAlive() && c->IsAIEnabled && c->AI() &&
+                    std::find(_focus.begin(), _focus.end(), c->GetEntry()) != _focus.end())
+                    focus.push_back(c);
+            }
+        if (focus.empty())
+        {
+            if (_stageMs >= START_TIMEOUT_MS)
+                FailSetup("scenario '" + _dungeonToken + "' resets its focus after preState, but no living focus "
+                          "creature is on map " + std::to_string(_mapId));
+            return;
+        }
+
+        uint32 primed = 0;
+        std::string states;
+        for (DcTestDungeonRegistry::BossStateWrite const& w : _preState)
+        {
+            if (w.bossId >= instance->GetEncounterCount())
+            {
+                FailSetup("scenario '" + _dungeonToken + "': preState boss id " + std::to_string(w.bossId) +
+                          " is out of range (the instance script has " +
+                          std::to_string(instance->GetEncounterCount()) + " bosses)");
+                return;
+            }
+            EncounterState const state = static_cast<EncounterState>(w.state);
+            if (instance->GetBossState(w.bossId) == TO_BE_DECIDED)
+            {
+                instance->SetBossState(w.bossId, NOT_STARTED);
+                ++primed;
+            }
+            if (instance->GetBossState(w.bossId) != state)
+                instance->SetBossState(w.bossId, state);
+            if (instance->GetBossState(w.bossId) != state)
+            {
+                FailSetup("scenario '" + _dungeonToken + "': the instance script refused " +
+                          InstanceScript::GetBossStateName(state) + " for boss id " + std::to_string(w.bossId) +
+                          " (state " + InstanceScript::GetBossStateName(instance->GetBossState(w.bossId)) + ")");
+                return;
+            }
+            states += (states.empty() ? "boss " : ", boss ") + std::to_string(w.bossId) + " " +
+                      InstanceScript::GetBossStateName(state);
+        }
+
+        for (Creature* c : focus)
+        {
+            if (_focusHome.IsSet())
+            {
+                c->SetHomePosition(_focusHome.x, _focusHome.y, _focusHome.z, _focusHome.o);
+                c->NearTeleportTo(_focusHome.x, _focusHome.y, _focusHome.z, _focusHome.o);
+            }
+            c->AI()->EnterEvadeMode();
+        }
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} preState: {} ({} moved off TO_BE_DECIDED first); {} focus "
+                 "creature(s) reset{}", _record.runId, states, primed, focus.size(),
+                 _focusHome.IsSet() ? Acore::StringFormat(" at their new home ({:.1f}, {:.1f}, {:.1f})", _focusHome.x,
+                                                          _focusHome.y, _focusHome.z)
+                                    : std::string());
+    }
+    _preStateApplied = true;
+
     // The boss roster needs a tick or two to populate after the teleport;
     // retry inside the stage timeout.
     std::vector<DungeonBossInfo> const bosses =
@@ -1820,14 +1899,18 @@ void DcTestRunJob::TickStarting()
             DcRun::Of(ctx).externalWipeRecovery = true;
             HoldDc(tank, "test run: preparing pull 1");
             LOG_INFO("playerbots.dungeonclear",
-                     "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}{}{}, DC held through each pull",
+                     "TESTRUN {} re-pulls in place: up to {} pull(s), start {}{}{}{}{}, DC held through each pull",
                      _record.runId, _pullCap, DcTestDungeonRegistry::StartStepName(_start),
                      _start.IsGossip() ? " (NPC " + GossipNpcList() + ")" : std::string(),
                      _pullTracker.firstStartMs
                          ? ", first pull after " + std::to_string(_pullTracker.firstStartMs / 1000) + "s"
                          : std::string(),
                      _pullTracker.engageAfterGossip ? ", focus engaged on the tank once attackable"
-                                                    : "");
+                                                    : "",
+                     !_start.seated              ? ""
+                     : _start.staging.IsSet() ? " once every member is seated, their vehicles moved to the staging "
+                                                "line first"
+                                              : " once every member is seated");
         }
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
             _lastMask = inst->GetCompletedEncounterMask();

@@ -470,6 +470,9 @@ private:
     bool _preDataApplied = false;
     std::vector<uint32> _useObjects;
     bool _objectsUsed = false;  // the once-per-run object use has run
+    std::vector<DcTestDungeonRegistry::BossStateWrite> _preState;
+    DcTestDungeonRegistry::StartPoint _focusHome;
+    bool _preStateApplied = false;
     DcTestRepull::Tracker _pullTracker;
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
@@ -491,6 +494,9 @@ private:
     std::string GossipNpcList() const;
     void LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus, DcTestRepull::StartHold const& hold) const;
     std::string MembersNotReady() const;
+    // every member is in world and sits in a vehicle
+    bool AllSeated() const;
+    std::string MembersNotSeated() const;
     std::string DescribeGossipNpc(Player* anchor) const;
     // the tank if it stands in the run's instance, else any member that does
     Player* AnchorInInstance() const;
@@ -512,6 +518,9 @@ private:
     bool RunGossipStart(Player* leader, std::string* why);
     // sends every member to the start's point; false (with why) while one can't be moved
     bool RunTeleportStart(std::string* why);
+    // moves every vehicle a member rides onto the start's staging line, its riders with it; false (with
+    // why) while a member is on foot or the move left one behind. True at once without a line.
+    bool StageVehicles(std::string* why);
     // `user` uses the first of `entries` on the map, the row's once-per-run use or an object start;
     // false (with why) until it ran, retried next step
     bool UseObjects(Player* user, std::vector<uint32> const& entries, std::string* why);

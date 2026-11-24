@@ -6022,6 +6022,17 @@ namespace DcUlduar
 
     constexpr uint32 BOSS_VEZAX = 11;
     constexpr uint32 NPC_VEZAX  = 33271;
+
+    // Flame Leviathan never reads IN_PROGRESS: his first engage sets SPECIAL for good, and every
+    // Reset() under SPECIAL makes him attackable and lays out a fresh, usable vehicle set at x 119.8
+    constexpr uint32 BOSS_LEVIATHAN      = 0;
+    constexpr uint32 NPC_FLAME_LEVIATHAN = 33113;
+    // the gauntlet a raid clears driving in, and the arena trash around his home; a generator spawns
+    // a Steelforged Defender on anything within 80yd every 4s
+    constexpr uint32 NPC_STEELFORGED_DEFENDER      = 33236;
+    constexpr uint32 NPC_ULDUAR_COLOSSUS           = 33237;
+    constexpr uint32 NPC_ULDUAR_GAUNTLET_GENERATOR = 33571;
+    constexpr uint32 NPC_RUNEFORGED_SENTRY         = 34234;
 }
 
 // --- roster patches (one appender per dungeon that corrects the boss list) -

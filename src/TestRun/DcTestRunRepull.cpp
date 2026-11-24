@@ -60,6 +60,8 @@ namespace
     // a held gossip start names the gossip NPCs this close to the raid
     constexpr float kGossipScanRange = 50.0f;
     constexpr std::size_t kMaxNamedInHold = 5;
+    // how much farther off its vehicle a rider may stand after the vehicle's move
+    constexpr float kCarryToleranceYd = 5.0f;
 
     std::string JoinEntries(std::vector<uint32> const& entries)
     {
@@ -172,6 +174,8 @@ void DcTestRunJob::LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus
         add(DescribeGossipNpc(anchor));
     if (hold.preStep)
         add("the once-per-run object use has not run: " + _lastPreStepWhy);
+    if (hold.seated)
+        add("members not in a vehicle: " + MembersNotSeated());
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: start held {}s past the settle: {}", _record.runId,
              _pullTracker.pulls + 1, _pullCap, _pullTracker.SettledForMs() / 1000, why);
 }
@@ -320,7 +324,43 @@ DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) con
     }
     s.refreshPending = !_refreshQueue.empty();
     s.preStepPending = !_useObjects.empty() && !_objectsUsed;
+    s.seatedReady = !_start.seated || AllSeated();
     return s;
+}
+
+bool DcTestRunJob::AllSeated() const
+{
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || !bot->GetVehicle())
+            return false;
+    }
+    return !_slots.empty();
+}
+
+std::string DcTestRunJob::MembersNotSeated() const
+{
+    std::string out;
+    std::size_t named = 0;
+    std::size_t unnamed = 0;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (bot && bot->IsInWorld() && bot->GetVehicle())
+            continue;
+        if (named == kMaxNamedInHold)
+        {
+            ++unnamed;
+            continue;
+        }
+        ++named;
+        out += (out.empty() ? "" : ", ") +
+               (bot ? bot->GetName() : (slot.rosterName.empty() ? slot.guid.ToString() : slot.rosterName));
+    }
+    if (unnamed)
+        out += Acore::StringFormat(" and {} more", unnamed);
+    return out.empty() ? std::string("none found") : out;
 }
 
 void DcTestRunJob::HoldDc(Player* tank, std::string const& why)
@@ -377,6 +417,78 @@ bool DcTestRunJob::RunTeleportStart(std::string* why)
             bot->TeleportTo(_mapId, p.x, p.y, p.z, p.o);
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} start: {} member(s) sent to ({:.1f}, {:.1f}, {:.1f})",
              _record.runId, _slots.size(), p.x, p.y, p.z);
+    return true;
+}
+
+bool DcTestRunJob::StageVehicles(std::string* why)
+{
+    DcTestDungeonRegistry::StagingLine const& line = _start.staging;
+    if (!line.IsSet())
+        return true;
+
+    struct Rider
+    {
+        ObjectGuid guid;
+        Creature* vehicle;
+        float offset;
+    };
+    std::vector<Creature*> vehicles;
+    std::vector<Rider> riders;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+        {
+            *why = "a member is not ready to be moved";
+            return false;
+        }
+        Unit* root = bot->GetVehicleBase();
+        while (root && root->GetVehicleBase())
+            root = root->GetVehicleBase();
+        Creature* vehicle = root ? root->ToCreature() : nullptr;
+        if (!vehicle)
+        {
+            *why = bot->GetName() + " sits in no creature's vehicle";
+            return false;
+        }
+        if (std::find(vehicles.begin(), vehicles.end(), vehicle) == vehicles.end())
+            vehicles.push_back(vehicle);
+        riders.push_back({bot->GetGUID(), vehicle, bot->GetExactDist2d(vehicle)});
+    }
+
+    DcTestRepull::Spot const from{line.from.x, line.from.y, line.from.z, line.from.o};
+    DcTestRepull::Spot const to{line.to.x, line.to.y, line.to.z, line.to.o};
+    std::vector<DcTestRepull::Spot> at;
+    for (Creature* vehicle : vehicles)
+        at.push_back({vehicle->GetPositionX(), vehicle->GetPositionY(), vehicle->GetPositionZ(),
+                      vehicle->GetOrientation()});
+    std::vector<DcTestRepull::Spot> const slots = DcTestRepull::LineSlots(from, to, vehicles.size());
+    std::vector<std::size_t> const rank = DcTestRepull::LineRanks(from, to, at);
+    // move the vehicle, never the rider: a player's teleport takes him out of his seat
+    for (std::size_t i = 0; i < vehicles.size(); ++i)
+    {
+        DcTestRepull::Spot const& s = slots[rank[i]];
+        vehicles[i]->NearTeleportTo(s.x, s.y, s.z, s.o);
+    }
+
+    float worst = 0.f;
+    for (Rider const& r : riders)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(r.guid);
+        float const drift = bot ? bot->GetExactDist2d(r.vehicle) - r.offset : 0.f;
+        if (!bot || drift > kCarryToleranceYd)
+        {
+            std::string const who = bot ? bot->GetName() : r.guid.ToString();
+            *why = Acore::StringFormat("{} was not carried with vehicle {} {}: {:.1f}yd off it", who,
+                                       r.vehicle->GetEntry(), r.vehicle->GetName(), drift + r.offset);
+            return false;
+        }
+        worst = std::max(worst, drift);
+    }
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} start: {} vehicle(s) carrying {} member(s) moved onto the staging line ({:.1f}, {:.1f}) to "
+             "({:.1f}, {:.1f}), riders within {:.1f}yd of their seats",
+             _record.runId, vehicles.size(), riders.size(), from.x, from.y, to.x, to.y, worst);
     return true;
 }
 
@@ -580,9 +692,11 @@ void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
         // load at full health (lands async). Hunters only: other classes' saved
         // pets (a Master of Ghouls ghoul, a demon) come back through their own
         // spells, and a load that fails here builds a pet of entry 0, which
-        // crashes the core naming it.
+        // crashes the core naming it. Never while seated: boarding put the pet
+        // away until the hunter leaves the vehicle, and one loaded now stands on
+        // foot beside it.
         PetStable const* stable = bot->GetPetStable();
-        if (bot->getClass() == CLASS_HUNTER && stable &&
+        if (bot->getClass() == CLASS_HUNTER && !bot->GetVehicle() && stable &&
             (stable->CurrentPet || !stable->UnslottedPets.empty()))
             bot->SummonPet(0, bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ(),
                            bot->GetOrientation(), SUMMON_PET, 0ms, 100);
@@ -791,7 +905,7 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             bool const started = _start.IsGossip()     ? RunGossipStart(tank, &why)
                                  : _start.IsTeleport() ? RunTeleportStart(&why)
                                  : _start.IsObject()   ? UseObjects(tank, _start.objectEntries, &why)
-                                                       : EngageFocus(tank, &why) != nullptr;
+                                                       : StageVehicles(&why) && EngageFocus(tank, &why) != nullptr;
             if (!started)
             {
                 if (why != _lastStartWhy)
