@@ -790,6 +790,102 @@ TEST(DcTestRepullTest, EveryPullAfterAWipeWaitsForTheRidersAgain)
     EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
 }
 
+TEST(DcTestRepullTest, RidersOnFootAreSentToBoardOncePerPrepare)
+{
+    Tracker t;
+    Sample s = Ready();
+    s.seatedReady = false;
+
+    Sample landing = s;
+    landing.allReady = false;
+    EXPECT_FALSE(t.BoardDue(landing));
+    EXPECT_TRUE(t.BoardDue(s));
+    ASSERT_EQ(StepAggro(t, s), Action::Refresh);
+    EXPECT_TRUE(t.BoardDue(s));
+    t.MarkBoardSent();
+    EXPECT_FALSE(t.BoardDue(s));
+    EXPECT_EQ(StepUntil(t, s, kSettleMs * 2), Action::None);
+    EXPECT_FALSE(t.BoardDue(s));
+
+    EXPECT_FALSE(Tracker{}.BoardDue(Ready()));
+}
+
+TEST(DcTestRepullTest, EveryReviveSendsTheRidersToBoardAgain)
+{
+    Sample onFoot = Ready();
+    onFoot.seatedReady = false;
+
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, onFoot), Action::Refresh);
+    t.MarkBoardSent();
+    Sample dying = onFoot;
+    dying.anyDead = true;
+    dying.allReady = false;
+    ASSERT_EQ(StepAggro(t, dying), Action::Revive);
+    EXPECT_FALSE(t.BoardDue(dying));
+    EXPECT_TRUE(t.BoardDue(onFoot));
+
+    Tracker w;
+    ASSERT_EQ(StepAggro(w, onFoot), Action::Refresh);
+    w.MarkBoardSent();
+    for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
+        ASSERT_EQ(StepAggro(w, Ready()), Action::None);
+    ASSERT_EQ(StepAggro(w, Ready()), Action::Start);
+    w.PullStarted();
+    EXPECT_FALSE(w.BoardDue(onFoot));
+    Sample dead = Fighting();
+    dead.anyAlive = false;
+    dead.anyDead = true;
+    ASSERT_EQ(StepUntil(w, dead, kWipeGrace * 2), Action::Wipe);
+    EXPECT_FALSE(w.BoardDue(onFoot));
+    Sample quiet = dead;
+    quiet.encounterInProgress = false;
+    quiet.focus.inCombat = false;
+    ASSERT_EQ(StepAggro(w, quiet), Action::Revive);
+    EXPECT_TRUE(w.BoardDue(onFoot));
+}
+
+TEST(DcTestRepullTest, VehiclesSeenAreTalliedByEntry)
+{
+    using DcTestRepull::DescribeVehiclesSeen;
+    using DcTestRepull::VehicleSeen;
+    EXPECT_EQ(DescribeVehiclesSeen({}), "none");
+
+    auto const hull = [](std::uint32_t entry, float distance, bool inSight)
+    {
+        VehicleSeen v;
+        v.entry = entry;
+        v.distance = distance;
+        v.spellClick = true;
+        v.freeSeats = 2;
+        v.inSight = inSight;
+        return v;
+    };
+    EXPECT_EQ(DescribeVehiclesSeen({hull(33109, 66.0f, false), hull(33062, 56.1f, true), hull(33060, 66.4f, false),
+                                    hull(33062, 55.2f, true)}),
+              "33060 x1 (click 1, empty 1, in sight 0), "
+              "33062 x2 (click 2, empty 2, in sight 2, nearest boardable 55.2yd), "
+              "33109 x1 (click 1, empty 1, in sight 0)");
+
+    VehicleSeen taken = hull(33060, 10.0f, true);
+    taken.inUse = true;
+    VehicleSeen locked = hull(33060, 12.0f, true);
+    locked.spellClick = false;
+    VehicleSeen full = hull(33060, 14.0f, true);
+    full.freeSeats = 0;
+    VehicleSeen hidden = hull(33060, 20.0f, false);
+    VehicleSeen open = hull(33060, 30.0f, true);
+    EXPECT_EQ(DescribeVehiclesSeen({taken, locked, full, hidden, open}),
+              "33060 x5 (click 4, empty 3, in sight 4, nearest boardable 30.0yd)");
+}
+
+TEST(DcTestRepullTest, RidersAreCountedByWhatTheySitIn)
+{
+    using DcTestRepull::CountEntries;
+    EXPECT_EQ(CountEntries({}), "none");
+    EXPECT_EQ(CountEntries({33109, 33060, 33109, 33067}), "33060 x1, 33067 x1, 33109 x2");
+}
+
 TEST(DcTestRepullTest, LineSlotsSpreadEvenlyFromEndToEnd)
 {
     using DcTestRepull::LineSlots;

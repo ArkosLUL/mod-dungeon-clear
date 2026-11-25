@@ -165,6 +165,7 @@ namespace DcTestDungeonRegistry
                        DcUlduar::NPC_RUNEFORGED_SENTRY, DcUlduar::NPC_ULDUAR_GAUNTLET_GENERATOR } };
             row.preState = { BossStateTo(DcUlduar::BOSS_LEVIATHAN, kEncounterSpecial) };
             row.focusHome = StartPoint{322.39f, -14.5f, 409.8f, 3.14f};
+            row.start.boardAt = StartPoint{108.0f, -37.0f, 409.8f, 0.0f};
             return row;
         }
 
@@ -743,9 +744,10 @@ namespace DcTestDungeonRegistry
                 row.start.IsObject() || !row.start.objectEntries.empty() || row.start.focusOnEnter)
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
                        "on a row that is not a scenario (no scenarioOf)";
-            if (row.start.seated || row.start.staging.IsSet() || !row.preState.empty() || row.focusHome.IsSet())
-                return "seated start/staging line/preState/focus home set on a row that is not a scenario "
-                       "(no scenarioOf)";
+            if (row.start.seated || row.start.staging.IsSet() || row.start.boardAt.IsSet() || !row.preState.empty() ||
+                row.focusHome.IsSet())
+                return "seated start/staging line/board point/preState/focus home set on a row that is not a "
+                       "scenario (no scenarioOf)";
             return "";
         }
 
@@ -870,6 +872,13 @@ namespace DcTestDungeonRegistry
                 return "a staging line needs both ends";
             if (std::hypot(line.to.x - line.from.x, line.to.y - line.from.y) < 1.0f)
                 return "a staging line's ends are the same point";
+        }
+        if (row.start.boardAt.IsSet())
+        {
+            if (!row.start.seated)
+                return "a board point needs the seated start: it sends the members on foot to the vehicles";
+            if (std::hypot(row.start.boardAt.x - row.x, row.start.boardAt.y - row.y) < 1.0f)
+                return "a board point at the drop moves nobody";
         }
 
         if ((row.start.IsTeleport() || row.start.IsObject() || !row.start.engageEntries.empty() ||

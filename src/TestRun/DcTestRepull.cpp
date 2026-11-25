@@ -6,6 +6,8 @@
 #include "TestRun/DcTestRepull.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <map>
 
 namespace DcTestRepull
 {
@@ -69,6 +71,7 @@ namespace DcTestRepull
         overMs = 0;
         enterAided = false;
         enterAidedAtMs = 0;
+        boardSent = false;
     }
 
     void Tracker::PullStarted(bool fighting)
@@ -112,6 +115,7 @@ namespace DcTestRepull
                     revivedAtMs = phaseMs;
                     refreshed = false;
                     refreshing = false;
+                    boardSent = false;
                     return Action::Revive;
                 }
                 if (!s.allReady)
@@ -184,6 +188,11 @@ namespace DcTestRepull
         return s.focus.alive && !s.focus.attackable && !s.focus.inCombat ? EnterAid::Nudge : EnterAid::None;
     }
 
+    bool Tracker::BoardDue(Sample const& s) const
+    {
+        return phase == Phase::Prepare && !boardSent && s.allReady && !s.seatedReady;
+    }
+
     void Tracker::EnterAidGiven()
     {
         enterAided = true;
@@ -244,6 +253,62 @@ namespace DcTestRepull
         for (std::size_t slot = 0; slot < order.size(); ++slot)
             rank[order[slot]] = slot;
         return rank;
+    }
+
+    std::string DescribeVehiclesSeen(std::vector<VehicleSeen> const& seen)
+    {
+        struct Tally
+        {
+            std::uint32_t count = 0;
+            std::uint32_t click = 0;
+            std::uint32_t empty = 0;
+            std::uint32_t sight = 0;
+            float nearest = -1.f;
+        };
+        std::map<std::uint32_t, Tally> byEntry;
+        for (VehicleSeen const& v : seen)
+        {
+            Tally& t = byEntry[v.entry];
+            bool const empty = !v.inUse && v.freeSeats > 0;
+            ++t.count;
+            t.click += v.spellClick ? 1 : 0;
+            t.empty += empty ? 1 : 0;
+            t.sight += v.inSight ? 1 : 0;
+            if (v.spellClick && empty && v.inSight && (t.nearest < 0.f || v.distance < t.nearest))
+                t.nearest = v.distance;
+        }
+        if (byEntry.empty())
+            return "none";
+
+        std::string out;
+        for (auto const& [entry, t] : byEntry)
+        {
+            out += (out.empty() ? "" : ", ") + std::to_string(entry) + " x" + std::to_string(t.count) + " (click " +
+                   std::to_string(t.click) + ", empty " + std::to_string(t.empty) + ", in sight " +
+                   std::to_string(t.sight);
+            if (t.nearest >= 0.f)
+            {
+                char buf[32];
+                std::snprintf(buf, sizeof(buf), "%.1f", static_cast<double>(t.nearest));
+                out += std::string(", nearest boardable ") + buf + "yd";
+            }
+            out += ")";
+        }
+        return out;
+    }
+
+    std::string CountEntries(std::vector<std::uint32_t> const& entries)
+    {
+        std::map<std::uint32_t, std::uint32_t> counts;
+        for (std::uint32_t entry : entries)
+            ++counts[entry];
+        if (counts.empty())
+            return "none";
+
+        std::string out;
+        for (auto const& [entry, n] : counts)
+            out += (out.empty() ? "" : ", ") + std::to_string(entry) + " x" + std::to_string(n);
+        return out;
     }
 
     bool ReportGate::Pass(bool due, std::uint32_t dtMs, std::uint32_t periodMs)

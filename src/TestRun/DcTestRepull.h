@@ -176,6 +176,8 @@ namespace DcTestRepull
         bool enterAided = false;
         std::uint32_t enterAidedAtMs = 0;
 
+        bool boardSent = false;
+
         Action Step(Sample const& s, std::uint32_t dtMs, std::uint32_t cap, bool gossipStart,
                     std::uint32_t wipeGraceMs);
 
@@ -183,6 +185,9 @@ namespace DcTestRepull
         void StartRefused();
         std::uint32_t StartRetryInMs() const;
         void FocusEngaged() { focusEngaged = true; }
+
+        bool BoardDue(Sample const& s) const;
+        void MarkBoardSent() { boardSent = true; }
 
         EnterAid EnterAidDue(Sample const& s) const;
         void EnterAidGiven();
@@ -212,6 +217,20 @@ namespace DcTestRepull
     // the slot each of `at` takes on the line: ranked by how far along from->to it stands, so the
     // line keeps the order they already had; a tie keeps their order in `at`
     std::vector<std::size_t> LineRanks(Spot const& from, Spot const& to, std::vector<Spot> const& at);
+
+    struct VehicleSeen
+    {
+        std::uint32_t entry = 0;
+        float distance = 0.f;
+        bool spellClick = false;
+        bool inUse = false;
+        std::uint32_t freeSeats = 0;
+        bool inSight = false;
+    };
+
+    std::string DescribeVehiclesSeen(std::vector<VehicleSeen> const& seen);
+
+    std::string CountEntries(std::vector<std::uint32_t> const& entries);
 
     // lets a due report through, then nothing for periodMs, due or not
     struct ReportGate

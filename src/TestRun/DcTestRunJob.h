@@ -482,6 +482,8 @@ private:
     std::string _lastEngageWhy;  // the same for the engage after a gossip start, per pull
     std::string _lastPreStepWhy;
     DcTestRepull::ReportGate _startHeldGate;
+    uint32 _sightPull = 0;
+    std::size_t _sightOnFoot = 0;
     std::deque<ObjectGuid> _refreshQueue;  // members the open refresh has yet to reach
     DcTestRepull::RefreshTally _refreshTally;
     uint64 _refreshStartMs = 0;  // steady-clock ms the open refresh was queued
@@ -499,6 +501,9 @@ private:
     // every member is in world and sits in a vehicle
     bool AllSeated() const;
     std::string MembersNotSeated() const;
+    std::string MembersRiding() const;
+    uint32 SendToBoardPoint();
+    void LogOnFootSight();
     std::string DescribeGossipNpc(Player* anchor) const;
     // the tank if it stands in the run's instance, else any member that does
     Player* AnchorInInstance() const;
