@@ -307,6 +307,8 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _pullTracker.firstStartMs = row.firstPullAfterS * 1000;
     _pullTracker.engageAfterGossip = row.start.engageAfterGossip;
     _pullTracker.focusOnEnter = row.start.focusOnEnter;
+    _sightPull = 0;
+    _sightOnFoot = 0;
 
     _record = DcTestRunRecord::Record{};
     if (_isScenario)
@@ -1912,8 +1914,12 @@ void DcTestRunJob::TickStarting()
                                                : "");
         }
         if (_repull && _start.seated)
-            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} every pull starts once every member sits in a vehicle{}",
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} every pull starts once every member sits in a vehicle{}{}",
                      _record.runId,
+                     _start.boardAt.IsSet()
+                         ? Acore::StringFormat(", members on foot first sent to board at ({:.1f}, {:.1f})",
+                                               _start.boardAt.x, _start.boardAt.y)
+                         : std::string(),
                      _start.staging.IsSet()
                          ? Acore::StringFormat(", their vehicles then moved onto the line ({:.1f}, {:.1f}) to "
                                                "({:.1f}, {:.1f})",

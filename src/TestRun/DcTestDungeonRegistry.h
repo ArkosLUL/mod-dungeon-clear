@@ -171,6 +171,7 @@ namespace DcTestDungeonRegistry
         // aggro only, needs `seated`: each vehicle carrying a member is teleported onto the line
         // before the engage, in the order the vehicles stand along it
         StagingLine staging{};
+        StartPoint boardAt{};
         // teleport only
         StartPoint point{};
         // object only: GameObject entries, so an object that differs per difficulty lists each
@@ -463,8 +464,9 @@ namespace DcTestDungeonRegistry
     // repeat and only it names any; preData writes no data twice; preState sets
     // no boss twice, none preDone sets, and neither DONE nor TO_BE_DECIDED; a
     // focus home needs preState; preState, a seated start and a staging line
-    // only on a row that re-pulls, the last two only on an aggro start, and a
-    // staging line needs the seated wait and two distinct ends; on any row,
+    // only on a row that re-pulls, the last two only on an aggro start, a
+    // staging line needs the seated wait and two distinct ends, and a board
+    // point needs the seated wait and stands off the drop; on any row,
     // each comp fits its size and no size has two.
     // `rosterEntries`, when given, is the parent map's roster, and every focus
     // entry must be on it, or at least one when the start summons the focus —

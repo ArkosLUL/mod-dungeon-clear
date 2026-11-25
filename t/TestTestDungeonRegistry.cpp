@@ -1680,9 +1680,15 @@ TEST(DcTestDungeonRegistryTest, FlameLeviathanScenarioRow)
         EXPECT_GE(std::hypot(fl->x - x, fl->y - y), 30.0f) << x << ", " << y;
     for (auto const& [x, y] : {std::pair{79.4f, -80.6f}, std::pair{77.4f, 9.8f}})
         EXPECT_GT(std::hypot(fl->x - x, fl->y - y), 80.0f) << x << ", " << y;
-    // within boarding reach of the far ends of the vehicle line
-    EXPECT_LT(std::hypot(fl->x - 119.8f, fl->y - 38.37f), 200.0f);
-    EXPECT_LT(std::hypot(fl->x - 119.8f, fl->y + 112.37f), 200.0f);
+
+    R::StartPoint const& board = fl->start.boardAt;
+    ASSERT_TRUE(board.IsSet());
+    EXPECT_LT(board.x, 119.8f);
+    EXPECT_LT(119.8f - board.x, 15.0f);
+    EXPECT_NEAR(board.y, (38.37f - 112.37f) / 2.0f, 0.01f);
+    EXPECT_NEAR(board.z, 409.8f, 0.5f);
+    EXPECT_LT(std::hypot(board.x - 119.8f, board.y - 38.37f), 200.0f);
+    EXPECT_LT(std::hypot(board.x - 119.8f, board.y + 112.37f), 200.0f);
 
     std::vector<std::uint32_t> const roster = {33113, 33118, 33186, 33293};
     EXPECT_EQ(ValidateScenario(*fl, All(), &roster), "");
@@ -1699,6 +1705,39 @@ TEST(DcTestDungeonRegistryTest, FlameLeviathanScenarioRow)
         EXPECT_TRUE(c->needs.empty());
         EXPECT_TRUE(c->mainTank.empty());
     }
+}
+
+TEST(DcTestDungeonRegistryTest, ABoardPointIsValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+    R::StartPoint const north{-10880.0f, -1700.0f, 90.5f, 0.0f};
+    R::StartPoint const south{-10880.0f, -1800.0f, 90.5f, 0.0f};
+    R::StartPoint const board{-10870.0f, -1750.0f, 90.5f, 0.0f};
+
+    Row r = BossRow();
+    r.start = R::StagedVehicleStart(north, south);
+    r.start.boardAt = board;
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    r.start.staging = R::StagingLine{};
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    Row bad = BossRow();
+    bad.start = R::AggroStart();
+    bad.start.boardAt = board;
+    EXPECT_NE(ValidateScenario(bad, rows).find("seated"), std::string::npos);
+    bad.start.seated = true;
+    bad.start.boardAt = R::StartPoint{bad.x, bad.y, bad.z, 0.0f};
+    EXPECT_NE(ValidateScenario(bad, rows).find("drop"), std::string::npos);
+    bad = BossRow();
+    bad.start = R::TeleportStart(-10890.0f, -1700.0f, 90.5f, 0.0f);
+    bad.start.seated = true;
+    bad.start.boardAt = board;
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+
+    Row plain = rows[0];
+    plain.start.boardAt = board;
+    EXPECT_NE(ValidateScenario(plain, rows), "");
 }
 
 TEST(DcTestDungeonRegistryTest, PreStateAndAFocusHomeAreValidated)
