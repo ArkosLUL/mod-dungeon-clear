@@ -31,6 +31,7 @@
 #include "Player.h"
 #include "SpellAuras.h"
 #include "StringFormat.h"
+#include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -62,6 +63,8 @@ namespace
     constexpr std::size_t kMaxNamedInHold = 5;
     // how much farther off its vehicle a rider may stand after the vehicle's move
     constexpr float kCarryToleranceYd = 5.0f;
+    // keep equal to the range of playerbots' "nearest vehicles far", the only vehicles a bot boards
+    constexpr float kBoardSightRange = 200.0f;
 
     std::string JoinEntries(std::vector<uint32> const& entries)
     {
@@ -78,6 +81,31 @@ namespace
 
     // shared by every run's refresh; world thread only, like every job tick
     DcTestRepull::RefreshPacer g_refreshPacer;
+
+    std::vector<DcTestRepull::VehicleSeen> VehiclesSeenBy(Player* bot)
+    {
+        std::list<Creature*> nearby;
+        Acore::AnyUnitInObjectRangeCheck check(bot, kBoardSightRange);
+        Acore::CreatureListSearcher<Acore::AnyUnitInObjectRangeCheck> searcher(bot, nearby, check);
+        Cell::VisitObjects(bot, searcher, kBoardSightRange);
+
+        std::vector<DcTestRepull::VehicleSeen> seen;
+        for (Creature* c : nearby)
+        {
+            Vehicle* kit = c->GetVehicleKit();
+            if (!kit || c->GetVehicleBase())
+                continue;
+            DcTestRepull::VehicleSeen v;
+            v.entry = c->GetEntry();
+            v.distance = bot->GetExactDist(c);
+            v.spellClick = c->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK);
+            v.inUse = kit->IsVehicleInUse();
+            v.freeSeats = kit->GetAvailableSeatCount();
+            v.inSight = bot->IsWithinLOSInMap(c);
+            seen.push_back(v);
+        }
+        return seen;
+    }
 
     uint64 NowEpochMs()
     {
@@ -175,7 +203,7 @@ void DcTestRunJob::LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus
     if (hold.preStep)
         add("the once-per-run object use has not run: " + _lastPreStepWhy);
     if (hold.seated)
-        add("members not in a vehicle: " + MembersNotSeated());
+        add("members not in a vehicle: " + MembersNotSeated() + "; riding: " + MembersRiding());
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: start held {}s past the settle: {}", _record.runId,
              _pullTracker.pulls + 1, _pullCap, _pullTracker.SettledForMs() / 1000, why);
 }
@@ -361,6 +389,65 @@ std::string DcTestRunJob::MembersNotSeated() const
     if (unnamed)
         out += Acore::StringFormat(" and {} more", unnamed);
     return out.empty() ? std::string("none found") : out;
+}
+
+std::string DcTestRunJob::MembersRiding() const
+{
+    std::vector<uint32> seats;
+    for (Slot const& slot : _slots)
+        if (Player* bot = ObjectAccessor::FindPlayer(slot.guid); bot && bot->IsInWorld())
+            if (Unit* base = bot->GetVehicleBase())
+                seats.push_back(base->GetEntry());
+    return DcTestRepull::CountEntries(seats);
+}
+
+void DcTestRunJob::SendToBoardPoint()
+{
+    DcTestDungeonRegistry::StartPoint const& p = _start.boardAt;
+    uint32 sent = 0;
+    std::string sight;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->GetVehicle() || bot->IsBeingTeleported() ||
+            bot->GetMapId() != _mapId || bot->GetInstanceId() != _destInstanceId)
+            continue;
+        if (sight.empty())
+            sight = Acore::StringFormat("{} at ({:.1f}, {:.1f}) saw {}", bot->GetName(), bot->GetPositionX(),
+                                        bot->GetPositionY(), DcTestRepull::DescribeVehiclesSeen(VehiclesSeenBy(bot)));
+        bot->TeleportTo(_mapId, p.x, p.y, p.z, p.o);
+        ++sent;
+    }
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} pull {}/{}: {} member(s) on foot sent to board at ({:.1f}, {:.1f}, {:.1f}); "
+             "before the move {}",
+             _record.runId, _pullTracker.pulls + 1, _pullCap, sent, p.x, p.y, p.z,
+             sight.empty() ? std::string("nobody was moved") : sight);
+}
+
+void DcTestRunJob::LogOnFootSight()
+{
+    std::vector<Player*> onFoot;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (bot && bot->IsInWorld() && bot->IsAlive() && !bot->GetVehicle() && bot->GetMapId() == _mapId &&
+            bot->GetInstanceId() == _destInstanceId)
+            onFoot.push_back(bot);
+    }
+    uint32 const pull = _pullTracker.pulls + 1;
+    if (pull == _sightPull && onFoot.size() == _sightOnFoot)
+        return;
+    _sightPull = pull;
+    _sightOnFoot = onFoot.size();
+
+    for (Player* bot : onFoot)
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} pull {}/{}: {} on foot at ({:.1f}, {:.1f}, {:.1f}), {}{}, sees within {:.0f}yd: {}",
+                 _record.runId, pull, _pullCap, bot->GetName(), bot->GetPositionX(), bot->GetPositionY(),
+                 bot->GetPositionZ(), PlayerbotAI::IsMelee(bot) ? "melee" : "ranged",
+                 bot->IsInCombat() ? ", in combat" : "", kBoardSightRange,
+                 DcTestRepull::DescribeVehiclesSeen(VehiclesSeenBy(bot)));
 }
 
 void DcTestRunJob::HoldDc(Player* tank, std::string const& why)
@@ -1005,6 +1092,12 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             break;
     }
 
+    if (_start.boardAt.IsSet() && _pullTracker.BoardDue(s))
+    {
+        SendToBoardPoint();
+        _pullTracker.MarkBoardSent();
+    }
+
     if (DcTestRepull::EnterAid const aid = _pullTracker.EnterAidDue(s); aid != DcTestRepull::EnterAid::None)
     {
         GiveEnterAid(aid, anchor);
@@ -1014,5 +1107,9 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
     // a start step that runs but fails has its own "start waits" line
     DcTestRepull::StartHold const hold = _pullTracker.Holds(s, _start.IsGossip());
     if (_startHeldGate.Pass(hold.Any(), dt, DcTestRepull::kStartHeldLogMs))
+    {
         LogStartHeld(anchor, s.focus, hold);
+        if (hold.seated)
+            LogOnFootSight();
+    }
 }

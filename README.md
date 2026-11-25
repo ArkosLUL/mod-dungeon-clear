@@ -193,8 +193,9 @@ instance: after a wipe the raid is revived at the drop point, refreshed
 (`maintenance`, cooldowns, health and mana, pets) and sent in again once the
 boss is back home, until the kill or `pulls=N` pulls (default 3). For a boss
 fought from vehicles (Flame Leviathan) the pull waits until every member sits in
-one, and those vehicles, riders and all, are first moved to a line inside his
-arena. The refresh
+one: members on foot are sent to where the vehicles stand, and once everyone
+rides, those vehicles, riders and all, are moved to a line inside his arena.
+The refresh
 goes one member at a time, spaced so it never holds more than a quarter of the
 world thread from the other raids on the realm, and the raid gets 30 s to rebuff
 after the last member. The run record lists every pull with its start and end
