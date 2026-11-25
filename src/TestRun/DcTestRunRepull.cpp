@@ -601,12 +601,14 @@ std::string DcTestRunJob::DescribeStartBoss(InstanceScript* instance) const
     Creature* const boss = instance->GetCreature(id);
     if (!boss)
         return state + " with no creature registered under it";
+    Unit* const victim = boss->GetVictim();
     Unit* const vehicle = boss->GetVehicleBase();
-    return state + Acore::StringFormat(" ({} {}: alive {}, evading {}, in combat {}, engaged {}, riding {})",
-                                       boss->GetEntry(), boss->GetName(), YesNo(boss->IsAlive()),
-                                       YesNo(boss->IsInEvadeMode()), YesNo(boss->IsInCombat()),
-                                       YesNo(boss->IsEngaged()),
-                                       vehicle ? std::to_string(vehicle->GetEntry()) : std::string("nothing"));
+    return state + Acore::StringFormat(
+                       " ({} {}: alive {}, evading {}, in combat {}, engaged {}, attacking {}, riding {})",
+                       boss->GetEntry(), boss->GetName(), YesNo(boss->IsAlive()), YesNo(boss->IsInEvadeMode()),
+                       YesNo(boss->IsInCombat()), YesNo(boss->IsEngaged()),
+                       victim ? victim->GetName() : std::string("nobody"),
+                       vehicle ? std::to_string(vehicle->GetEntry()) : std::string("nothing"));
 }
 
 bool DcTestRunJob::RunObjectStart(Player* tank, Player* anchor, uint32 mask, std::string* why)
