@@ -1607,10 +1607,12 @@ TEST(DcTestDungeonRegistryTest, MimironScenarioRow)
         ASSERT_NE(c, nullptr) << size;
         EXPECT_EQ(c->tanks, 2u);
         EXPECT_EQ(c->healers, size == 25 ? 4u : 2u);
-        ASSERT_EQ(c->needs.size(), 2u);
+        ASSERT_EQ(c->needs.size(), size == 25 ? 2u : 3u);
         EXPECT_EQ(c->needs[0].classId, 2u);
         EXPECT_EQ(c->needs[0].role, DcRosterPick::Role::Dps);
         EXPECT_EQ(c->needs[1].classId, 3u);
+        if (size == 10)
+            EXPECT_EQ(c->needs[2].classId, 9u);
     }
 }
 

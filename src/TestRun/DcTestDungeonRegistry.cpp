@@ -175,6 +175,13 @@ namespace DcTestDungeonRegistry
                      DcRosterPick::NeedClass(CLASS_HUNTER, 1) };
         }
 
+        std::vector<DcRosterPick::Need> MimironNeeds10()
+        {
+            std::vector<DcRosterPick::Need> needs = MimironNeeds();
+            needs.push_back(DcRosterPick::NeedClass(CLASS_WARLOCK, 1));
+            return needs;
+        }
+
         std::vector<DcRosterPick::Need> AnubarakNeeds()
         {
             return { DcRosterPick::NeedClass(CLASS_HUNTER, 1), DcRosterPick::NeedClass(CLASS_MAGE, 1) };
@@ -615,7 +622,7 @@ namespace DcTestDungeonRegistry
               // hard mode: two paladins for Fire Resistance Aura and, in phase 3, Frost Resistance Aura (a
               // ret plus the tanks' or healers' one at 10), a hunter to slow Bomb Bots. The ret is also a
               // non-tank melee, which is all the Magnetic Core carrier has to be.
-              { Sized(25, 2, 4, MimironNeeds()), Sized(10, 2, 2, MimironNeeds()) } },
+              { Sized(25, 2, 4, MimironNeeds()), Sized(10, 2, 2, MimironNeeds10()) } },
 
             // Ulduar: Vezax. He never aggroes on sight, the harness sets him on the tank. Dropped 15yd
             // north of his spawn, where the camp forms, and 22yd short of the nearest Twilight pack.
