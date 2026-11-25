@@ -42,6 +42,7 @@ namespace DcTestRepull
     // a settled Prepare that still can't start logs why at most this often
     inline constexpr std::uint32_t kStartHeldLogMs = 30 * 1000;
     inline constexpr std::uint32_t kEnterAidRetryMs = 15 * 1000;
+    inline constexpr std::uint32_t kStartRetryMs = 10 * 1000;
 
     inline constexpr char kOutcomeKill[] = "kill";
     inline constexpr char kOutcomeWipe[] = "wipe";
@@ -99,6 +100,8 @@ namespace DcTestRepull
         bool seatedReady = true;
     };
 
+    bool BossFighting(Sample const& s);
+
     // the start conditions a settled Prepare still waits on
     struct StartHold
     {
@@ -107,8 +110,9 @@ namespace DcTestRepull
         bool gossip = false;   // !gossipReady
         bool preStep = false;  // preStepPending
         bool seated = false;   // !seatedReady
+        bool retry = false;
 
-        bool Any() const { return members || focus || gossip || preStep || seated; }
+        bool Any() const { return members || focus || gossip || preStep || seated || retry; }
     };
 
     enum class Phase : std::uint8_t
@@ -160,6 +164,7 @@ namespace DcTestRepull
         bool refreshing = false;  // and not yet seen finished
         // the first step that saw it finished, so the settle never starts before the last member
         std::uint32_t refreshedAtMs = 0;
+        std::uint32_t startRetryAtMs = 0;
 
         // Pulling
         bool engaged = false;     // the boss has fought this pull
@@ -174,7 +179,9 @@ namespace DcTestRepull
         Action Step(Sample const& s, std::uint32_t dtMs, std::uint32_t cap, bool gossipStart,
                     std::uint32_t wipeGraceMs);
 
-        void PullStarted();
+        void PullStarted(bool fighting = false);
+        void StartRefused();
+        std::uint32_t StartRetryInMs() const;
         void FocusEngaged() { focusEngaged = true; }
 
         EnterAid EnterAidDue(Sample const& s) const;
