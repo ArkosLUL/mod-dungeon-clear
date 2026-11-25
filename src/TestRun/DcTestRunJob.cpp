@@ -1110,6 +1110,7 @@ void DcTestRunJob::TickProvisioningRoster()
         // after login, so it outlasts mod-individual-progression stomping a bot account's tier
         if (!_pool.empty())
             DcProgressionTier::Hold(bot, static_cast<uint8>(_poolTier));
+        bot->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
 
         // What the character's talents actually say, next to what the human
         // marked it as. A wrong marking is human error at roster time and the run
