@@ -1681,9 +1681,6 @@ TEST(DcTestDungeonRegistryTest, FlameLeviathanScenarioRow)
     for (auto const& [x, y] : {std::pair{79.4f, -80.6f}, std::pair{77.4f, 9.8f}})
         EXPECT_GT(std::hypot(fl->x - x, fl->y - y), 80.0f) << x << ", " << y;
 
-    // From the drop the fleet shows only through the wall's gate, where the choppers stand, and no bot takes
-    // a chopper before every siege engine and demolisher has a driver. So the members on foot board from the
-    // open ground west of the line, sent there once the despawn has cleared it.
     R::StartPoint const& board = fl->start.boardAt;
     ASSERT_TRUE(board.IsSet());
     EXPECT_LT(board.x, 119.8f);

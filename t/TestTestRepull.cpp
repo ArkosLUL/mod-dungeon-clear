@@ -733,7 +733,6 @@ TEST(DcTestRepullTest, RidersOnFootAreSentToBoardOncePerPrepare)
     EXPECT_FALSE(t.BoardDue(landing));
     EXPECT_TRUE(t.BoardDue(s));
     ASSERT_EQ(StepAggro(t, s), Action::Refresh);
-    // the send goes out with the refresh, so the raid boards through the refresh and the settle
     EXPECT_TRUE(t.BoardDue(s));
     t.MarkBoardSent();
     EXPECT_FALSE(t.BoardDue(s));
@@ -748,7 +747,6 @@ TEST(DcTestRepullTest, EveryReviveSendsTheRidersToBoardAgain)
     Sample onFoot = Ready();
     onFoot.seatedReady = false;
 
-    // a death in Prepare: the revive puts everyone back at the drop
     Tracker t;
     ASSERT_EQ(StepAggro(t, onFoot), Action::Refresh);
     t.MarkBoardSent();
@@ -759,7 +757,6 @@ TEST(DcTestRepullTest, EveryReviveSendsTheRidersToBoardAgain)
     EXPECT_FALSE(t.BoardDue(dying));
     EXPECT_TRUE(t.BoardDue(onFoot));
 
-    // a wipe: nobody is sent while the pull runs, everyone again once revived
     Tracker w;
     ASSERT_EQ(StepAggro(w, onFoot), Action::Refresh);
     w.MarkBoardSent();
@@ -796,7 +793,6 @@ TEST(DcTestRepullTest, VehiclesSeenAreTalliedByEntry)
         v.inSight = inSight;
         return v;
     };
-    // the drop's view of the Flame Leviathan fleet through the Shield Wall's gate
     EXPECT_EQ(DescribeVehiclesSeen({hull(33109, 66.0f, false), hull(33062, 56.1f, true), hull(33060, 66.4f, false),
                                     hull(33062, 55.2f, true)}),
               "33060 x1 (click 1, empty 1, in sight 0), "
