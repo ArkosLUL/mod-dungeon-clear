@@ -401,7 +401,7 @@ std::string DcTestRunJob::MembersRiding() const
     return DcTestRepull::CountEntries(seats);
 }
 
-void DcTestRunJob::SendToBoardPoint()
+uint32 DcTestRunJob::SendToBoardPoint()
 {
     DcTestDungeonRegistry::StartPoint const& p = _start.boardAt;
     uint32 sent = 0;
@@ -418,11 +418,12 @@ void DcTestRunJob::SendToBoardPoint()
         bot->TeleportTo(_mapId, p.x, p.y, p.z, p.o);
         ++sent;
     }
-    LOG_INFO("playerbots.dungeonclear",
-             "TESTRUN {} pull {}/{}: {} member(s) on foot sent to board at ({:.1f}, {:.1f}, {:.1f}); "
-             "before the move {}",
-             _record.runId, _pullTracker.pulls + 1, _pullCap, sent, p.x, p.y, p.z,
-             sight.empty() ? std::string("nobody was moved") : sight);
+    if (sent)
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} pull {}/{}: {} member(s) on foot sent to board at ({:.1f}, {:.1f}, {:.1f}); "
+                 "before the move {}",
+                 _record.runId, _pullTracker.pulls + 1, _pullCap, sent, p.x, p.y, p.z, sight);
+    return sent;
 }
 
 void DcTestRunJob::LogOnFootSight()
@@ -1092,11 +1093,8 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             break;
     }
 
-    if (_start.boardAt.IsSet() && _pullTracker.BoardDue(s))
-    {
-        SendToBoardPoint();
+    if (_start.boardAt.IsSet() && _pullTracker.BoardDue(s) && SendToBoardPoint() > 0)
         _pullTracker.MarkBoardSent();
-    }
 
     if (DcTestRepull::EnterAid const aid = _pullTracker.EnterAidDue(s); aid != DcTestRepull::EnterAid::None)
     {

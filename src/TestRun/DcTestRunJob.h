@@ -500,7 +500,7 @@ private:
     bool AllSeated() const;
     std::string MembersNotSeated() const;
     std::string MembersRiding() const;
-    void SendToBoardPoint();
+    uint32 SendToBoardPoint();
     void LogOnFootSight();
     std::string DescribeGossipNpc(Player* anchor) const;
     // the tank if it stands in the run's instance, else any member that does
