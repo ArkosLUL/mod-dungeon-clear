@@ -19,6 +19,7 @@ using DcTestRepull::kEncounterOverMs;
 using DcTestRepull::kReviveRetryMs;
 using DcTestRepull::kSettleMs;
 using DcTestRepull::kStartHeldLogMs;
+using DcTestRepull::kStartRetryMs;
 using DcTestRepull::ParsePullCap;
 using DcTestRepull::Phase;
 using DcTestRepull::RefreshPacer;
@@ -72,14 +73,19 @@ namespace
         return t.Step(s, kStep, cap, /*gossipStart*/ false, kWipeGrace);
     }
 
-    // Drive a fresh tracker from Prepare to the first pull. The refresh is done
+    // Drive a fresh tracker from Prepare to its first Start. The refresh is done
     // by the step after Refresh, which starts the settle.
-    void StartFirstPull(Tracker& t)
+    void ReachStart(Tracker& t)
     {
         ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
         for (std::uint32_t ms = 0; ms < kSettleMs; ms += kStep)
             ASSERT_EQ(StepAggro(t, Ready()), Action::None);
         ASSERT_EQ(StepAggro(t, Ready()), Action::Start);
+    }
+
+    void StartFirstPull(Tracker& t)
+    {
+        ReachStart(t);
         t.PullStarted();
     }
 
@@ -361,6 +367,68 @@ TEST(DcTestRepullTest, ABossThatEngagesFirstIsThePull)
     EXPECT_EQ(StepAggro(t, Fighting()), Action::Engaged);
     EXPECT_EQ(t.phase, Phase::Pulling);
     EXPECT_EQ(t.pulls, 1u);
+}
+
+TEST(DcTestRepullTest, TheBossFightsWhenTheEncounterRunsOrALivingFocusIsInCombat)
+{
+    EXPECT_FALSE(DcTestRepull::BossFighting(Ready()));
+
+    Sample s = Ready();
+    s.encounterInProgress = true;
+    EXPECT_TRUE(DcTestRepull::BossFighting(s));
+
+    s = Ready();
+    s.focus.inCombat = true;
+    EXPECT_TRUE(DcTestRepull::BossFighting(s));
+    s.focus.alive = false;
+    EXPECT_FALSE(DcTestRepull::BossFighting(s));
+}
+
+TEST(DcTestRepullTest, AStartThatSetNothingGoingRunsAgainAfterTheRetryWait)
+{
+    Tracker t;
+    ReachStart(t);
+    t.StartRefused();
+    EXPECT_EQ(t.phase, Phase::Prepare);
+    EXPECT_EQ(t.pulls, 0u);
+    EXPECT_EQ(t.StartRetryInMs(), kStartRetryMs);
+
+    StartHold const h = t.Holds(Ready(), false);
+    EXPECT_TRUE(h.retry);
+    EXPECT_FALSE(h.members || h.focus || h.gossip || h.preStep || h.seated);
+
+    for (std::uint32_t ms = kStep; ms < kStartRetryMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Ready()), Action::None) << ms;
+    EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
+    EXPECT_EQ(t.StartRetryInMs(), 0u);
+    EXPECT_FALSE(t.Holds(Ready(), false).Any());
+
+    t.PullStarted(true);
+    EXPECT_EQ(t.pulls, 1u);
+    EXPECT_FALSE(t.Holds(Ready(), false).retry);
+}
+
+TEST(DcTestRepullTest, ABossThatEngagesDuringTheRetryWaitIsThePull)
+{
+    Tracker t;
+    ReachStart(t);
+    t.StartRefused();
+    ASSERT_EQ(StepAggro(t, Ready()), Action::None);
+    EXPECT_EQ(StepAggro(t, Fighting()), Action::Engaged);
+    EXPECT_EQ(t.pulls, 1u);
+}
+
+TEST(DcTestRepullTest, AStartSeenFightingEndsLikeALostFightWhenTheFightStopsUnseen)
+{
+    Tracker seen;
+    ReachStart(seen);
+    seen.PullStarted(true);
+    EXPECT_EQ(StepUntil(seen, Ready(), kEncounterOverMs * 2, 1), Action::CapSpent);
+
+    Tracker unseen;
+    StartFirstPull(unseen);
+    EXPECT_EQ(StepUntil(unseen, Ready(), kSettleMs * 4, 1), Action::None);
+    EXPECT_EQ(unseen.phase, Phase::Pulling);
 }
 
 TEST(DcTestRepullTest, DeadMembersInPrepareAreRevivedAtMostEveryRetryWindow)

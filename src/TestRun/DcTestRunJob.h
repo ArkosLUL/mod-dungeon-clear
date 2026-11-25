@@ -31,6 +31,8 @@
 class AiObjectContext;
 class Creature;
 class DcLabRecorder;
+class GameObject;
+class InstanceScript;
 class Player;
 
 // One `.dc test` run in flight: a single 5-bot party driven through the full
@@ -526,9 +528,13 @@ private:
     // moves every vehicle a member rides onto the start's staging line, its riders with it; false (with
     // why) while a member is on foot or the move left one behind. True at once without a line.
     bool StageVehicles(std::string* why);
-    // `user` uses the first of `entries` on the map, the row's once-per-run use or an object start;
-    // false (with why) until it ran, retried next step
+    // `user` uses the first of `entries` on the map, the row's once-per-run use; false (with why)
+    // until it ran, retried next step
     bool UseObjects(Player* user, std::vector<uint32> const& entries, std::string* why);
+    static GameObject* FindUsableObject(Player* user, std::vector<uint32> const& entries, std::string* why);
+    static bool UseObject(Player* user, GameObject* object, std::string* why, std::optional<uint32>* lent);
+    bool RunObjectStart(Player* tank, Player* anchor, uint32 mask, std::string* why);
+    std::string DescribeStartBoss(InstanceScript* instance) const;
     void GiveEnterAid(DcTestRepull::EnterAid aid, Player* anchor);
     uint32 NudgeMembersSight() const;
     void OpenBossPull(uint32 mask, bool engagedFirst);

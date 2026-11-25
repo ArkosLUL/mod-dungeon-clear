@@ -39,6 +39,11 @@ namespace DcTestRepull
         return f.alive && f.attackable && !f.inCombat && !f.returning;
     }
 
+    bool BossFighting(Sample const& s)
+    {
+        return s.encounterInProgress || (s.focus.alive && s.focus.inCombat);
+    }
+
     char const* PhaseName(Phase p)
     {
         switch (p)
@@ -59,6 +64,7 @@ namespace DcTestRepull
         refreshed = false;
         refreshing = false;
         refreshedAtMs = 0;
+        startRetryAtMs = 0;
         engaged = false;
         focusEngaged = false;
         allDeadMs = 0;
@@ -68,17 +74,28 @@ namespace DcTestRepull
         boardSent = false;
     }
 
-    void Tracker::PullStarted()
+    void Tracker::PullStarted(bool fighting)
     {
         ++pulls;
         Enter(Phase::Pulling);
+        engaged = fighting;
+    }
+
+    void Tracker::StartRefused()
+    {
+        startRetryAtMs = phaseMs + kStartRetryMs;
+    }
+
+    std::uint32_t Tracker::StartRetryInMs() const
+    {
+        return phaseMs < startRetryAtMs ? startRetryAtMs - phaseMs : 0;
     }
 
     Action Tracker::Step(Sample const& s, std::uint32_t dtMs, std::uint32_t cap, bool gossipStart,
                          std::uint32_t wipeGraceMs)
     {
         phaseMs += dtMs;
-        bool const bossFighting = s.encounterInProgress || (s.focus.alive && s.focus.inCombat);
+        bool const bossFighting = BossFighting(s);
 
         switch (phase)
         {
@@ -118,7 +135,8 @@ namespace DcTestRepull
                 }
                 if (!Settled())
                     return Action::None;
-                if (!FocusReady(s.focus, gossipStart) || !s.gossipReady || s.preStepPending || !s.seatedReady)
+                if (!FocusReady(s.focus, gossipStart) || !s.gossipReady || s.preStepPending || !s.seatedReady ||
+                    StartRetryInMs() != 0)
                     return Action::None;
                 return Action::Start;
             }
@@ -204,6 +222,7 @@ namespace DcTestRepull
         h.gossip = !s.gossipReady;
         h.preStep = s.preStepPending;
         h.seated = !s.seatedReady;
+        h.retry = StartRetryInMs() != 0;
         return h;
     }
 

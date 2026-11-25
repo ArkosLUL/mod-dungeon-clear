@@ -79,6 +79,24 @@ namespace
         return b ? "yes" : "no";
     }
 
+    std::string DescribeObjectState(GameObject const* go)
+    {
+        GOState const state = go->GetGoState();
+        char const* const stateName = state == GO_STATE_READY    ? "ready"
+                                      : state == GO_STATE_ACTIVE ? "active"
+                                                                 : "active alternative";
+        char const* lootName = "not ready";
+        switch (go->getLootState())
+        {
+            case GO_NOT_READY:        lootName = "not ready"; break;
+            case GO_READY:            lootName = "ready"; break;
+            case GO_ACTIVATED:        lootName = "activated"; break;
+            case GO_JUST_DEACTIVATED: lootName = "just deactivated"; break;
+        }
+        return Acore::StringFormat("{}, loot {}{}", stateName, lootName,
+                                   go->HasGameObjectFlag(GO_FLAG_IN_USE) ? ", in use" : "");
+    }
+
     // shared by every run's refresh; world thread only, like every job tick
     DcTestRepull::RefreshPacer g_refreshPacer;
 
@@ -204,6 +222,10 @@ void DcTestRunJob::LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus
         add("the once-per-run object use has not run: " + _lastPreStepWhy);
     if (hold.seated)
         add("members not in a vehicle: " + MembersNotSeated() + "; riding: " + MembersRiding());
+    if (hold.retry)
+        add(Acore::StringFormat("the last use of the start object set nothing going, the next one in {}s at the "
+                                "earliest",
+                                (_pullTracker.StartRetryInMs() + 999) / 1000));
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: start held {}s past the settle: {}", _record.runId,
              _pullTracker.pulls + 1, _pullCap, _pullTracker.SettledForMs() / 1000, why);
 }
@@ -580,13 +602,13 @@ bool DcTestRunJob::StageVehicles(std::string* why)
     return true;
 }
 
-bool DcTestRunJob::UseObjects(Player* user, std::vector<uint32> const& entries, std::string* why)
+GameObject* DcTestRunJob::FindUsableObject(Player* user, std::vector<uint32> const& entries, std::string* why)
 {
     Map* map = user ? user->GetMap() : nullptr;
     if (!map || !user->IsAlive())
     {
         *why = "no living member to use it";
-        return false;
+        return nullptr;
     }
 
     GameObject* object = nullptr;
@@ -602,16 +624,20 @@ bool DcTestRunJob::UseObjects(Player* user, std::vector<uint32> const& entries, 
     if (!object)
     {
         *why = "none of objects " + JoinEntries(entries) + " is on the map";
-        return false;
+        return nullptr;
     }
 
     // Use() returns silently on these, which would mark the use as done with nothing started
     if (object->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE) || object->HasGameObjectFlag(GO_FLAG_IN_USE))
     {
         *why = "object " + std::to_string(object->GetEntry()) + " is not usable right now";
-        return false;
+        return nullptr;
     }
+    return object;
+}
 
+bool DcTestRunJob::UseObject(Player* user, GameObject* object, std::string* why, std::optional<uint32>* lent)
+{
     // the key the lock asks for is lent for the use and taken back, so nobody keeps it
     std::optional<uint32> loan;
     if (LockEntry const* lock = sLockStore.LookupEntry(object->GetGOInfo()->GetLockId()))
@@ -636,10 +662,73 @@ bool DcTestRunJob::UseObjects(Player* user, std::vector<uint32> const& entries, 
     object->Use(user);
     if (loan)
         user->DestroyItemCount(*loan, 1, true);
+    *lent = loan;
+    return true;
+}
+
+bool DcTestRunJob::UseObjects(Player* user, std::vector<uint32> const& entries, std::string* why)
+{
+    GameObject* const object = FindUsableObject(user, entries, why);
+    std::optional<uint32> loan;
+    if (!object || !UseObject(user, object, why, &loan))
+        return false;
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} used object {} ({}) as {}{}", _record.runId,
              object->GetEntry(), object->GetName(), user->GetName(),
              loan ? Acore::StringFormat(", lent item {}", *loan) : std::string());
     return true;
+}
+
+std::string DcTestRunJob::DescribeStartBoss(InstanceScript* instance) const
+{
+    if (!instance || !DcTestDungeonRegistry::ReadsBossState(_success))
+        return "no boss state read";
+
+    uint32 const id = _success.dataId;
+    std::string const state =
+        Acore::StringFormat("boss {} {}", id, InstanceScript::GetBossStateName(instance->GetBossState(id)));
+    Creature* const boss = instance->GetCreature(id);
+    if (!boss)
+        return state + " with no creature registered under it";
+    Unit* const victim = boss->GetVictim();
+    Unit* const vehicle = boss->GetVehicleBase();
+    return state + Acore::StringFormat(
+                       " ({} {}: alive {}, evading {}, in combat {}, engaged {}, attacking {}, riding {})",
+                       boss->GetEntry(), boss->GetName(), YesNo(boss->IsAlive()), YesNo(boss->IsInEvadeMode()),
+                       YesNo(boss->IsInCombat()), YesNo(boss->IsEngaged()),
+                       victim ? victim->GetName() : std::string("nobody"),
+                       vehicle ? std::to_string(vehicle->GetEntry()) : std::string("nothing"));
+}
+
+bool DcTestRunJob::RunObjectStart(Player* tank, Player* anchor, uint32 mask, std::string* why)
+{
+    GameObject* const object = FindUsableObject(tank, _start.objectEntries, why);
+    if (!object)
+        return false;
+
+    InstanceScript* const instance = DcTargeting::GetInstanceScript(anchor);
+    std::string const bossBefore = DescribeStartBoss(instance);
+    std::string const objectBefore = DescribeObjectState(object);
+    float const distance = tank->GetDistance(object);
+    std::optional<uint32> loan;
+    if (!UseObject(tank, object, why, &loan))
+        return false;
+
+    bool const fighting = DcTestRepull::BossFighting(SampleRepull(anchor, mask));
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} pull {}/{}: {} used object {} ({}) from {:.1f}yd{}: {} -> {}; object {} -> {}; {} in "
+             "combat {}; fighting after the use {}",
+             _record.runId, _pullTracker.pulls + 1, _pullCap, tank->GetName(), object->GetEntry(), object->GetName(),
+             distance, loan ? Acore::StringFormat(", lent item {}", *loan) : std::string(), bossBefore,
+             DescribeStartBoss(instance), objectBefore, DescribeObjectState(object), tank->GetName(),
+             YesNo(tank->IsInCombat()), YesNo(fighting));
+    if (fighting)
+        return true;
+
+    _pullTracker.StartRefused();
+    *why = Acore::StringFormat("using object {} set nothing going; the next use comes once it is usable again, in {}s "
+                               "at the earliest",
+                               object->GetEntry(), DcTestRepull::kStartRetryMs / 1000);
+    return false;
 }
 
 uint32 DcTestRunJob::NudgeMembersSight() const
@@ -1029,7 +1118,7 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             std::string why;
             bool const started = _start.IsGossip()     ? RunGossipStart(tank, &why)
                                  : _start.IsTeleport() ? RunTeleportStart(&why)
-                                 : _start.IsObject()   ? UseObjects(tank, _start.objectEntries, &why)
+                                 : _start.IsObject()   ? RunObjectStart(tank, anchor, mask, &why)
                                                        : StageVehicles(&why) && EngageFocus(tank, &why) != nullptr;
             if (!started)
             {
@@ -1045,7 +1134,8 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
                 if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
                     if (Pet* pet = bot->GetPet())
                         pet->m_CreatureSpellCooldowns.clear();
-            _pullTracker.PullStarted();
+            bool const fightingAtStart = _start.IsObject();
+            _pullTracker.PullStarted(fightingAtStart);
             OpenBossPull(mask, false);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} started ({})", _record.runId,
                      _pullTracker.pulls, _pullCap, DcTestDungeonRegistry::StartStepName(_start));
