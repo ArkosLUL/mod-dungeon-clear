@@ -227,7 +227,13 @@ public:
     uint32 LoginsInFlight() const;
     uint32 PartySize() const { return static_cast<uint32>(_slots.size()); }
     void IssueLogins(uint32 othersInFlight);
-    std::vector<ObjectGuid> LoginsLeftBehind() const;
+
+    struct LeftBehind
+    {
+        ObjectGuid guid;
+        uint32 guildBefore = 0;
+    };
+    std::vector<LeftBehind> LoginsLeftBehind() const;
 
 private:
     enum class Stage : uint8_t

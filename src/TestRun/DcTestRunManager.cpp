@@ -33,6 +33,7 @@
 #include "TestRun/DcTestRunLiveJson.h"
 #include "TestRun/DcTestRunRecord.h"
 #include "TestRun/DcTestRunSelect.h"
+#include "Util/DcBotProvisioning.h"
 
 namespace
 {
@@ -692,8 +693,8 @@ void DcTestRunManager::Tick(uint32 diff)
                     for (ObjectGuid const& g : (*it)->BotGuids())
                         _reservedGuids.erase(g);
                 }
-                for (ObjectGuid const& g : (*it)->LoginsLeftBehind())
-                    _strayLogins[g] = kStrayLoginWaitMs;
+                for (DcTestRunJob::LeftBehind const& left : (*it)->LoginsLeftBehind())
+                    _strayLogins[left.guid] = {left.guildBefore, kStrayLoginWaitMs};
                 it = _runs.erase(it);
             }
             else
@@ -743,20 +744,22 @@ void DcTestRunManager::SweepStrayLogins(uint32 diff)
     {
         ObjectGuid const guid = it->first;
         Player* bot = sRandomPlayerbotMgr.GetPlayerBot(guid);
-        if (IsReserved(guid))
+        if (IsReserved(guid) || DcRosterManager::Instance().Holds(guid) ||
+            (bot && sRandomPlayerbotMgr.IsRandomBot(bot)))
             it = _strayLogins.erase(it);
         else if (bot && bot->IsInWorld() && GET_PLAYERBOT_AI(bot))
         {
             LOG_INFO("playerbots.dungeonclear", "TESTRUN logging out {}, whose login finished after its run gave up",
                      bot->GetName());
+            DcBotProvisioning::UndoLoginGuild(bot, it->second.guildBefore, "TESTRUN");
             sRandomPlayerbotMgr.LogoutPlayerBot(guid);
             it = _strayLogins.erase(it);
         }
-        else if (it->second <= elapsed)
+        else if (it->second.waitMs <= elapsed)
             it = _strayLogins.erase(it);
         else
         {
-            it->second -= elapsed;
+            it->second.waitMs -= elapsed;
             ++it;
         }
     }

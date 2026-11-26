@@ -703,15 +703,15 @@ void DcTestRunJob::IssueLogins(uint32 othersInFlight)
     EnterStage(Stage::SpawningBots);
 }
 
-std::vector<ObjectGuid> DcTestRunJob::LoginsLeftBehind() const
+std::vector<DcTestRunJob::LeftBehind> DcTestRunJob::LoginsLeftBehind() const
 {
-    std::vector<ObjectGuid> out;
+    std::vector<LeftBehind> out;
     if (!_realChars || !_loginsIssued || _record.setupStage != StageName(Stage::SpawningBots))
         return out;
 
     for (Slot const& slot : _slots)
         if (slot.guid && !sRandomPlayerbotMgr.GetPlayerBot(slot.guid))
-            out.push_back(slot.guid);
+            out.push_back({slot.guid, slot.guildBefore});
     return out;
 }
 

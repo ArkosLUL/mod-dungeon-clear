@@ -1264,6 +1264,14 @@ DcRosterManager::LoadResult DcRosterManager::LoadForRun(std::string const& pool,
     return LoadResult::Ok;
 }
 
+bool DcRosterManager::Holds(ObjectGuid guid) const
+{
+    if (!_job)
+        return false;
+    return std::any_of(_job->items.begin(), _job->items.end(),
+                       [guid](Job::Item const& it) { return it.guid == guid; });
+}
+
 std::vector<std::string> DcRosterManager::List(std::string const& pool) const
 {
     std::vector<std::string> out;
