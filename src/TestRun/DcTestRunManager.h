@@ -208,6 +208,8 @@ private:
     // Collect a snapshot per job and truncate-write the multi-run live file.
     void WriteLiveStatus();
 
+    void AdmitLogins();
+
     // Newline-joined StatusLine per run, for ambiguous/not-found messages.
     std::string ListActiveRuns() const;
 

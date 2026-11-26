@@ -813,6 +813,7 @@ inline constexpr DcSettingDef kDcSettings[] =
     // over-budget start with a named message. A second,
     // harness-local cap only ever refused starts the machine could have served.
     { "TestRun.MaxConcurrent",   DcType::UInt,      0,  0, 100000, false },
+    { "TestRun.LoginWindow",     DcType::UInt,     50,  0, 100000, false },
     { "TestRun.MaxPlans",        DcType::UInt,      0,  0, 100000, false },
     { "TestRun.PauseGraceS",     DcType::UInt,     60,  0,   3600, false },
     { "TestRun.StallGraceS",     DcType::UInt,    120,  0,   3600, false },

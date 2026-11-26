@@ -1661,6 +1661,22 @@ DungeonClear.TestRun.OverallTimeoutS = 7200
 DungeonClear.TestRun.MaxConcurrent = 0
 
 #
+#    DungeonClear.TestRun.LoginWindow
+#        How many members of roster runs (`roster=`, `party=`) may be logging in
+#        at once. A run started past it waits, oldest first, until earlier runs'
+#        members are in the world, and only then logs its own party in; its
+#        spawn timeout counts from that moment. Without it a burst of runs
+#        finishes no sooner, but its logins interleave, so each run waits for
+#        nearly the whole burst and the last ones time out. A run larger than
+#        the window logs in alone.
+#        0 = no window: every run logs its party in when it starts.
+#
+#        Default: 50
+#
+
+DungeonClear.TestRun.LoginWindow = 50
+
+#
 #    DungeonClear.TestRun.MaxPlans
 #        How many `.dc test plan` campaigns may be active at once. Each plan
 #        keeps up to its own `concurrent=` test runs in flight until `total=`

@@ -638,6 +638,8 @@ void DcTestRunManager::Tick(uint32 diff)
 
     if (!_runs.empty())
     {
+        AdmitLogins();
+
         // One factory-provision roll per world tick realm-wide
         // (DcProvisionBudget, re-armed once per tick by the module's global
         // hook); the rotating offset gives each run a fair first crack at it.
@@ -697,6 +699,24 @@ void DcTestRunManager::Tick(uint32 diff)
     {
         _liveAccumMs = 0;
         WriteLiveStatus();
+    }
+}
+
+void DcTestRunManager::AdmitLogins()
+{
+    uint32 const window = DcSettings::GetUInt(ObjectGuid::Empty, "TestRun.LoginWindow");
+    uint32 inFlight = 0;
+    for (std::unique_ptr<DcTestRunJob> const& job : _runs)
+        inFlight += job->LoginsInFlight();
+
+    for (std::unique_ptr<DcTestRunJob> const& job : _runs)
+    {
+        if (!job->AwaitingLogins())
+            continue;
+        if (window != 0 && inFlight != 0 && inFlight + job->PartySize() > window)
+            return;
+        job->IssueLogins(inFlight);
+        inFlight += job->PartySize();
     }
 }
 
