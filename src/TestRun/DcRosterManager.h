@@ -48,6 +48,8 @@ public:
     };
     LoadResult LoadForRun(std::string const& pool, DcRosterPool::Record* out, std::string* why) const;
 
+    bool Holds(ObjectGuid guid) const;
+
     void Tick(uint32 diff);
 
     // a file name resolved against DungeonClear.TestRun.RosterDir

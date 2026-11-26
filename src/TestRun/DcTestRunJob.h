@@ -223,6 +223,18 @@ public:
     // The 5 slot guids, for the manager's cross-run reservation set.
     std::vector<ObjectGuid> BotGuids() const;
 
+    bool AwaitingLogins() const;
+    uint32 LoginsInFlight() const;
+    uint32 PartySize() const { return static_cast<uint32>(_slots.size()); }
+    void IssueLogins(uint32 othersInFlight);
+
+    struct LeftBehind
+    {
+        ObjectGuid guid;
+        uint32 guildBefore = 0;
+    };
+    std::vector<LeftBehind> LoginsLeftBehind() const;
+
 private:
     enum class Stage : uint8_t
     {
@@ -439,6 +451,7 @@ private:
     // every path that would mutate what a character IS, and switches the login
     // to the masterless holder. See CreateFromRoster.
     bool _realChars = false;
+    bool _loginsIssued = true;
     std::string _pool;  // roster pool name, "" unless AttachPool
     uint32 _poolTier = 0;
     ObjectGuid _gmGuid;

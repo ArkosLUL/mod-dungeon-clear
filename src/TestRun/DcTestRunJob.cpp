@@ -636,7 +636,46 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateFromRoster(Player* gm,
             s.classId = cache->Class;
         job->_slots.push_back(std::move(s));
     }
+    job->_loginsIssued = false;
 
+    std::string names;
+    for (Slot const& slot : job->_slots)
+    {
+        if (!names.empty())
+            names += ",";
+        names += slot.rosterName + "(" + slot.role + ")";
+    }
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN START {} dungeon={} map={} heroic={} roster={} gm={} diff={}",
+             job->_record.runId, job->_record.dungeon, job->_mapId, heroic ? 1 : 0,
+             names, gm->GetName(), raidDiff ? DcTestDifficulty::Token(*raidDiff) : "-");
+
+    job->EnterStage(Stage::SpawningBots);
+    return job;
+}
+
+bool DcTestRunJob::AwaitingLogins() const
+{
+    return !_loginsIssued && !_done && _stage.load() == Stage::SpawningBots;
+}
+
+uint32 DcTestRunJob::LoginsInFlight() const
+{
+    if (!_loginsIssued || _done || _stage.load() != Stage::SpawningBots)
+        return 0;
+
+    uint32 pending = 0;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || !GET_PLAYERBOT_AI(bot))
+            ++pending;
+    }
+    return pending;
+}
+
+void DcTestRunJob::IssueLogins(uint32 othersInFlight)
+{
     // MASTERLESS login. AddPlayerBot's ownership gate (PlayerbotMgr.cpp) clears
     // only for same-account / same-guild / addclass-pool / linked characters —
     // a hand-picked party is none of those, and passing the GM's account id would
@@ -654,23 +693,26 @@ std::unique_ptr<DcTestRunJob> DcTestRunJob::CreateFromRoster(Player* gm,
     // and IsRandomBot additionally demands the account be in
     // Playerbots.RandomBotAccounts. A real player's character satisfies neither,
     // so the holder only owns its login/logout here.
-    for (Slot const& slot : job->_slots)
+    for (Slot const& slot : _slots)
         sRandomPlayerbotMgr.AddPlayerBot(slot.guid, 0);
+    _loginsIssued = true;
 
-    std::string names;
-    for (Slot const& slot : job->_slots)
-    {
-        if (!names.empty())
-            names += ",";
-        names += slot.rosterName + "(" + slot.role + ")";
-    }
     LOG_INFO("playerbots.dungeonclear",
-             "TESTRUN START {} dungeon={} map={} heroic={} roster={} gm={} diff={}",
-             job->_record.runId, job->_record.dungeon, job->_mapId, heroic ? 1 : 0,
-             names, gm->GetName(), raidDiff ? DcTestDifficulty::Token(*raidDiff) : "-");
+             "TESTRUN {} logins issued after {:.1f}s in the login queue, {} member(s) of other runs still logging in",
+             _record.runId, static_cast<double>(_totalMs) / 1000.0, othersInFlight);
+    EnterStage(Stage::SpawningBots);
+}
 
-    job->EnterStage(Stage::SpawningBots);
-    return job;
+std::vector<DcTestRunJob::LeftBehind> DcTestRunJob::LoginsLeftBehind() const
+{
+    std::vector<LeftBehind> out;
+    if (!_realChars || !_loginsIssued || _record.setupStage != StageName(Stage::SpawningBots))
+        return out;
+
+    for (Slot const& slot : _slots)
+        if (slot.guid && !sRandomPlayerbotMgr.GetPlayerBot(slot.guid))
+            out.push_back({slot.guid, slot.guildBefore});
+    return out;
 }
 
 void DcTestRunJob::SetPullCap(uint32 cap)
@@ -709,6 +751,8 @@ std::string DcTestRunJob::StatusLine() const
     Stage const stage = _stage.load();
     std::string out = _record.runId + " " + _record.dungeon + DcTestDifficulty::Label(_heroic, _raidDiff) +
                       " [" + StageName(stage) + "] elapsed " + std::to_string(_totalMs / 1000) + "s";
+    if (AwaitingLogins())
+        out += ", waiting for its login turn";
     if (IsRaidMap())
         out += ", size " + std::to_string(_slots.size());
     // The gear ceiling belongs in the start confirmation: it is the one run
@@ -915,6 +959,9 @@ void DcTestRunJob::Tick(uint32 diff)
 
 void DcTestRunJob::TickSpawning()
 {
+    if (!_loginsIssued)
+        return;
+
     bool allIn = true;
     for (Slot const& slot : _slots)
     {
@@ -1074,7 +1121,7 @@ void DcTestRunJob::TickProvisioning()
 // character must come out of a test run in the guild it went in with.
 //
 // So put it back. The decisive signal is that the character was guildless when
-// the run claimed it (captured in CreateFromRoster, moments before the login) and
+// the run claimed it (captured in CreateFromRoster, before the login) and
 // is guilded now: that change provably happened inside our window, and the only
 // actor in that window is playerbots' own InitGuild.
 //

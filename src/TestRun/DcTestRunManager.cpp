@@ -11,6 +11,7 @@
 #include <limits>
 
 #include "CharacterCache.h"
+#include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
@@ -18,6 +19,7 @@
 
 #include "Playerbots.h"
 #include "PlayerbotMgr.h"
+#include "RandomPlayerbotMgr.h"
 
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 
@@ -31,6 +33,7 @@
 #include "TestRun/DcTestRunLiveJson.h"
 #include "TestRun/DcTestRunRecord.h"
 #include "TestRun/DcTestRunSelect.h"
+#include "Util/DcBotProvisioning.h"
 
 namespace
 {
@@ -38,6 +41,9 @@ namespace
     {
         return static_cast<uint64>(std::time(nullptr)) * 1000;
     }
+
+    constexpr uint32 kStrayLoginWaitMs = 15 * 60 * 1000;
+    constexpr uint32 kStraySweepMs = 1000;
 }
 
 DcTestRunManager& DcTestRunManager::Instance()
@@ -283,13 +289,14 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
 
     Reserve(job->BotGuids());
 
-    std::string const started = "Test run started: " + job->StatusLine();
+    DcTestRunJob const* const started = job.get();
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
         _runs.push_back(std::move(job));
     }
+    AdmitLogins();
     if (msg)
-        *msg = started;
+        *msg = "Test run started: " + started->StatusLine();
     return true;
 }
 
@@ -404,15 +411,15 @@ bool DcTestRunManager::StartPool(Player* gm, std::string const& dungeonToken, st
 
     Reserve(job->BotGuids());
 
-    std::string const started = "Test run started: " + job->StatusLine() + ", " +
-                                (declared ? "row" : "default") + " comp " + std::to_string(comp.tanks) + "T/" +
-                                std::to_string(comp.healers) + "H";
+    DcTestRunJob const* const started = job.get();
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
         _runs.push_back(std::move(job));
     }
+    AdmitLogins();
     if (msg)
-        *msg = started;
+        *msg = "Test run started: " + started->StatusLine() + ", " + (declared ? "row" : "default") + " comp " +
+               std::to_string(comp.tanks) + "T/" + std::to_string(comp.healers) + "H";
     return true;
 }
 
@@ -619,6 +626,8 @@ uint32 DcTestRunManager::CapHeadroom() const
 
 void DcTestRunManager::Tick(uint32 diff)
 {
+    SweepStrayLogins(diff);
+
     // A plan in a between-runs window (backoff, or all children just finished)
     // has zero jobs here but must keep the live heartbeat fresh — otherwise
     // the dashboard reads the file as stale mid-campaign.
@@ -638,6 +647,8 @@ void DcTestRunManager::Tick(uint32 diff)
 
     if (!_runs.empty())
     {
+        AdmitLogins();
+
         // One factory-provision roll per world tick realm-wide
         // (DcProvisionBudget, re-armed once per tick by the module's global
         // hook); the rotating offset gives each run a fair first crack at it.
@@ -683,6 +694,8 @@ void DcTestRunManager::Tick(uint32 diff)
                     for (ObjectGuid const& g : (*it)->BotGuids())
                         _reservedGuids.erase(g);
                 }
+                for (DcTestRunJob::LeftBehind const& left : (*it)->LoginsLeftBehind())
+                    _strayLogins[left.guid] = {left.guildBefore, kStrayLoginWaitMs};
                 it = _runs.erase(it);
             }
             else
@@ -697,6 +710,59 @@ void DcTestRunManager::Tick(uint32 diff)
     {
         _liveAccumMs = 0;
         WriteLiveStatus();
+    }
+}
+
+void DcTestRunManager::AdmitLogins()
+{
+    uint32 const window = DcSettings::GetUInt(ObjectGuid::Empty, "TestRun.LoginWindow");
+    uint32 inFlight = 0;
+    for (std::unique_ptr<DcTestRunJob> const& job : _runs)
+        inFlight += job->LoginsInFlight();
+
+    for (std::unique_ptr<DcTestRunJob> const& job : _runs)
+    {
+        if (!job->AwaitingLogins())
+            continue;
+        if (window != 0 && inFlight != 0 && inFlight + job->PartySize() > window)
+            return;
+        job->IssueLogins(inFlight);
+        inFlight += job->PartySize();
+    }
+}
+
+void DcTestRunManager::SweepStrayLogins(uint32 diff)
+{
+    if (_strayLogins.empty())
+        return;
+    _strayAccumMs += diff;
+    if (_strayAccumMs < kStraySweepMs)
+        return;
+    uint32 const elapsed = _strayAccumMs;
+    _strayAccumMs = 0;
+
+    for (auto it = _strayLogins.begin(); it != _strayLogins.end();)
+    {
+        ObjectGuid const guid = it->first;
+        Player* bot = sRandomPlayerbotMgr.GetPlayerBot(guid);
+        if (IsReserved(guid) || DcRosterManager::Instance().Holds(guid) ||
+            (bot && sRandomPlayerbotMgr.IsRandomBot(bot)))
+            it = _strayLogins.erase(it);
+        else if (bot && bot->IsInWorld() && GET_PLAYERBOT_AI(bot))
+        {
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN logging out {}, whose login finished after its run gave up",
+                     bot->GetName());
+            DcBotProvisioning::UndoLoginGuild(bot, it->second.guildBefore, "TESTRUN");
+            sRandomPlayerbotMgr.LogoutPlayerBot(guid);
+            it = _strayLogins.erase(it);
+        }
+        else if (it->second.waitMs <= elapsed)
+            it = _strayLogins.erase(it);
+        else
+        {
+            it->second.waitMs -= elapsed;
+            ++it;
+        }
     }
 }
 
