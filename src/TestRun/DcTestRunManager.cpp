@@ -11,6 +11,7 @@
 #include <limits>
 
 #include "CharacterCache.h"
+#include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
@@ -18,6 +19,7 @@
 
 #include "Playerbots.h"
 #include "PlayerbotMgr.h"
+#include "RandomPlayerbotMgr.h"
 
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 
@@ -38,6 +40,9 @@ namespace
     {
         return static_cast<uint64>(std::time(nullptr)) * 1000;
     }
+
+    constexpr uint32 kStrayLoginWaitMs = 15 * 60 * 1000;
+    constexpr uint32 kStraySweepMs = 1000;
 }
 
 DcTestRunManager& DcTestRunManager::Instance()
@@ -619,6 +624,8 @@ uint32 DcTestRunManager::CapHeadroom() const
 
 void DcTestRunManager::Tick(uint32 diff)
 {
+    SweepStrayLogins(diff);
+
     // A plan in a between-runs window (backoff, or all children just finished)
     // has zero jobs here but must keep the live heartbeat fresh — otherwise
     // the dashboard reads the file as stale mid-campaign.
@@ -685,6 +692,8 @@ void DcTestRunManager::Tick(uint32 diff)
                     for (ObjectGuid const& g : (*it)->BotGuids())
                         _reservedGuids.erase(g);
                 }
+                for (ObjectGuid const& g : (*it)->LoginsLeftBehind())
+                    _strayLogins[g] = kStrayLoginWaitMs;
                 it = _runs.erase(it);
             }
             else
@@ -717,6 +726,39 @@ void DcTestRunManager::AdmitLogins()
             return;
         job->IssueLogins(inFlight);
         inFlight += job->PartySize();
+    }
+}
+
+void DcTestRunManager::SweepStrayLogins(uint32 diff)
+{
+    if (_strayLogins.empty())
+        return;
+    _strayAccumMs += diff;
+    if (_strayAccumMs < kStraySweepMs)
+        return;
+    uint32 const elapsed = _strayAccumMs;
+    _strayAccumMs = 0;
+
+    for (auto it = _strayLogins.begin(); it != _strayLogins.end();)
+    {
+        ObjectGuid const guid = it->first;
+        Player* bot = sRandomPlayerbotMgr.GetPlayerBot(guid);
+        if (IsReserved(guid))
+            it = _strayLogins.erase(it);
+        else if (bot && bot->IsInWorld() && GET_PLAYERBOT_AI(bot))
+        {
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN logging out {}, whose login finished after its run gave up",
+                     bot->GetName());
+            sRandomPlayerbotMgr.LogoutPlayerBot(guid);
+            it = _strayLogins.erase(it);
+        }
+        else if (it->second <= elapsed)
+            it = _strayLogins.erase(it);
+        else
+        {
+            it->second -= elapsed;
+            ++it;
+        }
     }
 }
 

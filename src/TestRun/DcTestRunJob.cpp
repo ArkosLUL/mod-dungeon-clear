@@ -703,6 +703,18 @@ void DcTestRunJob::IssueLogins(uint32 othersInFlight)
     EnterStage(Stage::SpawningBots);
 }
 
+std::vector<ObjectGuid> DcTestRunJob::LoginsLeftBehind() const
+{
+    std::vector<ObjectGuid> out;
+    if (!_realChars || !_loginsIssued || _record.setupStage != StageName(Stage::SpawningBots))
+        return out;
+
+    for (Slot const& slot : _slots)
+        if (slot.guid && !sRandomPlayerbotMgr.GetPlayerBot(slot.guid))
+            out.push_back(slot.guid);
+    return out;
+}
+
 void DcTestRunJob::SetPullCap(uint32 cap)
 {
     _pullCap = cap ? cap : DcTestRepull::kDefaultPullCap;

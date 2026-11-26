@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -209,6 +210,7 @@ private:
     void WriteLiveStatus();
 
     void AdmitLogins();
+    void SweepStrayLogins(uint32 diff);
 
     // Newline-joined StatusLine per run, for ambiguous/not-found messages.
     std::string ListActiveRuns() const;
@@ -223,6 +225,8 @@ private:
     uint32 _liveAccumMs = 0;                        // live-file throttle
     bool _liveWasActive = false;                    // for the final active:false write
     std::size_t _provisionRR = 0;                   // round-robin tick offset
+    std::unordered_map<ObjectGuid, uint32> _strayLogins;
+    uint32 _strayAccumMs = 0;
 };
 
 #endif  // _PLAYERBOT_DCTESTRUNMANAGER_H
