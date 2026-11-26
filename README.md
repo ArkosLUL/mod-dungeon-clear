@@ -196,9 +196,9 @@ fought from vehicles (Flame Leviathan) the pull waits until every member sits in
 one: members on foot are sent to where the vehicles stand, and once everyone
 rides, those vehicles, riders and all, are moved to a line inside his arena.
 The refresh
-goes one member at a time, spaced so it never holds more than a quarter of the
-world thread from the other raids on the realm, and the raid gets 30 s to rebuff
-after the last member. The run record lists every pull with its start and end
+goes one member at a time, spaced so it never holds more of the world thread
+from the other raids on the realm than `DungeonClear.TestRun.RefreshShare` (half
+by default), and the raid gets 30 s to rebuff after the last member. The run record lists every pull with its start and end
 time.
 For runs that must field the same characters every time, a roster pool is a
 fixed set of characters on their own `dcroster<pool><n>` accounts, listed in a
