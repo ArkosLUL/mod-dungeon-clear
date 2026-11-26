@@ -289,13 +289,14 @@ bool DcTestRunManager::StartRoster(Player* gm, std::string const& dungeonToken,
 
     Reserve(job->BotGuids());
 
-    std::string const started = "Test run started: " + job->StatusLine();
+    DcTestRunJob const* const started = job.get();
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
         _runs.push_back(std::move(job));
     }
+    AdmitLogins();
     if (msg)
-        *msg = started;
+        *msg = "Test run started: " + started->StatusLine();
     return true;
 }
 
@@ -410,15 +411,15 @@ bool DcTestRunManager::StartPool(Player* gm, std::string const& dungeonToken, st
 
     Reserve(job->BotGuids());
 
-    std::string const started = "Test run started: " + job->StatusLine() + ", " +
-                                (declared ? "row" : "default") + " comp " + std::to_string(comp.tanks) + "T/" +
-                                std::to_string(comp.healers) + "H";
+    DcTestRunJob const* const started = job.get();
     {
         std::lock_guard<std::mutex> lock(_runsMutex);
         _runs.push_back(std::move(job));
     }
+    AdmitLogins();
     if (msg)
-        *msg = started;
+        *msg = "Test run started: " + started->StatusLine() + ", " + (declared ? "row" : "default") + " comp " +
+               std::to_string(comp.tanks) + "T/" + std::to_string(comp.healers) + "H";
     return true;
 }
 
