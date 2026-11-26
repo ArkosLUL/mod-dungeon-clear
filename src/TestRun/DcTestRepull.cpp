@@ -321,6 +321,12 @@ namespace DcTestRepull
         return true;
     }
 
+    std::uint64_t RefreshGapMs(std::uint32_t costMs, std::uint32_t sharePct)
+    {
+        std::uint64_t const share = std::clamp<std::uint32_t>(sharePct, 1, kMaxRefreshSharePct);
+        return static_cast<std::uint64_t>(costMs) * (kMaxRefreshSharePct - share) / share;
+    }
+
     void RefreshTally::Add(std::string const& member, std::uint32_t costMs)
     {
         ++refreshed;

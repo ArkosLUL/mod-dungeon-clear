@@ -491,21 +491,39 @@ TEST(DcTestRepullTest, ABossThatEngagesMidRefreshIsThePull)
     EXPECT_EQ(t.pulls, 1u);
 }
 
-TEST(DcTestRepullTest, ThePacerKeepsTheRefreshToAQuarterOfTheWorldThread)
+TEST(DcTestRepullTest, ThePacerKeepsTheRefreshToItsShareOfTheWorldThread)
 {
     RefreshPacer p;
     EXPECT_TRUE(p.Ready(0));
 
-    // a 250 ms member ending at 10.25 s: the next one waits 750 ms
-    p.Spent(10250, 250);
+    // a quarter: a 250 ms member ending at 10.25 s, the next one waits 750 ms
+    p.Spent(10250, 250, 25);
     EXPECT_FALSE(p.Ready(10250));
     EXPECT_FALSE(p.Ready(10999));
     EXPECT_TRUE(p.Ready(11000));
 
     // a slower member buys a longer gap, the share stays the same
-    p.Spent(12000, 1000);
+    p.Spent(12000, 1000, 25);
     EXPECT_FALSE(p.Ready(14999));
     EXPECT_TRUE(p.Ready(15000));
+
+    // half: the gap is the member's own cost
+    p.Spent(20000, 100, 50);
+    EXPECT_FALSE(p.Ready(20099));
+    EXPECT_TRUE(p.Ready(20100));
+
+    // all of it: the next member goes on the next tick
+    p.Spent(30000, 100, 100);
+    EXPECT_TRUE(p.Ready(30000));
+}
+
+TEST(DcTestRepullTest, TheRefreshGapClampsTheShare)
+{
+    EXPECT_EQ(DcTestRepull::RefreshGapMs(100, 25), 300u);
+    EXPECT_EQ(DcTestRepull::RefreshGapMs(100, 75), 33u);
+    EXPECT_EQ(DcTestRepull::RefreshGapMs(100, 0), 9900u);  // read as 1%
+    EXPECT_EQ(DcTestRepull::RefreshGapMs(100, 250), 0u);   // read as 100%
+    EXPECT_EQ(DcTestRepull::RefreshGapMs(0, 25), 0u);
 }
 
 TEST(DcTestRepullTest, TheRefreshTallyNamesTheSlowestMember)

@@ -1677,6 +1677,24 @@ DungeonClear.TestRun.MaxConcurrent = 0
 DungeonClear.TestRun.LoginWindow = 50
 
 #
+#    DungeonClear.TestRun.RefreshShare
+#        Percent of the world thread the pre-pull refresh of re-pulled raids
+#        (`pulls=`) may hold, realm-wide. Each member's refresh (maintenance,
+#        cooldowns, health and mana, pets) runs on the world thread in one go,
+#        and the next member of any run waits until refreshing has held no more
+#        than this share: after a member that took c ms the wait is
+#        c * (100 - share) / share, so 25 waits 3c, 50 waits c and 100 waits
+#        nothing. Every map waits for the tick a member lands in, so a higher
+#        share refreshes raids faster and makes more ticks long. At 100 the
+#        limit is one member per world tick.
+#        Range 1-100.
+#
+#        Default: 50
+#
+
+DungeonClear.TestRun.RefreshShare = 50
+
+#
 #    DungeonClear.TestRun.MaxPlans
 #        How many `.dc test plan` campaigns may be active at once. Each plan
 #        keeps up to its own `concurrent=` test runs in flight until `total=`
