@@ -243,9 +243,13 @@ namespace DcTestRepull
 
     // A member's maintenance runs on the world thread, and every other raid on the
     // realm waits for it. After a member that took c ms, the next one of any run
-    // waits kRefreshGapPerCost * c, so refreshing holds at most a quarter of the
-    // world thread.
-    inline constexpr std::uint32_t kRefreshGapPerCost = 3;
+    // waits RefreshGapMs(c, share), so refreshing holds at most share percent of
+    // the world thread (DungeonClear.TestRun.RefreshShare). At 100 the only limit
+    // left is one member per world tick (DcProvisionBudget).
+    inline constexpr std::uint32_t kMaxRefreshSharePct = 100;
+
+    // c * (100 - share) / share, share clamped to 1..100: 25 waits 3c, 50 waits c, 100 none
+    std::uint64_t RefreshGapMs(std::uint32_t costMs, std::uint32_t sharePct);
 
     struct RefreshPacer
     {
@@ -253,9 +257,9 @@ namespace DcTestRepull
 
         bool Ready(std::uint64_t nowMs) const { return nowMs >= readyAtMs; }
 
-        void Spent(std::uint64_t endMs, std::uint32_t costMs)
+        void Spent(std::uint64_t endMs, std::uint32_t costMs, std::uint32_t sharePct)
         {
-            readyAtMs = endMs + static_cast<std::uint64_t>(kRefreshGapPerCost) * costMs;
+            readyAtMs = endMs + RefreshGapMs(costMs, sharePct);
         }
     };
 

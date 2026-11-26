@@ -41,6 +41,7 @@
 #include "Ai/Dungeon/DungeonClear/DcApproachState.h"
 #include "Ai/Dungeon/DungeonClear/DcPullContext.h"
 #include "Ai/Dungeon/DungeonClear/DcValueKeys.h"
+#include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/ChunkedPathfinder.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
@@ -865,7 +866,7 @@ void DcTestRunJob::TickRefresh()
     RefreshMember(bot, FindGm());
     uint64 const endMs = SteadyMs();
     uint32 const costMs = static_cast<uint32>(endMs - startMs);
-    g_refreshPacer.Spent(endMs, costMs);
+    g_refreshPacer.Spent(endMs, costMs, DcSettings::GetUInt(ObjectGuid::Empty, "TestRun.RefreshShare"));
     _refreshTally.Add(bot->GetName(), costMs);
     if (_refreshQueue.empty())
         LogRefreshDone();
@@ -945,10 +946,11 @@ void DcTestRunJob::LogRefreshDone() const
     LOG_INFO("playerbots.dungeonclear",
              "TESTRUN {} pull {}/{}: raid refreshed (maintenance, cooldowns, health and mana, pets): "
              "{}/{} member(s) over {:.1f}s, {} skipped; {} ms on the world thread, slowest {} at {} ms; "
-             "{}s to settle",
+             "{}s to settle; refresh share {}%",
              _record.runId, _pullTracker.pulls + 1, _pullCap, t.refreshed, t.queued,
              static_cast<double>(SteadyMs() - _refreshStartMs) / 1000.0, t.skipped, t.totalMs,
-             t.slowest.empty() ? std::string("-") : t.slowest, t.slowestMs, DcTestRepull::kSettleMs / 1000);
+             t.slowest.empty() ? std::string("-") : t.slowest, t.slowestMs, DcTestRepull::kSettleMs / 1000,
+             DcSettings::GetUInt(ObjectGuid::Empty, "TestRun.RefreshShare"));
 }
 
 bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
