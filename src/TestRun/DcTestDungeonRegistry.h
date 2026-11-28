@@ -286,7 +286,7 @@ namespace DcTestDungeonRegistry
         std::uint32_t value = 0;
     };
 
-    // Row-literal spellings: `SetInstanceData(62941, 0)`, `StorePersistent(0, 1)`.
+    // Row-literal spellings: `SetInstanceData(815, 0)`, `StorePersistent(0, 1)`.
     constexpr InstanceWrite SetInstanceData(std::uint32_t id, std::uint32_t value)
     {
         return InstanceWrite{InstanceWrite::Kind::Data, id, value};
@@ -297,7 +297,7 @@ namespace DcTestDungeonRegistry
         return InstanceWrite{InstanceWrite::Kind::Persistent, index, value};
     }
 
-    // "setData(62941,0)" / "persistent(0,1)", for logs.
+    // "setData(815,0)" / "persistent(0,1)", for logs.
     std::string DescribeWrite(InstanceWrite const& w);
 
     // One boss state set on the fresh instance before the first pull, for an encounter whose
