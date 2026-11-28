@@ -5993,10 +5993,10 @@ namespace DcUlduar
     // (3D); Yogg-Saron (33288, the kill credit) is summoned by her
     constexpr uint32 NPC_SARA = 33134;
     // the keepers' choice: persistent slot 0 holds one bit per keeper (Freya 0, Hodir 1,
-    // Mimiron 2, Thorim 3), and data 62941 makes Sara summon the chosen ones into her room
+    // Mimiron 2, Thorim 3), and data 815 makes Sara summon the chosen ones into her room
     constexpr uint32 PERSISTENT_KEEPERS_MASK = 0;
     constexpr uint32 KEEPER_FREYA_BIT        = 1u << 0;
-    constexpr uint32 DATA_KEEPER_TELEPORTED  = 62941;
+    constexpr uint32 DATA_KEEPER_TELEPORTED  = 815;
 
     // summoned by a console, and passive until attacked
     constexpr uint32 NPC_ALGALON = 32871;

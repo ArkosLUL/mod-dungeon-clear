@@ -1181,7 +1181,7 @@ TEST(DcTestDungeonRegistryTest, AlgalonYoggSaronAndThorimScenarioRows)
     // Freya only: keeper mask in the persistent slot 0, then the keepers' event for Sara
     ASSERT_EQ(yogg->preData.size(), 2u);
     EXPECT_EQ(R::DescribeWrite(yogg->preData[0]), "persistent(0,1)");
-    EXPECT_EQ(R::DescribeWrite(yogg->preData[1]), "setData(62941,0)");
+    EXPECT_EQ(R::DescribeWrite(yogg->preData[1]), "setData(815,0)");
     EXPECT_TRUE(yogg->preDespawn.empty());
     EXPECT_TRUE(yogg->useObjects.empty());
 
@@ -1339,11 +1339,11 @@ TEST(DcTestDungeonRegistryTest, PreDataAndUseObjectsAreValidated)
     std::vector<Row> const rows = ScenarioFixture();
 
     Row r = BossRow();
-    r.preData = {R::StorePersistent(0, 1), R::SetInstanceData(0, 7), R::SetInstanceData(62941, 0)};
+    r.preData = {R::StorePersistent(0, 1), R::SetInstanceData(0, 7), R::SetInstanceData(815, 0)};
     EXPECT_EQ(ValidateScenario(r, rows), "");  // data id 0 and persistent slot 0 are real
 
     Row bad = r;
-    bad.preData.push_back(R::SetInstanceData(62941, 5));
+    bad.preData.push_back(R::SetInstanceData(815, 5));
     EXPECT_NE(ValidateScenario(bad, rows), "");  // the same data written twice
     bad = r;
     bad.preData.push_back(R::StorePersistent(0, 3));
