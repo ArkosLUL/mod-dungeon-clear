@@ -187,6 +187,24 @@ namespace DcTestDungeonRegistry
             return { DcRosterPick::NeedClass(CLASS_HUNTER, 1), DcRosterPick::NeedClass(CLASS_MAGE, 1) };
         }
 
+        // Sartharion's engage calls in every living creature within 500yd, so none of these may stay
+        std::vector<std::uint32_t> ObsidianSanctumTrash()
+        {
+            namespace O = DcObsidianSanctum;
+            return { O::NPC_ONYX_SANCTUM_GUARDIAN, O::NPC_ONYX_BROOD_GENERAL, O::NPC_ONYX_BLAZE_MISTRESS,
+                     O::NPC_ONYX_FLIGHT_CAPTAIN };
+        }
+
+        Row SoloDrakeRow(char const* token, char const* name, std::uint32_t npc, std::uint32_t bossId,
+                         StartPoint drop)
+        {
+            return { token, name, DcObsidianSanctum::MAP, drop.x, drop.y, drop.z, drop.o, 80, "", 0,
+                     "os", { npc }, BossStateEquals(bossId, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
+                     {}, {}, RoomClear::Off,
+                     { Sized(25, 2, 4), Sized(10, 2, 2) },
+                     ObsidianSanctumTrash() };
+        }
+
         static_assert(DcTestRepull::kMaxPullCap <= DcTrialOfTheCrusader::HEROIC_ATTEMPTS,
                       "a heroic Anub'arak run spends one attempt per wipe, and with none left he never comes back");
     }
@@ -330,10 +348,11 @@ namespace DcTestDungeonRegistry
             // trigger (the chess objective plays the game instead), and
             // Nightbane lands only after the urn.
             { "kara",            "Karazhan",                      532, -11100.00f, -2003.98f,   49.89f, 0.577f, 70, "" },
-            // WotLK raids at 80, areatriggers 5379 (Ulduar) and 5503 (Trial of the
-            // Crusader). `toc` is already Trial of the Champion, hence `totc`.
+            // WotLK raids at 80, areatriggers 5379 (Ulduar), 5503 (Trial of the Crusader) and 5243
+            // (Obsidian Sanctum). `toc` is already Trial of the Champion, hence `totc`.
             { "uld",             "Ulduar",                        603,  -914.04f,  -148.98f,  463.14f, 6.280f, 80, "" },
             { "totc",            "Trial of the Crusader",         649,   563.61f,    80.68f,  395.20f, 1.590f, 80, "" },
+            { "os",              "The Obsidian Sanctum",          615,  3228.58f,   385.86f,   65.55f, 1.578f, 80, "" },
 
             // --- SCENARIOS (Karazhan chess plan, T1). A scenario is a slice of
             // a parent row: an in-map drop point, a focus roster and (usually)
@@ -640,6 +659,20 @@ namespace DcTestDungeonRegistry
                 kTwilightSlayer, kTwilightShadowblade, kEnslavedFireElemental } },
 
             FlameLeviathanRow(),
+
+            { "os-sartharion",   "Obsidian Sanctum: Sartharion",  DcObsidianSanctum::MAP, 3236.0f, 500.0f, 59.0f, 1.571f, 80, "", 0,
+              "os", { DcObsidianSanctum::NPC_SARTHARION },
+              BossStateEquals(DcObsidianSanctum::BOSS_SARTHARION, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
+              {}, {}, RoomClear::Off,
+              { Sized(25, 3, 5, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}),
+                Sized(10, 2, 3, {DcRosterPick::NeedClass(CLASS_HUNTER, 1)}) },
+              ObsidianSanctumTrash() },
+            SoloDrakeRow("os-tenebron", "Obsidian Sanctum: Tenebron", DcObsidianSanctum::NPC_TENEBRON,
+                         DcObsidianSanctum::BOSS_TENEBRON, {3282.54f, 668.89f, 86.28f, 3.403f}),
+            SoloDrakeRow("os-shadron", "Obsidian Sanctum: Shadron", DcObsidianSanctum::NPC_SHADRON,
+                         DcObsidianSanctum::BOSS_SHADRON, {3363.06f, 570.28f, 96.42f, 4.712f}),
+            SoloDrakeRow("os-vesperon", "Obsidian Sanctum: Vesperon", DcObsidianSanctum::NPC_VESPERON,
+                         DcObsidianSanctum::BOSS_VESPERON, {3145.68f, 565.71f, 89.35f, 4.712f}),
         };
         return rows;
     }

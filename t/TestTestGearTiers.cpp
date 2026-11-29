@@ -35,6 +35,7 @@ TEST(DcTestGearTiersTest, ExpansionOfKnownMaps)
     EXPECT_EQ(ExpansionOf(249), Expansion::Wotlk);    // Onyxia's Lair (3.3.5 level-80 revamp)
     EXPECT_EQ(ExpansionOf(603), Expansion::Wotlk);    // Ulduar
     EXPECT_EQ(ExpansionOf(649), Expansion::Wotlk);    // Trial of the Crusader
+    EXPECT_EQ(ExpansionOf(615), Expansion::Wotlk);
 }
 
 TEST(DcTestGearTiersTest, EveryRegistryRowIsClassified)

@@ -1846,3 +1846,83 @@ TEST(DcTestDungeonRegistryTest, ASeatedStartAndAStagingLineAreValidated)
     plain.start.staging = R::StagingLine{north, south};
     EXPECT_NE(ValidateScenario(plain, rows), "");
 }
+
+TEST(DcTestDungeonRegistryTest, ObsidianSanctumIsAWrathRaidRow)
+{
+    Row const* os = Find("os");
+    ASSERT_NE(os, nullptr);
+    EXPECT_EQ(os->mapId, 615u);
+    EXPECT_EQ(os->recommendedLevel, 80u);
+    EXPECT_EQ(os->heroicLevel, 0u);
+    EXPECT_STREQ(os->wing, "");
+    EXPECT_NEAR(os->x, 3228.58f, 0.01f);
+    EXPECT_NEAR(os->y, 385.86f, 0.01f);
+    EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*os));
+    EXPECT_EQ(Find("615"), os);
+}
+
+TEST(DcTestDungeonRegistryTest, ObsidianSanctumScenarioRows)
+{
+    namespace R = DcTestDungeonRegistry;
+    struct Expected
+    {
+        char const* token;
+        std::uint32_t npc;
+        char const* predicate;
+        float homeX, homeY, homeZ;
+    };
+    std::vector<Expected> const expected = {
+        {"os-sartharion", 28860, "bossState(0)==3", 3246.57f, 551.263f, 58.6164f},
+        {"os-tenebron", 30452, "bossState(1)==3", 3239.07f, 657.235f, 86.8775f},
+        {"os-shadron", 30451, "bossState(3)==3", 3363.06f, 525.28f, 98.362f},
+        {"os-vesperon", 30449, "bossState(2)==3", 3145.68f, 520.71f, 89.7f},
+    };
+    std::vector<std::uint32_t> const trash = {30453, 30680, 30681, 30682};
+    std::vector<std::uint32_t> const roster = {30452, 30451, 30449, 28860};
+    for (Expected const& e : expected)
+    {
+        Row const* row = Find(e.token);
+        ASSERT_NE(row, nullptr) << e.token;
+        EXPECT_STREQ(row->scenarioOf, "os") << e.token;
+        EXPECT_EQ(row->mapId, 615u) << e.token;
+        EXPECT_EQ(row->focusEntries, (std::vector<std::uint32_t>{e.npc})) << e.token;
+        EXPECT_EQ(R::DescribePredicate(row->success), e.predicate) << e.token;
+        EXPECT_TRUE(R::SuccessIsKill(row->success)) << e.token;
+        EXPECT_TRUE(row->preDone.empty()) << e.token;
+        EXPECT_STREQ(R::StartStepName(row->start), "aggro") << e.token;
+        EXPECT_TRUE(row->start.engageEntries.empty()) << e.token;
+        EXPECT_EQ(row->overallTimeoutS, R::kRaidScenarioOverallTimeoutS) << e.token;
+        EXPECT_EQ(row->clearRoomBeforeBoss, R::RoomClear::Off) << e.token;
+        EXPECT_EQ(row->preDespawn, trash) << e.token;
+        EXPECT_GT(std::hypot(row->x - e.homeX, row->y - e.homeY, row->z - e.homeZ), 44.0f) << e.token;
+        EXPECT_EQ(ValidateScenario(*row, All(), &roster), "") << e.token;
+    }
+    std::vector<std::uint32_t> const withoutDrakes = {28860};
+    EXPECT_NE(ValidateScenario(*Find("os-tenebron"), All(), &withoutDrakes), "");
+
+    Row const* sartharion = Find("os-sartharion");
+    EXPECT_GT(sartharion->x, 3220.0f);
+    EXPECT_LT(sartharion->x, 3250.0f);
+    EXPECT_GT(sartharion->y, 496.0f);
+    EXPECT_LT(sartharion->y, 504.0f);
+
+    for (std::uint32_t size : {25u, 10u})
+    {
+        DcRosterPick::Comp const* c = DcRosterPick::CompFor(sartharion->comps, size);
+        ASSERT_NE(c, nullptr) << size;
+        EXPECT_EQ(c->tanks, size == 25 ? 3u : 2u);
+        EXPECT_EQ(c->healers, size == 25 ? 5u : 3u);
+        ASSERT_EQ(c->needs.size(), 1u);
+        EXPECT_EQ(c->needs[0].classId, 3u);
+        EXPECT_EQ(DcRosterPick::ValidateComp(*c, size), "");
+    }
+    for (char const* token : {"os-tenebron", "os-shadron", "os-vesperon"})
+        for (std::uint32_t size : {25u, 10u})
+        {
+            DcRosterPick::Comp const* c = DcRosterPick::CompFor(Find(token)->comps, size);
+            ASSERT_NE(c, nullptr) << token << " " << size;
+            EXPECT_EQ(c->tanks, 2u) << token;
+            EXPECT_EQ(c->healers, size == 25 ? 4u : 2u) << token;
+            EXPECT_TRUE(c->needs.empty()) << token;
+        }
+}

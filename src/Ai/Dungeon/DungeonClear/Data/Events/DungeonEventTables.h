@@ -5953,6 +5953,27 @@ namespace DcTrialOfTheCrusader
     constexpr float ARENA_CENTER_X = 563.672974f, ARENA_CENTER_Y = 139.571f, ARENA_CENTER_Z = 393.837006f;
 }
 
+namespace DcObsidianSanctum
+{
+    constexpr uint32 MAP = 615;
+
+    // must match DATA_* in the core's obsidian_sanctum.h
+    constexpr uint32 BOSS_SARTHARION = 0;
+    constexpr uint32 BOSS_TENEBRON   = 1;
+    constexpr uint32 BOSS_VESPERON   = 2;
+    constexpr uint32 BOSS_SHADRON    = 3;
+
+    constexpr uint32 NPC_SARTHARION = 28860;
+    constexpr uint32 NPC_TENEBRON   = 30452;
+    constexpr uint32 NPC_SHADRON    = 30451;
+    constexpr uint32 NPC_VESPERON   = 30449;
+
+    constexpr uint32 NPC_ONYX_SANCTUM_GUARDIAN = 30453;
+    constexpr uint32 NPC_ONYX_BROOD_GENERAL    = 30680;
+    constexpr uint32 NPC_ONYX_BLAZE_MISTRESS   = 30681;
+    constexpr uint32 NPC_ONYX_FLIGHT_CAPTAIN   = 30682;
+}
+
 // Ulduar (map 603), off the core's ulduar.h and the world DB. Shared by the roster
 // patch and the test harness's Ulduar scenarios.
 namespace DcUlduar
