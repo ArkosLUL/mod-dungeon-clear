@@ -122,7 +122,7 @@ struct DcRosterManager::Job
         DcRosterPool::RespecOutcome respec;
         bool judged = false;
         uint32 saveWaitMs = 0;
-        std::set<uint32> talentRows;  // the character_talent spells its respec save leaves
+        std::set<uint32> talentRows;  // the character_talent spells its last save leaves
         DcRosterProfessions::Outcome professions;
         std::string error;
     };
@@ -507,6 +507,22 @@ namespace
                  it.name.empty() ? std::string("no character") : it.name, why);
     }
 
+    // True once the character database holds the talent rows every save queued for the member
+    // leaves, polled every kPollMs. Fails the member with `why` once kSaveWaitMs have gone by
+    // since the caller last zeroed saveWaitMs.
+    bool SavesLanded(Job& j, Job::Item& it, Player* bot, uint32 diff, char const* why)
+    {
+        it.saveWaitMs += diff;
+        if (j.pollMs < kPollMs)
+            return false;
+        j.pollMs = 0;
+        if (TalentRowsAre(it.guid, TalentRowsDue(bot)))
+            return true;
+        if (it.saveWaitMs >= kSaveWaitMs)
+            FailItem(j, it, why);
+        return false;
+    }
+
     void TickAccounts(Job& j)
     {
         if (j.pollMs < kPollMs)
@@ -752,7 +768,8 @@ namespace
         m.level = bot->GetLevel();
         m.ilvl = DcBotProvisioning::AverageItemLevel(bot);
         m.cap = it.search.bestCap;
-        m.provisioned = true;
+        // a rolled member is geared once TickSaved finds its new talents in the character database
+        m.provisioned = !it.work.fullRoll;
 
         bot->SaveToDB(false, false);
         WriteRecord(j);
@@ -761,8 +778,11 @@ namespace
                  j.Tag(), it.work.index + 1, m.name, m.spec, m.role, m.level, m.ilvl, m.cap, it.search.probes,
                  DcProgressionTier::Get(bot));
         LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterProfessions::Describe(it.professions));
+        if (it.work.fullRoll)
+            it.talentRows = TalentRowsDue(bot);
         Logout(it.guid);
-        it.step = Job::Step::Done;
+        it.saveWaitMs = 0;
+        it.step = it.work.fullRoll ? Job::Step::Saved : Job::Step::Done;
     }
 
     void ProfessionsItem(Job& j, Job::Item& it, Player* bot)
@@ -873,7 +893,7 @@ namespace
         it.step = Job::Step::Saved;
     }
 
-    // logged out by now, done once the respec save has reached the character database
+    // logged out by now, done once its respec or final roster save has reached the character database
     void TickSaved(Job& j, Job::Item& it, uint32 diff)
     {
         it.saveWaitMs += diff;
@@ -882,7 +902,13 @@ namespace
         j.pollMs = 0;
         if (TalentRowsAre(it.guid, it.talentRows))
         {
-            LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterPool::DescribeRespec(it.respec));
+            if (j.kind == Job::Kind::Respec)
+                LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterPool::DescribeRespec(it.respec));
+            else
+            {
+                j.rec.Upsert(it.work.index).provisioned = true;
+                WriteRecord(j);
+            }
             it.step = Job::Step::Done;
             ++j.cursor;
         }
@@ -934,6 +960,10 @@ namespace
             DcBotProvisioning::UndoLoginGuild(bot, 0, j.Tag());
             Park(bot);
             it.parked = true;
+            // The roll's talents lived in memory and the logout saved them while Randomize's own save
+            // could still be queued, so the reloaded talents may be mixed or reset: roll again.
+            if (it.work.fullRoll && (it.step == Job::Step::Probe || it.step == Job::Step::Finish))
+                it.step = Job::Step::Ready;
         }
 
         uint8 const tier = static_cast<uint8>(j.rec.tier);
@@ -972,8 +1002,13 @@ namespace
                     it.step = Job::Step::Respec;
                 else if (j.kind == Job::Kind::Professions)
                     it.step = Job::Step::Professions;
+                else if (it.work.fullRoll)
+                {
+                    it.saveWaitMs = 0;
+                    it.step = Job::Step::Roll;
+                }
                 else
-                    it.step = it.work.fullRoll ? Job::Step::Roll : Job::Step::Probe;
+                    it.step = Job::Step::Probe;
                 return;
             case Job::Step::Roll:
                 // talents learned on Ebon Hold stop at its allowance
@@ -982,10 +1017,15 @@ namespace
                     it.step = Job::Step::Place;
                     return;
                 }
+                // the roll rewrites the talents, which a login save landing after it would delete or mix
+                if (!SavesLanded(j, it, bot, diff, "its login save never settled in the character database"))
+                    return;
                 if (!DcProvisionBudget::Take())
                     return;
                 DcBotProvisioning::Roll(bot, j.rec.level, j.rec.quality, GearLimit(it.search.cap, j.rec.quality),
                                         it.specNo);
+                // Finish waits for the save Randomize queued inside Roll, timed from here
+                it.saveWaitMs = 0;
                 Park(bot);
                 // Randomize clears every rewarded quest, the tier quests too, and puts the bot in a bot guild
                 DcBotProvisioning::UndoLoginGuild(bot, 0, j.Tag());
@@ -1021,16 +1061,8 @@ namespace
                     it.saveWaitMs = 0;
                 }
                 // a login that reset the talents queued a save deleting them
-                it.saveWaitMs += diff;
-                if (j.pollMs < kPollMs)
+                if (!SavesLanded(j, it, bot, diff, "its login save never settled in the character database"))
                     return;
-                j.pollMs = 0;
-                if (!TalentRowsAre(it.guid, TalentRowsDue(bot)))
-                {
-                    if (it.saveWaitMs >= kSaveWaitMs)
-                        FailItem(j, it, "its login save never settled in the character database");
-                    return;
-                }
                 if (!DcProvisionBudget::Take())
                     return;
                 RespecItem(j, it, bot);
@@ -1042,10 +1074,13 @@ namespace
                 ++j.cursor;
                 return;
             case Job::Step::Finish:
+                // the final save rewrites the talents Randomize saved, so it must not overtake that save
+                if (it.work.fullRoll &&
+                    !SavesLanded(j, it, bot, diff, "its roll's save never settled in the character database"))
+                    return;
                 if (!DcProvisionBudget::Take())
                     return;
                 FinishItem(j, it, bot);
-                ++j.cursor;
                 return;
             default:
                 return;
