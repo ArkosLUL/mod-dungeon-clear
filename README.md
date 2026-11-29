@@ -205,9 +205,12 @@ fixed set of characters on their own `dcroster<pool><n>` accounts, listed in a
 template (`conf/roster/dc_roster_demo.conf`), created, levelled, specced and
 geared once to an average item level with `.dc test roster create <pool>`,
 re-geared with `.dc test roster gear <pool> <ilvl>` and shown by `.dc test
-roster list <pool>`. Death knights are moved to their faction capital and bound
-there before their talents are set: on Ebon Hold the core grants a death knight
-only part of its talent points and takes back the rest at login.
+roster list <pool>`. A member that `create` or `gear` levels and specs counts as
+geared only once its new talents are in the character database, and is reported
+failed if they never get there. Death knights are moved to their faction
+capital and bound there before their talents are set: on Ebon Hold the core
+grants a death knight only part of its talent points and takes back the rest at
+login.
 `.dc test roster respec <pool>` does that for the death knights of a pool
 created before, then gives every member whose talents disagree with its
 recorded spec (points left unspent, most of them in another tree, or another

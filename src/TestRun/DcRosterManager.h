@@ -32,6 +32,11 @@ class DcRosterManager
 public:
     static DcRosterManager& Instance();
 
+    // A member either one rolls (DcRosterPool::Work::fullRoll) is rolled once its login save is in
+    // the character database, gets its tier quests back (each reward saves it) once the roll's own
+    // save is too, and is saved for the last time once those have landed. It is not geared from
+    // the roll until that last save has landed, and fails if a save never does; one that drops
+    // offline mid-roll is rolled again.
     bool Create(std::string const& pool, std::string* msg);
     bool Gear(std::string const& pool, uint32 ilvl, std::string* msg);
     // Every geared member, death knights off Ebon Hold first. One whose talents disagree with its
