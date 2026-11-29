@@ -6,6 +6,7 @@
 #ifndef _PLAYERBOT_DCROSTERPOOL_H
 #define _PLAYERBOT_DCROSTERPOOL_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -155,9 +156,23 @@ namespace DcRosterPool
     // Gear: every member that has a character. One a create never finished gets the full roll
     // too, or the gear pass would mark a level-1 character provisioned.
     WorkPlan PlanGear(Record const& rec);
-    // Respec: every geared death knight. Not an error when the pool has none.
+    // Respec: every geared member, any class; the job leaves alone those whose talents agree with
+    // their spec (SpecDrift). Not an error when the pool has none.
     WorkPlan PlanRespec(Record const& rec);
     WorkPlan PlanProfessions(Record const& rec);
+
+    // Points spent in each of a class's three talent trees, in talent tab order.
+    using TreePoints = std::array<std::uint32_t, 3>;
+    // What a premade spec link spends per tree. Entries are {tree, row, column, rank}, as
+    // PlayerbotAIConfig::ParseTempTalentsOrder parses Playerbots.PremadeSpecLink.
+    TreePoints LinkPoints(std::vector<std::vector<std::uint32_t>> const& link);
+    // The tree holding the most points, the first on a tie, as AiFactory reads a spec off talents.
+    std::size_t MainTree(TreePoints const& points);
+    // Why a member's talents disagree with its recorded spec, "" when they agree: every point the
+    // spec spends of the allowance is spent, most of them in the spec's tree, and the talents read
+    // the recorded role (not compared while that is "").
+    std::string SpecDrift(TreePoints const& have, std::uint32_t allowance, TreePoints const& spec,
+                          std::string const& role, std::string const& recordedRole);
 
     // Where a job puts a member before touching its talents. On Ebon Hold the core grants a
     // death knight only its level-55 points plus quest rewards, and at every login there it
@@ -174,8 +189,11 @@ namespace DcRosterPool
         std::uint32_t index = 0;
         std::string name;
         std::string spec;
+        bool respecced = false;  // false: the talents agreed with the spec and were left alone
+        std::string drift;       // SpecDrift's reason
+        std::string readBefore;  // spec and role the talents read, "balance dps"
         std::string roleBefore;  // as recorded
-        std::string roleAfter;   // read off the new talents
+        std::string roleAfter;   // read off the talents it ends with
         std::uint32_t mapBefore = 0;
         std::uint32_t mapAfter = 0;
         std::uint32_t homeBefore = 0;
@@ -186,7 +204,8 @@ namespace DcRosterPool
     };
     // off Ebon Hold, bound off it, every point spent
     bool RespecComplete(RespecOutcome const& o);
-    // "#13 Uldxam (blood pve, tank): map 609 -> 0, homebind 609 -> 0, talents 25 -> 71 of 71"
+    // "#6 Obspaf (resto pve, heal): respecced from balance dps (0 of 71 talent points spent),
+    // talents 0 -> 71 of 71", "#1 Obspaa (prot pve, tank): already on its spec, talents 71 of 71"
     std::string DescribeRespec(RespecOutcome const& o);
 }
 

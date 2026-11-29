@@ -589,10 +589,45 @@ namespace DcRosterPool
     {
         WorkPlan plan;
         for (MemberRecord const& m : rec.members)
-            if (m.guid && m.provisioned && m.classId == kDeathKnightClass)
+            if (m.guid && m.provisioned)
                 plan.work.push_back({m.index, false, false});
         plan.ok = true;
         return plan;
+    }
+
+    TreePoints LinkPoints(std::vector<std::vector<std::uint32_t>> const& link)
+    {
+        TreePoints points{};
+        for (std::vector<std::uint32_t> const& entry : link)
+            if (entry.size() >= 4 && entry[0] < points.size())
+                points[entry[0]] += entry[3];
+        return points;
+    }
+
+    std::size_t MainTree(TreePoints const& points)
+    {
+        std::size_t best = 0;
+        for (std::size_t i = 1; i < points.size(); ++i)
+            if (points[i] > points[best])
+                best = i;
+        return best;
+    }
+
+    std::string SpecDrift(TreePoints const& have, std::uint32_t allowance, TreePoints const& spec,
+                          std::string const& role, std::string const& recordedRole)
+    {
+        std::uint32_t const spent = have[0] + have[1] + have[2];
+        std::uint32_t const want = std::min(allowance, spec[0] + spec[1] + spec[2]);
+        if (!want)
+            return "";
+        if (spent < want)
+            return std::to_string(spent) + " of " + std::to_string(want) + " talent points spent";
+        if (MainTree(have) != MainTree(spec))
+            return "most points in tree " + std::to_string(MainTree(have) + 1) + ", the spec's in tree " +
+                   std::to_string(MainTree(spec) + 1);
+        if (!recordedRole.empty() && role != recordedRole)
+            return "talents read " + role + ", recorded " + recordedRole;
+        return "";
     }
 
     WorkPlan PlanProfessions(Record const& rec)
@@ -627,11 +662,17 @@ namespace DcRosterPool
         {
             return before == after ? std::to_string(after) : std::to_string(before) + " -> " + std::to_string(after);
         };
-        std::string out = "#" + std::to_string(o.index + 1) + " " + o.name + " (" + o.spec + ", " + o.roleAfter +
-                          "): map " + change(o.mapBefore, o.mapAfter) + ", homebind " +
-                          change(o.homeBefore, o.homeAfter) + ", talents " + std::to_string(o.talentsBefore) +
-                          " -> " + std::to_string(o.talentsAfter) + " of " + std::to_string(o.allowance);
-        if (!o.roleBefore.empty() && o.roleBefore != o.roleAfter)
+        std::string out = "#" + std::to_string(o.index + 1) + " " + o.name + " (" + o.spec + ", " + o.roleAfter + "): ";
+        if (o.respecced)
+            out += "respecced from " + o.readBefore + " (" + o.drift + "), ";
+        else
+            out += "already on its spec, ";
+        if (o.mapBefore != o.mapAfter || o.homeBefore != o.homeAfter)
+            out += "map " + change(o.mapBefore, o.mapAfter) + ", homebind " + change(o.homeBefore, o.homeAfter) +
+                   ", ";
+        out += "talents " + (o.respecced ? std::to_string(o.talentsBefore) + " -> " : std::string()) +
+               std::to_string(o.talentsAfter) + " of " + std::to_string(o.allowance);
+        if (o.respecced && !o.roleBefore.empty() && o.roleBefore != o.roleAfter)
             out += ", recorded role was " + o.roleBefore;
         if (o.mapAfter == kEbonHoldMap || o.homeAfter == kEbonHoldMap)
             out += ", still on Ebon Hold";

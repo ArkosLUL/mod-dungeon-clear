@@ -1189,7 +1189,16 @@ void DcTestRunJob::TickProvisioningRoster()
         if (!_pool.empty() && entry.roleMismatch)
         {
             FailSetup("pool '" + _pool + "' records " + entry.name + " as " + slot.role + " but its talents read " +
-                      detected + " (.dc test roster list " + _pool + ")");
+                      detected + " (.dc test roster respec " + _pool + " puts it back)");
+            return;
+        }
+        // Lost talents can still read the recorded role (a talentless rogue reads dps), and the
+        // pre-pull refresh's maintenance would spend the points on a spec of its own picking.
+        if (!_pool.empty() && bot->GetFreeTalentPoints())
+        {
+            FailSetup("pool '" + _pool + "' member " + entry.name + " has " +
+                      std::to_string(bot->GetFreeTalentPoints()) + " unspent talent points (.dc test roster respec " +
+                      _pool + " puts it back)");
             return;
         }
 

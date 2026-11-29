@@ -209,8 +209,12 @@ roster list <pool>`. Death knights are moved to their faction capital and bound
 there before their talents are set: on Ebon Hold the core grants a death knight
 only part of its talent points and takes back the rest at login.
 `.dc test roster respec <pool>` does that for the death knights of a pool
-created before, learns their spec's talents again and lists the result per
-death knight in `.dc test roster list <pool>`. Every member also holds all
+created before, then gives every member whose talents disagree with its
+recorded spec (points left unspent, most of them in another tree, or another
+role read off them) that spec's talents and glyphs again, leaves the rest
+alone and lists the result per member in `.dc test roster list <pool>`. A run
+refuses a pool member whose talents read another role than recorded or leave
+points unspent, and names that command. Every member also holds all
 eleven primary professions at the realm's top skill (450 for a level-80 Wrath
 character): each trainer rank, the perks the core grants on skill (Toughness,
 Master of Anatomy, Lifeblood), Mixology, one specialization where a profession

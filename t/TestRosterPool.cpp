@@ -344,32 +344,69 @@ TEST(DcRosterPool, GearTakesEveryMemberWithACharacter)
     EXPECT_FALSE(PlanGear(rec).ok);
 }
 
-TEST(DcRosterPool, RespecTakesGearedDeathKnightsOnly)
+TEST(DcRosterPool, RespecTakesEveryGearedMember)
 {
     Record rec;
-    rec.pool = "uld";
-    rec.members.push_back(Member(0, 2, "prot pve", 11));
+    rec.pool = "os15";
+    rec.members.push_back(Member(0, 2, "prot pve", 1));
     rec.members.push_back(Member(1, 6, "frost pve", 1));
     rec.members.push_back(Member(2, 6, "blood pve", 3, false));  // create never finished
     rec.members.push_back(Member(3, 6, "unholy pve", 3));
     rec.members.back().guid = 0;
-    rec.members.push_back(Member(4, 6, "blood pve", 3));
+    rec.members.push_back(Member(4, 11, "resto pve", 4));
     WorkPlan const plan = PlanRespec(rec);
     ASSERT_TRUE(plan.ok);
-    ASSERT_EQ(plan.work.size(), 2u);
-    EXPECT_EQ(plan.work[0].index, 1u);
-    EXPECT_EQ(plan.work[1].index, 4u);
+    ASSERT_EQ(plan.work.size(), 3u);
+    EXPECT_EQ(plan.work[0].index, 0u);
+    EXPECT_EQ(plan.work[1].index, 1u);
+    EXPECT_EQ(plan.work[2].index, 4u);
     for (Work const& w : plan.work)
     {
         EXPECT_FALSE(w.needsCharacter);
         EXPECT_FALSE(w.fullRoll);
     }
 
-    Record noDk;
-    noDk.members.push_back(Member(0, 2, "prot pve", 11));
-    WorkPlan const none = PlanRespec(noDk);
+    Record empty;
+    WorkPlan const none = PlanRespec(empty);
     EXPECT_TRUE(none.ok);
     EXPECT_TRUE(none.work.empty());
+}
+
+TEST(DcRosterPool, SpecLinkPointsAndMainTree)
+{
+    // resto pve druid: 14 in Balance, 57 in Restoration
+    std::vector<std::vector<std::uint32_t>> const link = {
+        {2, 0, 1, 5}, {2, 1, 0, 3}, {2, 10, 1, 49}, {0, 0, 1, 5}, {0, 1, 2, 9}};
+    TreePoints const points = LinkPoints(link);
+    EXPECT_EQ(points, (TreePoints{14, 0, 57}));
+    EXPECT_EQ(MainTree(points), 2u);
+
+    EXPECT_EQ(LinkPoints({}), (TreePoints{0, 0, 0}));
+    EXPECT_EQ(LinkPoints({{3, 0, 0, 5}, {1, 0}}), (TreePoints{0, 0, 0}));  // no tree 3, too short
+
+    EXPECT_EQ(MainTree({0, 0, 0}), 0u);
+    EXPECT_EQ(MainTree({20, 20, 5}), 0u);  // a tie goes to the first tree, as AiFactory reads it
+    EXPECT_EQ(MainTree({0, 51, 20}), 1u);
+}
+
+TEST(DcRosterPool, SpecDriftNamesWhatDisagrees)
+{
+    TreePoints const resto = {14, 0, 57};
+
+    EXPECT_EQ(SpecDrift({14, 0, 57}, 71, resto, "heal", "heal"), "");
+    EXPECT_EQ(SpecDrift({13, 0, 58}, 71, resto, "heal", "heal"), "");  // another build of the same tree
+
+    // the core reset them at login: os15's druid
+    EXPECT_EQ(SpecDrift({0, 0, 0}, 71, resto, "dps", "heal"), "0 of 71 talent points spent");
+    EXPECT_EQ(SpecDrift({14, 0, 40}, 71, resto, "heal", "heal"), "54 of 71 talent points spent");
+    EXPECT_EQ(SpecDrift({58, 0, 13}, 71, resto, "dps", "heal"), "most points in tree 1, the spec's in tree 3");
+    // a bear on a cat's record: same tree, another role
+    EXPECT_EQ(SpecDrift({0, 60, 11}, 71, {0, 55, 16}, "tank", "dps"), "talents read tank, recorded dps");
+    EXPECT_EQ(SpecDrift({0, 60, 11}, 71, {0, 55, 16}, "tank", ""), "");
+
+    // a spec spending less than the allowance asks no more than it spends
+    EXPECT_EQ(SpecDrift({0, 0, 60}, 71, {0, 0, 60}, "heal", "heal"), "");
+    EXPECT_EQ(SpecDrift({0, 0, 0}, 0, resto, "dps", "heal"), "");  // nothing to spend yet
 }
 
 TEST(DcRosterPool, ProfessionsTakeEveryGearedMember)
@@ -429,6 +466,9 @@ TEST(DcRosterPool, RespecReportNamesWhatChanged)
     o.index = 12;
     o.name = "Uldxam";
     o.spec = "blood pve";
+    o.respecced = true;
+    o.drift = "25 of 71 talent points spent";
+    o.readBefore = "blood tank";
     o.roleBefore = "tank";
     o.roleAfter = "tank";
     o.mapBefore = kEbonHoldMap;
@@ -440,14 +480,17 @@ TEST(DcRosterPool, RespecReportNamesWhatChanged)
     o.allowance = 71;
     EXPECT_TRUE(RespecComplete(o));
     EXPECT_EQ(DescribeRespec(o),
-              "#13 Uldxam (blood pve, tank): map 609 -> 0, homebind 609 -> 0, talents 25 -> 71 of 71");
+              "#13 Uldxam (blood pve, tank): respecced from blood tank (25 of 71 talent points spent), "
+              "map 609 -> 0, homebind 609 -> 0, talents 25 -> 71 of 71");
 
     o.mapBefore = 0;
     o.homeBefore = 0;
     o.talentsBefore = 71;
     o.roleBefore = "dps";
+    o.drift = "talents read tank, recorded dps";
     EXPECT_EQ(DescribeRespec(o),
-              "#13 Uldxam (blood pve, tank): map 0, homebind 0, talents 71 -> 71 of 71, recorded role was dps");
+              "#13 Uldxam (blood pve, tank): respecced from blood tank (talents read tank, recorded dps), "
+              "talents 71 -> 71 of 71, recorded role was dps");
 
     o.roleBefore = "tank";
     o.talentsAfter = 68;
@@ -461,6 +504,45 @@ TEST(DcRosterPool, RespecReportNamesWhatChanged)
 
     RespecOutcome const unset;
     EXPECT_FALSE(RespecComplete(unset));
+}
+
+TEST(DcRosterPool, RespecReportForAnyClass)
+{
+    RespecOutcome o;
+    o.index = 5;
+    o.name = "Obspaf";
+    o.spec = "resto pve";
+    o.respecced = true;
+    o.drift = "0 of 71 talent points spent";
+    o.readBefore = "balance dps";
+    o.roleBefore = "heal";
+    o.roleAfter = "heal";
+    o.mapBefore = o.mapAfter = 1;
+    o.homeBefore = o.homeAfter = 1;
+    o.talentsBefore = 0;
+    o.talentsAfter = 71;
+    o.allowance = 71;
+    EXPECT_TRUE(RespecComplete(o));
+    EXPECT_EQ(DescribeRespec(o), "#6 Obspaf (resto pve, heal): respecced from balance dps (0 of 71 talent points "
+                                 "spent), talents 0 -> 71 of 71");
+
+    RespecOutcome left;
+    left.index = 0;
+    left.name = "Obspaa";
+    left.spec = "prot pve";
+    left.roleBefore = "tank";
+    left.roleAfter = "tank";
+    left.talentsBefore = 71;
+    left.talentsAfter = 71;
+    left.allowance = 71;
+    EXPECT_TRUE(RespecComplete(left));
+    EXPECT_EQ(DescribeRespec(left), "#1 Obspaa (prot pve, tank): already on its spec, talents 71 of 71");
+
+    // moved off Ebon Hold, talents fine
+    left.mapBefore = kEbonHoldMap;
+    left.homeBefore = kEbonHoldMap;
+    EXPECT_EQ(DescribeRespec(left),
+              "#1 Obspaa (prot pve, tank): already on its spec, map 609 -> 0, homebind 609 -> 0, talents 71 of 71");
 }
 
 TEST(DcRosterPool, FileNames)

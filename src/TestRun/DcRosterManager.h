@@ -34,8 +34,10 @@ public:
 
     bool Create(std::string const& pool, std::string* msg);
     bool Gear(std::string const& pool, uint32 ilvl, std::string* msg);
-    // Death knights only: off Ebon Hold, then the talents and glyphs of their recorded spec
-    // learned again. List shows each one's result once the job ends.
+    // Every geared member, death knights off Ebon Hold first. One whose talents disagree with its
+    // recorded spec (DcRosterPool::SpecDrift) learns that spec's talents and glyphs again, once
+    // its login save is in the character database, and is done once the new talents are too; the
+    // rest are left alone. List shows each member's result once the job ends.
     bool Respec(std::string const& pool, std::string* msg);
     bool Professions(std::string const& pool, std::string* msg);
     std::vector<std::string> List(std::string const& pool) const;

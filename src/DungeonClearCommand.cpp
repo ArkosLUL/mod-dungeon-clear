@@ -1351,9 +1351,9 @@ public:
         return true;
     }
 
-    // `.dc test roster respec <pool>`: move the pool's death knights off Ebon Hold, bind them in
-    // their capital and learn their spec's talents again. Runs in the background; `list` shows
-    // progress, then one result line per death knight.
+    // `.dc test roster respec <pool>`: move the pool's death knights off Ebon Hold and bind them in
+    // their capital, then put every member whose talents disagree with its recorded spec back on
+    // it. Runs in the background; `list` shows progress, then one result line per member.
     static bool HandleTestRosterRespec(ChatHandler* handler, Tail args)
     {
         if (DcDisabledNotice(handler))

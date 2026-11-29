@@ -25,6 +25,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "QueryResult.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringFormat.h"
@@ -88,6 +89,7 @@ struct DcRosterManager::Job
         Roll,
         Probe,
         Respec,
+        Saved,
         Professions,
         Finish,
         Done,
@@ -118,6 +120,9 @@ struct DcRosterManager::Job
         DcRosterGear::Search search;
         std::vector<SavedItem> best;
         DcRosterPool::RespecOutcome respec;
+        bool judged = false;
+        uint32 saveWaitMs = 0;
+        std::set<uint32> talentRows;  // the character_talent spells its respec save leaves
         DcRosterProfessions::Outcome professions;
         std::string error;
     };
@@ -164,6 +169,7 @@ namespace
     constexpr uint32 kReloginAfterMs = 5 * 1000;
     constexpr uint32 kMaxLogins = 3;
     constexpr uint32 kPlaceWaitMs = 30 * 1000;
+    constexpr uint32 kSaveWaitMs = 60 * 1000;
 
     uint64 NowUnixMs()
     {
@@ -268,6 +274,52 @@ namespace
     char const* RoleOf(Player* bot)
     {
         return PlayerbotAI::IsTank(bot, true) ? "tank" : PlayerbotAI::IsHeal(bot, true) ? "heal" : "dps";
+    }
+
+    DcRosterPool::TreePoints TreePointsOf(Player* bot)
+    {
+        DcRosterPool::TreePoints points{};
+        for (auto const& tab : AiFactory::GetPlayerSpecTabs(bot))
+            if (static_cast<std::size_t>(tab.first) < points.size())
+                points[tab.first] = tab.second;
+        return points;
+    }
+
+    // the link InitTalentsBySpecNo starts from at the member's level
+    std::vector<std::vector<uint32>> const& SpecLink(Player* bot, int specNo)
+    {
+        auto const& links = DC_PB_CONFIG(ParsedSpecLinkOrder, parsedSpecLinkOrder)[bot->getClass()][specNo];
+        uint32 level = std::min<uint32>(bot->GetLevel(), DEFAULT_MAX_LEVEL);
+        while (level > 1 && level < DEFAULT_MAX_LEVEL && links[level].empty())
+            --level;
+        return links[level];
+    }
+
+    // the character_talent rows the member's talents stand for once every queued save has landed
+    std::set<uint32> TalentRowsDue(Player* bot)
+    {
+        std::set<uint32> out;
+        for (auto const& entry : bot->GetTalentMap())
+            if (entry.second->State != PLAYERSPELL_NEW && entry.second->State != PLAYERSPELL_TEMPORARY)
+                out.insert(entry.first);
+        return out;
+    }
+
+    // Saves are queued, and with CharacterDatabase.WorkerThreads above 1 a later save can land
+    // before an earlier one: talents saved while an older save is still queued come back mixed
+    // with its rows (over the allowance, so the next login resets them all) or not at all.
+    bool TalentRowsAre(ObjectGuid guid, std::set<uint32> const& due)
+    {
+        std::set<uint32> saved;
+        if (QueryResult result =
+                CharacterDatabase.Query("SELECT spell FROM character_talent WHERE guid = {}", guid.GetCounter()))
+        {
+            do
+            {
+                saved.insert((*result)[0].Get<uint32>());
+            } while (result->NextRow());
+        }
+        return saved == due;
     }
 
     std::vector<Job::SavedItem> SnapshotGear(Player* bot)
@@ -754,6 +806,49 @@ namespace
         return true;
     }
 
+    // Reads the talents against the recorded spec into the outcome. False when the spec has no
+    // talent link to learn, the member failed.
+    bool Judge(Job& j, Job::Item& it, Player* bot)
+    {
+        DcRosterPool::TreePoints const spec = DcRosterPool::LinkPoints(SpecLink(bot, it.specNo));
+        if (!spec[0] && !spec[1] && !spec[2])
+        {
+            FailItem(j, it, "no Playerbots.PremadeSpecLink for '" + it.spec + "' at level " +
+                                std::to_string(bot->GetLevel()));
+            return false;
+        }
+
+        // forms off, as the run reads it: a cat druid in bear form reads tank
+        bot->RemoveAurasByType(SPELL_AURA_MOD_SHAPESHIFT);
+        std::string const role = RoleOf(bot);
+        DcRosterPool::MemberRecord const* m = j.rec.Find(it.work.index);
+        DcRosterPool::RespecOutcome& o = it.respec;
+        o.index = it.work.index;
+        o.name = bot->GetName();
+        o.spec = it.spec;
+        o.roleBefore = m ? m->role : std::string();
+        o.readBefore = AiFactory::GetPlayerSpecName(bot) + " " + role;
+        o.drift = DcRosterPool::SpecDrift(TreePointsOf(bot), bot->CalculateTalentsPoints(), spec, role, o.roleBefore);
+        return true;
+    }
+
+    void ReadAfter(DcRosterPool::RespecOutcome& o, Player* bot)
+    {
+        o.roleAfter = RoleOf(bot);
+        o.mapAfter = bot->GetMapId();
+        o.homeAfter = bot->m_homebindMapId;
+        o.talentsAfter = SpentTalentPoints(bot);
+        o.allowance = bot->CalculateTalentsPoints();
+    }
+
+    void LeaveAlone(Job& j, Job::Item& it, Player* bot)
+    {
+        ReadAfter(it.respec, bot);
+        LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterPool::DescribeRespec(it.respec));
+        Logout(it.guid);
+        it.step = Job::Step::Done;
+    }
+
     // The talent half of a roll: the same spec template, then glyphs, which read the talents.
     void RespecItem(Job& j, Job::Item& it, Player* bot)
     {
@@ -764,25 +859,35 @@ namespace
         PlayerbotFactory factory(bot, bot->GetLevel());
         factory.InitGlyphs(false);
 
-        DcRosterPool::MemberRecord& m = j.rec.Upsert(it.work.index);
         DcRosterPool::RespecOutcome& o = it.respec;
-        o.index = it.work.index;
-        o.name = bot->GetName();
-        o.spec = it.spec;
-        o.roleBefore = m.role;
-        o.roleAfter = RoleOf(bot);
-        o.mapAfter = bot->GetMapId();
-        o.homeAfter = bot->m_homebindMapId;
-        o.talentsAfter = SpentTalentPoints(bot);
-        o.allowance = bot->CalculateTalentsPoints();
+        o.respecced = true;
+        ReadAfter(o, bot);
 
         // a run picks members by the recorded role and refuses one whose talents read another
-        m.role = o.roleAfter;
+        j.rec.Upsert(it.work.index).role = o.roleAfter;
         bot->SaveToDB(false, false);
+        it.talentRows = TalentRowsDue(bot);
         WriteRecord(j);
-        LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterPool::DescribeRespec(o));
         Logout(it.guid);
-        it.step = Job::Step::Done;
+        it.saveWaitMs = 0;
+        it.step = Job::Step::Saved;
+    }
+
+    // logged out by now, done once the respec save has reached the character database
+    void TickSaved(Job& j, Job::Item& it, uint32 diff)
+    {
+        it.saveWaitMs += diff;
+        if (j.pollMs < kPollMs)
+            return;
+        j.pollMs = 0;
+        if (TalentRowsAre(it.guid, it.talentRows))
+        {
+            LOG_INFO("playerbots.dungeonclear", "{} member {}", j.Tag(), DcRosterPool::DescribeRespec(it.respec));
+            it.step = Job::Step::Done;
+            ++j.cursor;
+        }
+        else if (it.saveWaitMs >= kSaveWaitMs)
+            FailItem(j, it, "its new talents never showed up in the character database");
     }
 
     void TickProvision(Job& j, uint32 diff)
@@ -797,6 +902,11 @@ namespace
         }
 
         Job::Item& it = j.items[j.cursor];
+        if (it.step == Job::Step::Saved)
+        {
+            TickSaved(j, it, diff);
+            return;
+        }
         Player* bot = ObjectAccessor::FindPlayer(it.guid);
         if (!bot || !bot->IsInWorld() || !GET_PLAYERBOT_AI(bot))
         {
@@ -897,10 +1007,33 @@ namespace
                     it.step = Job::Step::Place;
                     return;
                 }
+                if (!it.judged)
+                {
+                    it.judged = true;
+                    if (!Judge(j, it, bot))
+                        return;
+                    if (it.respec.drift.empty())
+                    {
+                        LeaveAlone(j, it, bot);
+                        ++j.cursor;
+                        return;
+                    }
+                    it.saveWaitMs = 0;
+                }
+                // a login that reset the talents queued a save deleting them
+                it.saveWaitMs += diff;
+                if (j.pollMs < kPollMs)
+                    return;
+                j.pollMs = 0;
+                if (!TalentRowsAre(it.guid, TalentRowsDue(bot)))
+                {
+                    if (it.saveWaitMs >= kSaveWaitMs)
+                        FailItem(j, it, "its login save never settled in the character database");
+                    return;
+                }
                 if (!DcProvisionBudget::Take())
                     return;
                 RespecItem(j, it, bot);
-                ++j.cursor;
                 return;
             case Job::Step::Professions:
                 if (!DcProvisionBudget::Take())
@@ -954,11 +1087,11 @@ bool DcRosterManager::StartJob(std::unique_ptr<Job> job, std::string* msg)
             return busy(m.name);
 
     if (msg && job->kind == Job::Kind::Respec)
-        *msg = Acore::StringFormat("Roster pool '{}': respec started for {} death knight(s), the other {} member(s) "
-                                   "left alone. .dc test roster list {} shows progress and, once done, each "
-                                   "death knight's result.",
-                                   job->pool, job->items.size(), job->rec.members.size() - job->items.size(),
-                                   job->pool);
+        *msg = Acore::StringFormat("Roster pool '{}': respec started for {} member(s). Each one whose talents "
+                                   "disagree with its recorded spec learns that spec's talents and glyphs again, "
+                                   "the others are left alone. .dc test roster list {} shows progress and, once "
+                                   "done, each member's result.",
+                                   job->pool, job->items.size(), job->pool);
     else if (msg && job->kind == Job::Kind::Professions)
         *msg = Acore::StringFormat("Roster pool '{}': professions started for {} member(s): all {} primary "
                                    "professions to {} with their perks and recipes, then enchants and gems. .dc test "
@@ -1164,7 +1297,7 @@ bool DcRosterManager::Respec(std::string const& pool, std::string* msg)
     if (plan.work.empty())
     {
         if (msg)
-            *msg = "Roster pool '" + pool + "' has no geared death knight, nothing to respec.";
+            *msg = "Roster pool '" + pool + "' has no geared member, nothing to respec.";
         return true;
     }
 
@@ -1383,6 +1516,7 @@ void DcRosterManager::Tick(uint32 diff)
 
     std::size_t done = 0;
     std::size_t complete = 0;
+    std::size_t respecced = 0;
     std::string failures;
     std::vector<std::string> members;
     for (Job::Item const& it : j.items)
@@ -1398,6 +1532,7 @@ void DcRosterManager::Tick(uint32 diff)
                 complete += DcRosterProfessions::Complete(it.professions) ? 1 : 0;
             else
                 complete += DcRosterPool::RespecComplete(it.respec) ? 1 : 0;
+            respecced += it.respec.respecced ? 1 : 0;
         }
         else
             failures += "; " + failure;
@@ -1408,8 +1543,9 @@ void DcRosterManager::Tick(uint32 diff)
     }
     WriteRecord(j);
     if (j.kind == Job::Kind::Respec)
-        EndJob(Acore::StringFormat("finished: {}/{} death knights at full talents off Ebon Hold{}", complete,
-                                   j.items.size(), failures),
+        EndJob(Acore::StringFormat("finished: {} respecced, {} already on their spec, {}/{} at full talents off "
+                                   "Ebon Hold{}",
+                                   respecced, done - respecced, complete, j.items.size(), failures),
                std::move(members));
     else if (j.kind == Job::Kind::Professions)
         EndJob(Acore::StringFormat("finished: {}/{} with every primary profession at {}, its perks and Mixology{}",
