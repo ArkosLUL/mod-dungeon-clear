@@ -1529,7 +1529,7 @@ TEST(DcTestDungeonRegistryTest, AnubarakScenarioRow)
         DcRosterPick::Comp const* c = DcRosterPick::CompFor(anub->comps, size);
         ASSERT_NE(c, nullptr) << size;
         EXPECT_EQ(c->tanks, 3u);
-        EXPECT_EQ(c->healers, size == 25 ? 4u : 2u);
+        EXPECT_EQ(c->healers, size == 25 ? 5u : 2u);
         ASSERT_EQ(c->needs.size(), 2u);
         EXPECT_EQ(c->needs[0].classId, 3u);
         EXPECT_EQ(c->needs[1].classId, 8u);

@@ -491,7 +491,7 @@ namespace DcTestDungeonRegistry
               { DcTrialOfTheCrusader::BOSS_NORTHREND_BEASTS, DcTrialOfTheCrusader::BOSS_JARAXXUS,
                 DcTrialOfTheCrusader::BOSS_FACTION_CHAMPIONS, DcTrialOfTheCrusader::BOSS_TWIN_VALKYR },
               FocusOnEnter(AggroStart({}, true)), RoomClear::Off,
-              { Sized(25, 3, 4, AnubarakNeeds()), Sized(10, 3, 2, AnubarakNeeds()) },
+              { Sized(25, 3, 5, AnubarakNeeds()), Sized(10, 3, 2, AnubarakNeeds()) },
               {}, 140 },
 
             // Ulduar: Algalon. The antechamber console, used once with the key its lock asks for,
