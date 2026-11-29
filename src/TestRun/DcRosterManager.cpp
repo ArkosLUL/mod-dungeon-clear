@@ -87,6 +87,7 @@ struct DcRosterManager::Job
         Ready,
         Place,
         Roll,
+        Rolled,
         Probe,
         Respec,
         Saved,
@@ -962,8 +963,12 @@ namespace
             it.parked = true;
             // The roll's talents lived in memory and the logout saved them while Randomize's own save
             // could still be queued, so the reloaded talents may be mixed or reset: roll again.
-            if (it.work.fullRoll && (it.step == Job::Step::Probe || it.step == Job::Step::Finish))
-                it.step = Job::Step::Ready;
+            if (it.work.fullRoll)
+            {
+                it.saveWaitMs = 0;
+                if (it.step == Job::Step::Rolled || it.step == Job::Step::Probe || it.step == Job::Step::Finish)
+                    it.step = Job::Step::Ready;
+            }
         }
 
         uint8 const tier = static_cast<uint8>(j.rec.tier);
@@ -1024,12 +1029,25 @@ namespace
                     return;
                 DcBotProvisioning::Roll(bot, j.rec.level, j.rec.quality, GearLimit(it.search.cap, j.rec.quality),
                                         it.specNo);
-                // Finish waits for the save Randomize queued inside Roll, timed from here
-                it.saveWaitMs = 0;
+                // a spec or level change rerolls a geared member, which is not geared again until TickSaved
+                if (DcRosterPool::MemberRecord& m = j.rec.Upsert(it.work.index); m.provisioned)
+                {
+                    m.provisioned = false;
+                    WriteRecord(j);
+                }
                 Park(bot);
-                // Randomize clears every rewarded quest, the tier quests too, and puts the bot in a bot guild
+                // Randomize puts the bot in a bot guild
                 DcBotProvisioning::UndoLoginGuild(bot, 0, j.Tag());
+                it.saveWaitMs = 0;
+                it.step = Job::Step::Rolled;
+                return;
+            case Job::Step::Rolled:
+                // Randomize clears every rewarded quest, the tier quests too, and each reward Hold gives
+                // back saves the bot in full, the spec's talents with it: none may overtake Randomize's save
+                if (!SavesLanded(j, it, bot, diff, "its roll's save never settled in the character database"))
+                    return;
                 DcProgressionTier::Hold(bot, tier);
+                it.saveWaitMs = 0;
                 Measure(j, it, bot);
                 return;
             case Job::Step::Probe:
@@ -1074,9 +1092,9 @@ namespace
                 ++j.cursor;
                 return;
             case Job::Step::Finish:
-                // the final save rewrites the talents Randomize saved, so it must not overtake that save
+                // the final save must not overtake Hold's either, they carry the spec's talents in a pool with a tier
                 if (it.work.fullRoll &&
-                    !SavesLanded(j, it, bot, diff, "its roll's save never settled in the character database"))
+                    !SavesLanded(j, it, bot, diff, "its tier quest saves never settled in the character database"))
                     return;
                 if (!DcProvisionBudget::Take())
                     return;
