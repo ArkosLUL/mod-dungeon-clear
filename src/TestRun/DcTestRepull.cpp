@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <map>
+#include <utility>
 
 namespace DcTestRepull
 {
@@ -72,6 +73,8 @@ namespace DcTestRepull
         enterAided = false;
         enterAidedAtMs = 0;
         boardSent = false;
+        blessWaiting = false;
+        blessWaitFromMs = 0;
     }
 
     void Tracker::PullStarted(bool fighting)
@@ -116,6 +119,7 @@ namespace DcTestRepull
                     refreshed = false;
                     refreshing = false;
                     boardSent = false;
+                    blessWaiting = false;
                     return Action::Revive;
                 }
                 if (!s.allReady)
@@ -135,8 +139,15 @@ namespace DcTestRepull
                 }
                 if (!Settled())
                     return Action::None;
-                if (!FocusReady(s.focus, gossipStart) || !s.gossipReady || s.preStepPending || !s.seatedReady ||
-                    StartRetryInMs() != 0)
+                if (!FocusReady(s.focus, gossipStart))
+                    return Action::None;
+                if (!blessWaiting)
+                {
+                    blessWaiting = true;
+                    blessWaitFromMs = phaseMs;
+                }
+                if (!s.gossipReady || s.preStepPending || !s.seatedReady || StartRetryInMs() != 0 ||
+                    BlessingsHold(s))
                     return Action::None;
                 return Action::Start;
             }
@@ -193,6 +204,11 @@ namespace DcTestRepull
         return phase == Phase::Prepare && !boardSent && s.allReady && !s.seatedReady;
     }
 
+    bool Tracker::AsksBlessings(Sample const& s) const
+    {
+        return phase == Phase::Prepare && refreshed && s.allReady && !s.refreshPending;
+    }
+
     void Tracker::EnterAidGiven()
     {
         enterAided = true;
@@ -223,7 +239,67 @@ namespace DcTestRepull
         h.preStep = s.preStepPending;
         h.seated = !s.seatedReady;
         h.retry = StartRetryInMs() != 0;
+        h.blessings = BlessingsHold(s);
         return h;
+    }
+
+    std::string DescribeHold(StartHold const& hold, std::size_t lacks, std::uint32_t blessWaitMs)
+    {
+        std::string out;
+        auto const add = [&out](bool held, std::string const& what)
+        {
+            if (held)
+                out += (out.empty() ? "" : ", ") + what;
+        };
+        add(hold.members, "members");
+        add(hold.focus, "focus");
+        add(hold.gossip, "gossip NPC");
+        add(hold.preStep, "object use");
+        add(hold.seated, "vehicles");
+        add(hold.retry, "start retry");
+        add(hold.blessings, "blessings (" + std::to_string(lacks) + " missing, " +
+                                std::to_string(blessWaitMs / 1000) + "s of " + std::to_string(kBlessWaitMs / 1000) +
+                                "s)");
+        return out;
+    }
+
+    std::vector<BlessingLack> BlessingLacks(std::vector<PaladinPlan> const& plans)
+    {
+        std::vector<BlessingLack> lacks;
+        for (PaladinPlan const& plan : plans)
+        {
+            bool castListed = plan.castBlessing.empty();
+            for (PlannedBlessing const& planned : plan.planned)
+            {
+                if (planned.given)
+                    continue;
+                lacks.push_back({planned.blessing, plan.paladin, planned.member});
+                castListed = castListed ||
+                             (planned.blessing == plan.castBlessing && planned.member == plan.castTarget);
+            }
+            if (!castListed)
+                lacks.push_back({plan.castBlessing, plan.paladin, plan.castTarget});
+        }
+        return lacks;
+    }
+
+    std::string DescribeLacks(std::vector<BlessingLack> const& lacks)
+    {
+        std::map<std::pair<std::string, std::string>, std::vector<std::string>> targets;
+        for (BlessingLack const& lack : lacks)
+            targets[{lack.blessing, lack.paladin}].push_back(lack.target);
+        if (targets.empty())
+            return "none";
+
+        std::string out;
+        for (auto& [from, names] : targets)
+        {
+            std::sort(names.begin(), names.end());
+            out += (out.empty() ? "" : "; ") + from.first + " from " + from.second + ":";
+            for (std::size_t i = 0; i < names.size(); ++i)
+                out += (i ? ", " : " ") + names[i];
+        }
+        return out;
     }
 
     std::vector<Spot> LineSlots(Spot const& from, Spot const& to, std::size_t count)

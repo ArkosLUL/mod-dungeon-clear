@@ -11,6 +11,7 @@
 #include <limits>
 #include <optional>
 #include <set>
+#include <utility>
 
 #include "CharacterCache.h"
 #include "DBCStores.h"
@@ -309,6 +310,11 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _pullTracker.focusOnEnter = row.start.focusOnEnter;
     _sightPull = 0;
     _sightOnFoot = 0;
+    _startHold = DcTestRepull::StartHold{};
+    _blessingLacks.clear();
+    _onlyBlessingsHeld = false;
+    _blessHeldMs = 0;
+    _pullBlessHeldMs = 0;
 
     _record = DcTestRunRecord::Record{};
     if (_isScenario)
@@ -776,6 +782,8 @@ std::string DcTestRunJob::StatusLine() const
                 _pullTracker.pulls + (_pullTracker.phase == DcTestRepull::Phase::Prepare ? 1u : 0u);
             out += ", pull " + std::to_string(shown) + "/" + std::to_string(_pullCap) + " " +
                    DcTestRepull::PhaseName(_pullTracker.phase);
+            if (std::string const held = StartHoldText(); !held.empty())
+                out += ", start held: " + held;
         }
         std::lock_guard<std::mutex> lock(_obsMutex);
         if (!_lastStatusState.empty())
@@ -849,6 +857,7 @@ DcTestRunLive::RunSnapshot DcTestRunJob::Snapshot() const
             if (next.has_value())
                 s.bossName = next->name;
         }
+    s.startHold = StartHoldText();
 
     // Not under _obsMutex: the watchdog writes _sinceProgressMs outside it too,
     // and both that write and this read happen on the world thread.
@@ -2292,8 +2301,15 @@ bool DcTestRunJob::AnyMemberDead(Player* tank)
 
 void DcTestRunJob::TickMonitoring(uint32 dt)
 {
+    bool const blessingsHeld = std::exchange(_onlyBlessingsHeld, false);
+    if (blessingsHeld)
+    {
+        _blessHeldMs += dt;
+        _pullBlessHeldMs += dt;
+    }
+
     DcTestRun::Observation obs;
-    obs.elapsedMs = _monitorMs;
+    obs.elapsedMs = _monitorMs - _blessHeldMs;
     obs.gmOnline = true;  // GM absence is handled in Tick()
 
     {
@@ -2516,8 +2532,9 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
 
         // The event progress sequence (DcRunState::eventProgressSeq) is the one
         // signal the harness cannot derive itself: a long scripted event (chess)
-        // bumps it on its own headway, and a change counts like a kill.
-        if (_progressClock.Step(dt, progressed, rs.eventProgressSeq))
+        // bumps it on its own headway, and a change counts like a kill. A start
+        // held for blessings alone stops the clock.
+        if (_progressClock.Step(blessingsHeld ? 0 : dt, progressed, rs.eventProgressSeq))
             _frozenDumpLogged = false;
         _sinceProgressMs = _progressClock.sinceMs;
 

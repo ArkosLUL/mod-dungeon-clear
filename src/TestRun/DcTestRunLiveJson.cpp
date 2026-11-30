@@ -85,6 +85,7 @@ namespace DcTestRunLive
               << ",\"state\":\"" << EscapeJson(run.state) << '"'
               << ",\"mapId\":" << run.mapId
               << ",\"stall\":\"" << EscapeJson(run.stall) << '"'
+              << ",\"startHold\":\"" << EscapeJson(run.startHold) << '"'
               << ",\"bossName\":\"" << EscapeJson(run.bossName) << '"'
               << ",\"sinceProgressS\":" << run.sinceProgressS
               << ",\"inCombat\":" << (run.inCombat ? "true" : "false")

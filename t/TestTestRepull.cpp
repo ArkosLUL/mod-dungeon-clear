@@ -6,20 +6,27 @@
 #include "gtest/gtest.h"
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "TestRun/DcTestObjectUse.h"
 #include "TestRun/DcTestRepull.h"
 
 using DcTestRepull::Action;
+using DcTestRepull::BlessingLack;
+using DcTestRepull::BlessingLacks;
+using DcTestRepull::DescribeHold;
+using DcTestRepull::DescribeLacks;
 using DcTestRepull::EngageReady;
 using DcTestRepull::Focus;
 using DcTestRepull::FocusReady;
+using DcTestRepull::kBlessWaitMs;
 using DcTestRepull::kEncounterOverMs;
 using DcTestRepull::kReviveRetryMs;
 using DcTestRepull::kSettleMs;
 using DcTestRepull::kStartHeldLogMs;
 using DcTestRepull::kStartRetryMs;
+using DcTestRepull::PaladinPlan;
 using DcTestRepull::ParsePullCap;
 using DcTestRepull::Phase;
 using DcTestRepull::RefreshPacer;
@@ -444,6 +451,252 @@ TEST(DcTestRepullTest, DeadMembersInPrepareAreRevivedAtMostEveryRetryWindow)
 
     // Once everyone stands, the raid is refreshed again before any start.
     EXPECT_EQ(StepAggro(t, Ready()), Action::Refresh);
+}
+
+// ---- the blessings ------------------------------------------------------------------------
+
+namespace
+{
+    Sample Unblessed()
+    {
+        Sample s = Ready();
+        s.blessed = false;
+        return s;
+    }
+
+    // Steps a fresh or revived tracker through its settle to the first step the blessings hold.
+    void ReachBlessingHold(Tracker& t)
+    {
+        ASSERT_EQ(StepAggro(t, Unblessed()), Action::Refresh);
+        for (std::uint32_t ms = 0; ms <= kSettleMs; ms += kStep)
+            ASSERT_EQ(StepAggro(t, Unblessed()), Action::None) << ms;
+        ASSERT_TRUE(t.Holds(Unblessed(), false).blessings);
+        ASSERT_EQ(t.BlessWaitMs(), 0u);
+    }
+
+    PaladinPlan Plan(std::string const& paladin)
+    {
+        PaladinPlan p;
+        p.paladin = paladin;
+        return p;
+    }
+}
+
+TEST(DcTestRepullTest, ASettledStartWaitsForTheBlessingsAndSaysSo)
+{
+    Tracker t;
+    ReachBlessingHold(t);
+    StartHold const h = t.Holds(Unblessed(), false);
+    EXPECT_TRUE(h.Any());
+    EXPECT_TRUE(h.OnlyBlessings());
+
+    ASSERT_EQ(StepAggro(t, Unblessed()), Action::None);
+    EXPECT_EQ(t.BlessWaitMs(), kStep);
+
+    EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
+    EXPECT_FALSE(t.Holds(Ready(), false).Any());
+}
+
+TEST(DcTestRepullTest, ABlessedRaidStartsAsSoonAsTheSettleIsOver)
+{
+    // Sample's own default, the raid with no paladin
+    EXPECT_TRUE(Sample{}.blessed);
+    Tracker t;
+    ReachStart(t);
+    EXPECT_EQ(t.BlessWaitMs(), 0u);
+}
+
+TEST(DcTestRepullTest, TheBlessingWaitGivesUpAfterItsMinute)
+{
+    Tracker t;
+    ReachBlessingHold(t);
+    for (std::uint32_t ms = kStep; ms < kBlessWaitMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Unblessed()), Action::None) << ms;
+    EXPECT_EQ(StepAggro(t, Unblessed()), Action::Start);
+    EXPECT_EQ(t.BlessWaitMs(), kBlessWaitMs);
+    EXPECT_FALSE(t.Holds(Unblessed(), false).Any());
+
+    // and stays given up while the start step is still trying
+    EXPECT_EQ(StepAggro(t, Unblessed()), Action::Start);
+}
+
+TEST(DcTestRepullTest, TheBlessingWaitCountsFromTheFocusBeingReady)
+{
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, Unblessed()), Action::Refresh);
+    Sample away = Unblessed();
+    away.focus.returning = true;
+    ASSERT_EQ(StepUntil(t, away, kSettleMs + 2 * kBlessWaitMs), Action::None);
+    StartHold const h = t.Holds(away, false);
+    EXPECT_TRUE(h.focus);
+    EXPECT_TRUE(h.blessings);
+    EXPECT_FALSE(h.OnlyBlessings());
+    EXPECT_EQ(t.BlessWaitMs(), 0u);
+
+    ASSERT_EQ(StepAggro(t, Unblessed()), Action::None);
+    for (std::uint32_t ms = kStep; ms < kBlessWaitMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Unblessed()), Action::None) << ms;
+    EXPECT_EQ(StepAggro(t, Unblessed()), Action::Start);
+}
+
+TEST(DcTestRepullTest, TheBlessingWaitDoesNotStartOverWhenAMemberOrTheBossMoves)
+{
+    Sample moving = Ready();
+    moving.allReady = false;
+    Sample patrol = Unblessed();
+    patrol.focus.returning = true;
+    for (Sample const& s : {moving, patrol})
+    {
+        Tracker t;
+        ReachBlessingHold(t);
+        for (std::uint32_t ms = kStep; ms < kBlessWaitMs; ms += kStep)
+            ASSERT_EQ(StepAggro(t, ms % (5 * kStep) ? Unblessed() : s), Action::None) << ms;
+        EXPECT_EQ(StepAggro(t, Unblessed()), Action::Start);
+    }
+}
+
+TEST(DcTestRepullTest, TheBlessingWaitRunsAlongsideTheOtherHolds)
+{
+    Tracker t;
+    ReachBlessingHold(t);
+    Sample onFoot = Unblessed();
+    onFoot.seatedReady = false;
+    for (std::uint32_t ms = kStep; ms <= kBlessWaitMs; ms += kStep)
+    {
+        ASSERT_EQ(StepAggro(t, onFoot), Action::None) << ms;
+        ASSERT_FALSE(t.Holds(onFoot, false).OnlyBlessings()) << ms;
+    }
+    StartHold const h = t.Holds(onFoot, false);
+    EXPECT_TRUE(h.seated);
+    EXPECT_FALSE(h.blessings);
+    EXPECT_EQ(StepAggro(t, Unblessed()), Action::Start);
+}
+
+TEST(DcTestRepullTest, ABossThatEngagesDuringTheBlessingWaitIsThePull)
+{
+    Tracker t;
+    ReachBlessingHold(t);
+    EXPECT_EQ(StepAggro(t, Fighting()), Action::Engaged);
+    EXPECT_EQ(t.pulls, 1u);
+    EXPECT_EQ(t.BlessWaitMs(), 0u);
+    EXPECT_FALSE(t.Holds(Unblessed(), false).Any());
+}
+
+TEST(DcTestRepullTest, EveryPullAfterAWipeWaitsForTheBlessingsAgain)
+{
+    Tracker t;
+    ReachBlessingHold(t);
+    ASSERT_EQ(StepUntil(t, Unblessed(), 2 * kBlessWaitMs), Action::Start);
+    t.PullStarted();
+    ASSERT_EQ(StepAggro(t, Fighting()), Action::None);
+    Sample dead = Fighting();
+    dead.anyAlive = false;
+    dead.anyDead = true;
+    ASSERT_EQ(StepUntil(t, dead, kWipeGrace * 2), Action::Wipe);
+    Sample quiet = dead;
+    quiet.encounterInProgress = false;
+    quiet.focus.inCombat = false;
+    ASSERT_EQ(StepAggro(t, quiet), Action::Revive);
+
+    ReachBlessingHold(t);
+    for (std::uint32_t ms = kStep; ms < kBlessWaitMs; ms += kStep)
+        ASSERT_EQ(StepAggro(t, Unblessed()), Action::None) << ms;
+    EXPECT_EQ(StepAggro(t, Unblessed()), Action::Start);
+}
+
+TEST(DcTestRepullTest, AMemberDyingInTheBlessingWaitStartsThePreparationOver)
+{
+    Tracker t;
+    ReachBlessingHold(t);
+    ASSERT_EQ(StepUntil(t, Unblessed(), kBlessWaitMs / 2), Action::None);
+    Sample dead = Unblessed();
+    dead.anyDead = true;
+    dead.allReady = false;
+    ASSERT_EQ(StepAggro(t, dead), Action::Revive);
+    EXPECT_EQ(t.BlessWaitMs(), 0u);
+    ReachBlessingHold(t);
+}
+
+TEST(DcTestRepullTest, TheBlessingsAreAskedOnlyOnceTheRefreshIsDone)
+{
+    Tracker t;
+    EXPECT_FALSE(t.AsksBlessings(Ready()));
+    ASSERT_EQ(StepAggro(t, Ready()), Action::Refresh);
+    EXPECT_FALSE(t.AsksBlessings(Refreshing()));
+    EXPECT_TRUE(t.AsksBlessings(Ready()));
+    Sample away = Ready();
+    away.allReady = false;
+    EXPECT_FALSE(t.AsksBlessings(away));
+    t.PullStarted();
+    EXPECT_FALSE(t.AsksBlessings(Ready()));
+}
+
+TEST(DcTestRepullTest, ARaidIsBlessedOnceEveryPlannedBlessingIsGivenAndNoCastIsDue)
+{
+    EXPECT_TRUE(BlessingLacks({}).empty());  // no paladin
+
+    PaladinPlan kings = Plan("Aurel");
+    kings.planned = {{"blessing of kings", "Bran", true}, {"blessing of kings", "Cora", false}};
+    PaladinPlan might = Plan("Dorn");
+    might.planned = {{"blessing of might", "Bran", true}};
+
+    std::vector<BlessingLack> lacks = BlessingLacks({kings, might});
+    ASSERT_EQ(lacks.size(), 1u);
+    EXPECT_EQ(lacks[0].blessing, "blessing of kings");
+    EXPECT_EQ(lacks[0].paladin, "Aurel");
+    EXPECT_EQ(lacks[0].target, "Cora");
+
+    // out of range, so no cast is due: Cora still lacks it
+    kings.castBlessing.clear();
+    EXPECT_EQ(BlessingLacks({kings}).size(), 1u);
+
+    kings.planned[1].given = true;
+    EXPECT_TRUE(BlessingLacks({kings, might}).empty());
+}
+
+TEST(DcTestRepullTest, ACastStillDueKeepsARaidUnblessed)
+{
+    PaladinPlan p = Plan("Aurel");
+    p.planned = {{"blessing of kings", "Cora", false}};
+    p.castBlessing = "blessing of kings";
+    p.castTarget = "Cora";
+    EXPECT_EQ(BlessingLacks({p}).size(), 1u);  // one blessing, not two
+
+    // a pet is nobody's planned member, the cast alone shows it
+    p.planned[0].given = true;
+    p.castBlessing = "blessing of might";
+    p.castTarget = "Fang";
+    std::vector<BlessingLack> const lacks = BlessingLacks({p});
+    ASSERT_EQ(lacks.size(), 1u);
+    EXPECT_EQ(lacks[0].target, "Fang");
+
+    // the same member's other blessing is a lack of its own
+    p.castTarget = "Cora";
+    ASSERT_EQ(BlessingLacks({p}).size(), 1u);
+    p.planned[0].given = false;
+    EXPECT_EQ(BlessingLacks({p}).size(), 2u);
+}
+
+TEST(DcTestRepullTest, MissingBlessingsAreListedByBlessingAndPaladin)
+{
+    EXPECT_EQ(DescribeLacks({}), "none");
+    EXPECT_EQ(DescribeLacks({{"blessing of might", "Dorn", "Eike"},
+                             {"blessing of kings", "Aurel", "Cora"},
+                             {"blessing of kings", "Aurel", "Bran"}}),
+              "blessing of kings from Aurel: Bran, Cora; blessing of might from Dorn: Eike");
+}
+
+TEST(DcTestRepullTest, TheStatusNamesWhatHoldsAStart)
+{
+    EXPECT_EQ(DescribeHold(StartHold{}, 0, 0), "");
+    StartHold h;
+    h.blessings = true;
+    EXPECT_EQ(DescribeHold(h, 3, 12500), "blessings (3 missing, 12s of 60s)");
+    h.focus = true;
+    EXPECT_EQ(DescribeHold(h, 3, 0), "focus, blessings (3 missing, 0s of 60s)");
+    StartHold others;
+    others.members = others.gossip = others.preStep = others.seated = others.retry = true;
+    EXPECT_EQ(DescribeHold(others, 0, 0), "members, gossip NPC, object use, vehicles, start retry");
 }
 
 // ---- the refresh, a member at a time ----------------------------------------------------
