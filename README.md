@@ -198,8 +198,10 @@ rides, those vehicles, riders and all, are moved to a line inside his arena.
 The refresh goes one member at a time, spaced so it never holds more of the
 world thread from the other raids on the realm than
 `DungeonClear.TestRun.RefreshShare` (half by default), and the raid gets 30 s
-to rebuff after the last member. The run record lists every pull with its start
-and end time.
+to rebuff after the last member. The pull then waits until every blessing the
+paladin bots mean to give is on its member, at most 60 s more, and the log names
+what was still missing when it gave up. The run record lists every pull with its
+start and end time.
 For runs that must field the same characters every time, a roster pool is a
 fixed set of characters on their own `dcroster<pool><n>` accounts, listed in a
 template (`conf/roster/dc_roster_demo.conf`), created, levelled, specced and

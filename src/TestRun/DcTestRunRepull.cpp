@@ -46,6 +46,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcRun.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearTuning.h"
+#include "TestRun/DcTestBlessings.h"
 #include "TestRun/DcTestObjectUse.h"
 #include "Util/DcProvisionBudget.h"
 
@@ -227,8 +228,27 @@ void DcTestRunJob::LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus
         add(Acore::StringFormat("the last use of the start object set nothing going, the next one in {}s at the "
                                 "earliest",
                                 (_pullTracker.StartRetryInMs() + 999) / 1000));
+    if (hold.blessings)
+        add(Acore::StringFormat("blessings, {}s of {}s: {}", _pullTracker.BlessWaitMs() / 1000,
+                                DcTestRepull::kBlessWaitMs / 1000, DcTestRepull::DescribeLacks(_blessingLacks)));
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: start held {}s past the settle: {}", _record.runId,
              _pullTracker.pulls + 1, _pullCap, _pullTracker.SettledForMs() / 1000, why);
+}
+
+std::string DcTestRunJob::StartHoldText() const
+{
+    if (!_repull || _stage.load() != Stage::Monitoring)
+        return "";
+    return DcTestRepull::DescribeHold(_startHold, _blessingLacks.size(), _pullTracker.BlessWaitMs());
+}
+
+std::vector<DcTestRepull::BlessingLack> DcTestRunJob::SampleBlessings() const
+{
+    std::vector<Player*> members;
+    for (Slot const& slot : _slots)
+        if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
+            members.push_back(bot);
+    return DcTestRepull::BlessingLacks(DcTestBlessings::Plans(members));
 }
 
 std::string DcTestRunJob::MembersNotReady() const
@@ -1051,6 +1071,7 @@ void DcTestRunJob::OpenBossPull(uint32 mask, bool engagedFirst)
     _pullStartMask = mask;
     _pullKillMs = 0;
     _lastEngageWhy.clear();
+    _pullBlessHeldMs = 0;
     // the walk in from the drop point counts as progress again
     _bestDistEntry = 0;
     _bestDist = -1.f;
@@ -1067,9 +1088,12 @@ void DcTestRunJob::CloseBossPull(std::string const& outcome, uint64 endMs)
 
 void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::Observation& obs)
 {
+    _startHold = DcTestRepull::StartHold{};
+    _blessingLacks.clear();
     Player* const anchor = AnchorInInstance();
     if (!anchor)
     {
+        _startHold.members = _pullTracker.Settled();
         if (_startHeldGate.Pass(_pullTracker.Settled(), dt, DcTestRepull::kStartHeldLogMs))
             LOG_INFO("playerbots.dungeonclear",
                      "TESTRUN {} pull {}/{}: start held: no member stands in instance {} of map {}; members: {}",
@@ -1092,6 +1116,11 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull 1: object use waits: {}", _record.runId, why);
             _lastPreStepWhy = why;
         }
+    }
+    if (_pullTracker.AsksBlessings(s))
+    {
+        _blessingLacks = SampleBlessings();
+        s.blessed = _blessingLacks.empty();
     }
     if (s.killSeen && !_pullKillMs)
     {
@@ -1136,11 +1165,18 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
                 if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
                     if (Pet* pet = bot->GetPet())
                         pet->m_CreatureSpellCooldowns.clear();
+            if (!s.blessed)
+                LOG_INFO("playerbots.dungeonclear",
+                         "TESTRUN {} pull {}/{} started without every blessing, {}s waited: {}", _record.runId,
+                         _pullTracker.pulls + 1, _pullCap, _pullTracker.BlessWaitMs() / 1000,
+                         DcTestRepull::DescribeLacks(_blessingLacks));
+            uint32 const blessHeldMs = _pullBlessHeldMs;
             bool const fightingAtStart = _start.IsObject();
             _pullTracker.PullStarted(fightingAtStart);
             OpenBossPull(mask, false);
-            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} started ({})", _record.runId,
-                     _pullTracker.pulls, _pullCap, DcTestDungeonRegistry::StartStepName(_start));
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} started ({}), held {}s for blessings",
+                     _record.runId, _pullTracker.pulls, _pullCap, DcTestDungeonRegistry::StartStepName(_start),
+                     blessHeldMs / 1000);
             break;
         }
         case DcTestRepull::Action::Engaged:
@@ -1195,11 +1231,12 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
     }
 
     // a start step that runs but fails has its own "start waits" line
-    DcTestRepull::StartHold const hold = _pullTracker.Holds(s, _start.IsGossip());
-    if (_startHeldGate.Pass(hold.Any(), dt, DcTestRepull::kStartHeldLogMs))
+    _startHold = _pullTracker.Holds(s, _start.IsGossip());
+    _onlyBlessingsHeld = _startHold.OnlyBlessings();
+    if (_startHeldGate.Pass(_startHold.Any(), dt, DcTestRepull::kStartHeldLogMs))
     {
-        LogStartHeld(anchor, s.focus, hold);
-        if (hold.seated)
+        LogStartHeld(anchor, s.focus, _startHold);
+        if (_startHold.seated)
             LogOnFootSight();
     }
 }

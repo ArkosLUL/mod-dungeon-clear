@@ -1083,3 +1083,7 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #    the user for the use. Header-only, pinned by t/TestTestRepull.cpp.)
 
 # New files added: TestRun/DcRosterProfessions.{h,cpp}
+
+# New files added: TestRun/DcTestBlessings.{h,cpp}
+#   (a re-pulled raid waits for its paladins' blessings: what playerbots' blessing
+#    planner owes whom. Kernel in TestRun/DcTestRepull, pinned by t/TestTestRepull.cpp.)

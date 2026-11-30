@@ -224,6 +224,7 @@ TEST(DcTestRunLiveJsonTest, LiveStallAndBossAreEmitted)
 {
     RunSnapshot s = Sample("tr-1", "wailing-caverns");
     s.stall = "can't reach Mutanus";
+    s.startHold = "blessings (3 missing, 12s of 60s)";
     s.bossName = "Mutanus the Devourer";
     s.sinceProgressS = 412;
     s.inCombat = true;
@@ -231,6 +232,7 @@ TEST(DcTestRunLiveJsonTest, LiveStallAndBossAreEmitted)
     std::string const json = Build(1700000000ull, {s});
 
     EXPECT_NE(json.find("\"stall\":\"can't reach Mutanus\""), std::string::npos);
+    EXPECT_NE(json.find("\"startHold\":\"blessings (3 missing, 12s of 60s)\""), std::string::npos);
     EXPECT_NE(json.find("\"bossName\":\"Mutanus the Devourer\""), std::string::npos);
     EXPECT_NE(json.find("\"sinceProgressS\":412"), std::string::npos);
     EXPECT_NE(json.find("\"inCombat\":true"), std::string::npos);
@@ -242,6 +244,7 @@ TEST(DcTestRunLiveJsonTest, LiveFieldsDefaultToEmptyNotAbsent)
     std::string const json = Build(1700000000ull, {Sample("tr-1", "deadmines")});
 
     EXPECT_NE(json.find("\"stall\":\"\""), std::string::npos);
+    EXPECT_NE(json.find("\"startHold\":\"\""), std::string::npos);
     EXPECT_NE(json.find("\"bossName\":\"\""), std::string::npos);
     EXPECT_NE(json.find("\"sinceProgressS\":0"), std::string::npos);
     EXPECT_NE(json.find("\"wiped\":false"), std::string::npos);

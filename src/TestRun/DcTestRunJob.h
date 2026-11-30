@@ -495,6 +495,11 @@ private:
     std::string _lastEngageWhy;  // the same for the engage after a gossip start, per pull
     std::string _lastPreStepWhy;
     DcTestRepull::ReportGate _startHeldGate;
+    DcTestRepull::StartHold _startHold;                      // as of the last step
+    std::vector<DcTestRepull::BlessingLack> _blessingLacks;  // same
+    bool _onlyBlessingsHeld = false;  // set by the last step, cleared by the step that counts it
+    uint32 _blessHeldMs = 0;          // time that held a start, left out of the no-progress and overall limits
+    uint32 _pullBlessHeldMs = 0;      // same, since the last pull opened
     uint32 _sightPull = 0;
     std::size_t _sightOnFoot = 0;
     std::deque<ObjectGuid> _refreshQueue;  // members the open refresh has yet to reach
@@ -510,6 +515,9 @@ private:
     Creature* FindGossipNpc(Player* anchor) const;
     std::string GossipNpcList() const;
     void LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus, DcTestRepull::StartHold const& hold) const;
+    // what holds the start, for the live status; empty while nothing does
+    std::string StartHoldText() const;
+    std::vector<DcTestRepull::BlessingLack> SampleBlessings() const;
     std::string MembersNotReady() const;
     // every member is in world and sits in a vehicle
     bool AllSeated() const;

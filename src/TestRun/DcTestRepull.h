@@ -19,8 +19,9 @@
 //
 //   Prepare   DC held at the drop point: revive, refresh member by member,
 //             settle once the last one is done, then start once the boss is
-//             home, and every member seated when the start asks for that. A
-//             boss that engages first is the pull.
+//             home, every member seated when the start asks for that, and the
+//             paladins done with their blessings or kBlessWaitMs gone. A boss
+//             that engages first is the pull.
 //   Pulling   DC runs the fight, or stays held when the start summons the
 //             focus. A kill ends the run; a wipe is everyone dead past the
 //             grace, or the encounter over with no kill. A row whose gossip
@@ -43,6 +44,9 @@ namespace DcTestRepull
     inline constexpr std::uint32_t kStartHeldLogMs = 30 * 1000;
     inline constexpr std::uint32_t kEnterAidRetryMs = 15 * 1000;
     inline constexpr std::uint32_t kStartRetryMs = 10 * 1000;
+    // how long missing blessings hold a start, counted from the first step of the
+    // preparation that found the raid, its refresh, the settle and the focus ready
+    inline constexpr std::uint32_t kBlessWaitMs = 60 * 1000;
 
     inline constexpr char kOutcomeKill[] = "kill";
     inline constexpr char kOutcomeWipe[] = "wipe";
@@ -98,6 +102,8 @@ namespace DcTestRepull
         bool preStepPending = false;
         // every member sits in a vehicle; always true unless the start waits for it
         bool seatedReady = true;
+        // BlessingLacks came back empty; always true until AsksBlessings
+        bool blessed = true;
     };
 
     bool BossFighting(Sample const& s);
@@ -111,9 +117,47 @@ namespace DcTestRepull
         bool preStep = false;  // preStepPending
         bool seated = false;   // !seatedReady
         bool retry = false;
+        bool blessings = false;  // !blessed, with kBlessWaitMs not gone yet
 
-        bool Any() const { return members || focus || gossip || preStep || seated || retry; }
+        bool Any() const { return members || focus || gossip || preStep || seated || retry || blessings; }
+        bool OnlyBlessings() const
+        {
+            return blessings && !(members || focus || gossip || preStep || seated || retry);
+        }
     };
+
+    // "focus, blessings (3 missing, 12s of 60s)"; empty when nothing holds
+    std::string DescribeHold(StartHold const& hold, std::size_t lacks, std::uint32_t blessWaitMs);
+
+    struct PlannedBlessing
+    {
+        std::string blessing;
+        std::string member;
+        bool given = false;  // on the member, or nothing this paladin could add to what is
+    };
+
+    // what a paladin bot's own plan says at one sample
+    struct PaladinPlan
+    {
+        std::string paladin;
+        std::vector<PlannedBlessing> planned;  // everything it owes the raid's members
+        std::string castBlessing;              // its next cast, "" with none due
+        std::string castTarget;                // a member or a pet
+    };
+
+    struct BlessingLack
+    {
+        std::string blessing;
+        std::string paladin;
+        std::string target;
+    };
+
+    // Every planned blessing not given, and every cast still due that is not one of those (a pet's).
+    // The raid is blessed when there is none, so one with no paladin always is.
+    std::vector<BlessingLack> BlessingLacks(std::vector<PaladinPlan> const& plans);
+
+    // "blessing of kings from A: B, C; blessing of might from D: E"
+    std::string DescribeLacks(std::vector<BlessingLack> const& lacks);
 
     enum class Phase : std::uint8_t
     {
@@ -178,6 +222,10 @@ namespace DcTestRepull
 
         bool boardSent = false;
 
+        // the first step of this preparation with everything but the blessings ready
+        bool blessWaiting = false;
+        std::uint32_t blessWaitFromMs = 0;
+
         Action Step(Sample const& s, std::uint32_t dtMs, std::uint32_t cap, bool gossipStart,
                     std::uint32_t wipeGraceMs);
 
@@ -188,6 +236,11 @@ namespace DcTestRepull
 
         bool BoardDue(Sample const& s) const;
         void MarkBoardSent() { boardSent = true; }
+
+        // the steps whose sample has to say whether the raid is blessed
+        bool AsksBlessings(Sample const& s) const;
+        std::uint32_t BlessWaitMs() const { return blessWaiting ? phaseMs - blessWaitFromMs : 0; }
+        bool BlessingsHold(Sample const& s) const { return !s.blessed && BlessWaitMs() < kBlessWaitMs; }
 
         EnterAid EnterAidDue(Sample const& s) const;
         void EnterAidGiven();

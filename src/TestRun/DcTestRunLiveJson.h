@@ -115,6 +115,7 @@ namespace DcTestRunLive
         // is most often waiting on exactly one of these: a stall the ladder has
         // not cleared, or a boss it cannot reach. Empty when not applicable.
         std::string stall;                 // current DcKey::StallReason
+        std::string startHold;             // what a re-pulling run's start waits for
         std::string bossName;              // current target boss/objective
         std::uint32_t sinceProgressS = 0;  // age of the no-progress watchdog
         bool inCombat = false;             // any member in combat
