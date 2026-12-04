@@ -30,6 +30,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "StringFormat.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
@@ -913,7 +914,7 @@ void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
     bot->RemoveAurasDueToSpell(kSpellSated);
     bot->RemoveAurasDueToSpell(kSpellExhaustion);
     bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
-    bot->RemoveAllSpellCooldown();
+    bot->GetSpellHistory()->ResetAllCooldowns();
 
     Pet* pet = bot->GetPet();
     if (!pet)
@@ -1164,7 +1165,7 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             for (Slot const& slot : _slots)
                 if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
                     if (Pet* pet = bot->GetPet())
-                        pet->m_CreatureSpellCooldowns.clear();
+                        pet->GetSpellHistory()->ResetAllCooldowns();
             if (!s.blessed)
                 LOG_INFO("playerbots.dungeonclear",
                          "TESTRUN {} pull {}/{} started without every blessing, {}s waited: {}", _record.runId,
