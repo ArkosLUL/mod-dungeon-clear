@@ -205,12 +205,53 @@ namespace DcTestDungeonRegistry
                      ObsidianSanctumTrash() };
         }
 
+        std::vector<std::uint32_t> IccLowerSpireDone()
+        {
+            namespace I = DcIcecrownCitadel;
+            // keep Deathwhisper before the gunship, her DONE spawns the ship and resets its state
+            return { I::BOSS_LORD_MARROWGAR, I::BOSS_LADY_DEATHWHISPER, I::BOSS_GUNSHIP_BATTLE,
+                     I::BOSS_DEATHBRINGER_SAURFANG };
+        }
+
+        std::vector<std::uint32_t> IccLowerSpireDoneAnd(std::vector<std::uint32_t> const& more)
+        {
+            std::vector<std::uint32_t> ids = IccLowerSpireDone();
+            ids.insert(ids.end(), more.begin(), more.end());
+            return ids;
+        }
+
+        Row IccRow(char const* token, char const* name, StartPoint drop, std::vector<std::uint32_t> focus,
+                   std::uint32_t bossId, std::vector<std::uint32_t> preDone, StartStep start,
+                   std::vector<std::uint32_t> preDespawn)
+        {
+            Row row{ token, name, DcIcecrownCitadel::MAP, drop.x, drop.y, drop.z, drop.o, 80, "", 0,
+                     "icc", std::move(focus), BossStateEquals(bossId, kEncounterDone), 0,
+                     kRaidScenarioOverallTimeoutS, 0,
+                     std::move(preDone), std::move(start), RoomClear::Off,
+                     { Sized(25, 2, 4), Sized(10, 2, 2) },
+                     std::move(preDespawn) };
+            row.preData = { SetInstanceData(DcIcecrownCitadel::DATA_BUFF_AVAILABLE, 0) };
+            return row;
+        }
+
+        Row IccPutricideRow()
+        {
+            namespace I = DcIcecrownCitadel;
+            Row row = IccRow("icc-putricide", "Icecrown Citadel: Professor Putricide",
+                             {4356.6f, 3185.0f, 389.4f, 1.571f}, { I::NPC_PROFESSOR_PUTRICIDE },
+                             I::BOSS_PROFESSOR_PUTRICIDE, IccLowerSpireDoneAnd({ I::BOSS_FESTERGUT, I::BOSS_ROTFACE }),
+                             AggroStart({}, true), { I::NPC_FESTERGUT, I::NPC_ROTFACE });
+            row.preState = { BossStateTo(I::BOSS_PROFESSOR_PUTRICIDE, kEncounterNotStarted) };
+            return row;
+        }
+
         static_assert(DcTestRepull::kMaxPullCap <= DcTrialOfTheCrusader::HEROIC_ATTEMPTS,
                       "a heroic Anub'arak run spends one attempt per wipe, and with none left he never comes back");
     }
 
     std::vector<Row> const& All()
     {
+        namespace I = DcIcecrownCitadel;
         // Entrances = areatrigger_teleport targets (acore_world). Stratholme
         // uses the main (Crusaders' Square) gate, not the service entrance.
         // Dire Maul East uses the courtyard portal by Pusillin's start.
@@ -348,11 +389,12 @@ namespace DcTestDungeonRegistry
             // trigger (the chess objective plays the game instead), and
             // Nightbane lands only after the urn.
             { "kara",            "Karazhan",                      532, -11100.00f, -2003.98f,   49.89f, 0.577f, 70, "" },
-            // WotLK raids at 80, areatriggers 5379 (Ulduar), 5503 (Trial of the Crusader) and 5243
-            // (Obsidian Sanctum). `toc` is already Trial of the Champion, hence `totc`.
+            // WotLK raids at 80, areatriggers 5379 (Ulduar), 5503 (Trial of the Crusader), 5243
+            // (Obsidian Sanctum) and 5670 (Icecrown Citadel). `toc` is already Trial of the Champion, hence `totc`.
             { "uld",             "Ulduar",                        603,  -914.04f,  -148.98f,  463.14f, 6.280f, 80, "" },
             { "totc",            "Trial of the Crusader",         649,   563.61f,    80.68f,  395.20f, 1.590f, 80, "" },
             { "os",              "The Obsidian Sanctum",          615,  3228.58f,   385.86f,   65.55f, 1.578f, 80, "" },
+            { "icc",             "Icecrown Citadel",              631,    76.86f,  2211.37f,   30.00f, 3.150f, 80, "" },
 
             // --- SCENARIOS (Karazhan chess plan, T1). A scenario is a slice of
             // a parent row: an in-map drop point, a focus roster and (usually)
@@ -673,6 +715,40 @@ namespace DcTestDungeonRegistry
                          DcObsidianSanctum::BOSS_SHADRON, {3363.06f, 570.28f, 96.42f, 4.712f}),
             SoloDrakeRow("os-vesperon", "Obsidian Sanctum: Vesperon", DcObsidianSanctum::NPC_VESPERON,
                          DcObsidianSanctum::BOSS_VESPERON, {3145.68f, 565.71f, 89.35f, 4.712f}),
+
+            IccRow("icc-marrowgar", "Icecrown Citadel: Lord Marrowgar", {-358.0f, 2211.0f, 42.32f, 3.142f},
+                   { I::NPC_LORD_MARROWGAR }, I::BOSS_LORD_MARROWGAR, {}, {},
+                   { I::NPC_SERVANT_OF_THE_THRONE, I::NPC_NERUBAR_BROODKEEPER, I::NPC_ANCIENT_SKELETAL_SOLDIER }),
+            IccRow("icc-deathwhisper", "Icecrown Citadel: Lady Deathwhisper", {-540.0f, 2211.0f, 57.05f, 3.142f},
+                   { I::NPC_LADY_DEATHWHISPER }, I::BOSS_LADY_DEATHWHISPER, { I::BOSS_LORD_MARROWGAR }, {},
+                   { I::NPC_DEATHSPEAKER_SERVANT, I::NPC_DEATHSPEAKER_DISCIPLE, I::NPC_DEATHSPEAKER_ZEALOT,
+                     I::NPC_DEATHSPEAKER_ATTENDANT, I::NPC_DEATHSPEAKER_HIGH_PRIEST }),
+            IccRow("icc-festergut", "Icecrown Citadel: Festergut", {4267.7f, 3095.0f, 360.39f, 1.571f},
+                   { I::NPC_FESTERGUT }, I::BOSS_FESTERGUT, IccLowerSpireDone(), {}, {}),
+            IccRow("icc-rotface", "Icecrown Citadel: Rotface", {4445.7f, 3095.0f, 360.39f, 1.571f},
+                   { I::NPC_ROTFACE }, I::BOSS_ROTFACE, IccLowerSpireDone(), {}, {}),
+            IccPutricideRow(),
+            IccRow("icc-blood-prince-council", "Icecrown Citadel: Blood Prince Council",
+                   {4590.0f, 2769.0f, 361.16f, 0.0f},
+                   { I::NPC_PRINCE_VALANAR, I::NPC_PRINCE_KELESETH, I::NPC_PRINCE_TALDARAM },
+                   I::BOSS_BLOOD_PRINCE_COUNCIL, {}, AggroStart({}, true),
+                   { I::NPC_DARKFALLEN_ADVISOR, I::NPC_DARKFALLEN_COMMANDER, I::NPC_DARKFALLEN_LIEUTENANT,
+                     I::NPC_DARKFALLEN_TACTICIAN }),
+            IccRow("icc-blood-queen", "Icecrown Citadel: Blood-Queen Lana'thel", {4575.0f, 2769.0f, 400.14f, 0.0f},
+                   { I::NPC_BLOOD_QUEEN_LANA_THEL }, I::BOSS_BLOOD_QUEEN_LANA_THEL,
+                   IccLowerSpireDoneAnd({ I::BOSS_BLOOD_PRINCE_COUNCIL }), {},
+                   { I::NPC_PRINCE_VALANAR, I::NPC_PRINCE_KELESETH, I::NPC_PRINCE_TALDARAM,
+                     I::NPC_BLOOD_QUEEN_LANA_THEL_INTRO }),
+            IccRow("icc-valithria", "Icecrown Citadel: Valithria Dreamwalker", {4270.0f, 2484.0f, 365.35f, 3.142f},
+                   { I::NPC_GREEN_DRAGON_COMBAT_TRIGGER }, I::BOSS_VALITHRIA_DREAMWALKER, IccLowerSpireDone(),
+                   AggroStart({ I::NPC_RISEN_ARCHMAGE }), {}),
+            IccRow("icc-lich-king", "Icecrown Citadel: The Lich King", {529.302f, -2124.49f, 840.857f, 3.1765f},
+                   { I::NPC_THE_LICH_KING }, I::BOSS_THE_LICH_KING,
+                   IccLowerSpireDoneAnd({ I::BOSS_FESTERGUT, I::BOSS_ROTFACE, I::BOSS_PROFESSOR_PUTRICIDE,
+                                          I::BOSS_BLOOD_PRINCE_COUNCIL, I::BOSS_BLOOD_QUEEN_LANA_THEL,
+                                          I::BOSS_VALITHRIA_DREAMWALKER, I::BOSS_SINDRAGOSA_GAUNTLET,
+                                          I::BOSS_SINDRAGOSA }),
+                   GossipStart(I::NPC_HIGHLORD_TIRION_FORDRING_LK, {{{I::MENU_TIRION_LICH_KING, 0}}}), {}),
         };
         return rows;
     }

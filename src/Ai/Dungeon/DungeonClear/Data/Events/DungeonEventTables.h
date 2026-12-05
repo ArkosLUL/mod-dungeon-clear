@@ -5974,6 +5974,61 @@ namespace DcObsidianSanctum
     constexpr uint32 NPC_ONYX_FLIGHT_CAPTAIN   = 30682;
 }
 
+namespace DcIcecrownCitadel
+{
+    constexpr uint32 MAP = 631;
+
+    // must match DataTypes in the core's icecrown_citadel.h
+    constexpr uint32 BOSS_LORD_MARROWGAR         = 0;
+    constexpr uint32 BOSS_LADY_DEATHWHISPER      = 1;
+    constexpr uint32 BOSS_GUNSHIP_BATTLE         = 2;
+    constexpr uint32 BOSS_DEATHBRINGER_SAURFANG  = 3;
+    constexpr uint32 BOSS_FESTERGUT              = 4;
+    constexpr uint32 BOSS_ROTFACE                = 5;
+    constexpr uint32 BOSS_PROFESSOR_PUTRICIDE    = 6;
+    constexpr uint32 BOSS_BLOOD_PRINCE_COUNCIL   = 7;
+    constexpr uint32 BOSS_BLOOD_QUEEN_LANA_THEL  = 8;
+    constexpr uint32 BOSS_VALITHRIA_DREAMWALKER  = 10;
+    constexpr uint32 BOSS_SINDRAGOSA             = 11;
+    constexpr uint32 BOSS_THE_LICH_KING          = 12;
+    constexpr uint32 BOSS_SINDRAGOSA_GAUNTLET    = 13;
+    constexpr uint32 DATA_BUFF_AVAILABLE         = 251;
+
+    // DungeonEncounter.dbc bits, which stop matching the boss-state slots after Blood-Queen
+    constexpr uint32 BIT_BLOOD_PRINCE_COUNCIL  = 7;
+    constexpr uint32 BIT_VALITHRIA_DREAMWALKER = 9;
+
+    constexpr uint32 NPC_LORD_MARROWGAR              = 36612;
+    constexpr uint32 NPC_LADY_DEATHWHISPER           = 36855;
+    constexpr uint32 NPC_FESTERGUT                   = 36626;
+    constexpr uint32 NPC_ROTFACE                     = 36627;
+    constexpr uint32 NPC_PROFESSOR_PUTRICIDE         = 36678;
+    constexpr uint32 NPC_PRINCE_VALANAR              = 37970;
+    constexpr uint32 NPC_PRINCE_KELESETH             = 37972;
+    constexpr uint32 NPC_PRINCE_TALDARAM             = 37973;
+    constexpr uint32 NPC_BLOOD_QUEEN_LANA_THEL       = 37955;
+    constexpr uint32 NPC_BLOOD_QUEEN_LANA_THEL_INTRO = 38004;
+    constexpr uint32 NPC_GREEN_DRAGON_COMBAT_TRIGGER = 38752;
+    constexpr uint32 NPC_RISEN_ARCHMAGE              = 37868;
+    constexpr uint32 NPC_THE_LICH_KING               = 36597;
+    constexpr uint32 NPC_HIGHLORD_TIRION_FORDRING_LK = 38995;
+
+    constexpr uint32 MENU_TIRION_LICH_KING = 10993;
+
+    constexpr uint32 NPC_SERVANT_OF_THE_THRONE    = 36724;
+    constexpr uint32 NPC_NERUBAR_BROODKEEPER      = 36725;
+    constexpr uint32 NPC_ANCIENT_SKELETAL_SOLDIER = 37012;
+    constexpr uint32 NPC_DEATHSPEAKER_SERVANT     = 36805;
+    constexpr uint32 NPC_DEATHSPEAKER_DISCIPLE    = 36807;
+    constexpr uint32 NPC_DEATHSPEAKER_ZEALOT      = 36808;
+    constexpr uint32 NPC_DEATHSPEAKER_ATTENDANT   = 36811;
+    constexpr uint32 NPC_DEATHSPEAKER_HIGH_PRIEST = 36829;
+    constexpr uint32 NPC_DARKFALLEN_ADVISOR       = 37571;
+    constexpr uint32 NPC_DARKFALLEN_COMMANDER     = 37662;
+    constexpr uint32 NPC_DARKFALLEN_LIEUTENANT    = 37665;
+    constexpr uint32 NPC_DARKFALLEN_TACTICIAN     = 37666;
+}
+
 // Ulduar (map 603), off the core's ulduar.h and the world DB. Shared by the roster
 // patch and the test harness's Ulduar scenarios.
 namespace DcUlduar
@@ -6172,6 +6227,7 @@ void RegisterTrialOfTheCrusaderRoster(std::vector<BossRosterPatch>& t);
 // Ulduar (603): adds the Assembly of Iron and Hodir, credited by spell, which
 // BossSpawnIndex drops.
 void RegisterUlduarRoster(std::vector<BossRosterPatch>& t);
+void RegisterIcecrownCitadelRoster(std::vector<BossRosterPatch>& t);
 
 // --- wing layouts (one appender per split map) ---------------------------
 // Records which boss credit-entries belong to which wing of a multi-wing map;

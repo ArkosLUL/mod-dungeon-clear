@@ -23,6 +23,8 @@ AC_ADD_SCRIPT("${CMAKE_CURRENT_LIST_DIR}/src")
 #   (Trial of the Crusader's roster patch: every boss there is a script summon,
 #    so the derived list is empty. Pinned by t/TestBossRoster.cpp.)
 
+# New files added: Data/Events/IcecrownCitadelEvents.cpp
+
 # New files added: TestRun/DcRosterPool.{h,cpp}, TestRun/DcRosterPick.{h,cpp},
 #   TestRun/DcRosterGear.{h,cpp}, TestRun/DcRosterManager.{h,cpp},
 #   Util/DcProgressionTier.{h,cpp}

@@ -5,6 +5,7 @@
 
 #include "gtest/gtest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <string>
@@ -1925,4 +1926,89 @@ TEST(DcTestDungeonRegistryTest, ObsidianSanctumScenarioRows)
             EXPECT_EQ(c->healers, size == 25 ? 4u : 2u) << token;
             EXPECT_TRUE(c->needs.empty()) << token;
         }
+}
+
+TEST(DcTestDungeonRegistryTest, IcecrownCitadelIsAWrathRaidRow)
+{
+    Row const* icc = Find("icc");
+    ASSERT_NE(icc, nullptr);
+    EXPECT_EQ(icc->mapId, 631u);
+    EXPECT_EQ(icc->recommendedLevel, 80u);
+    EXPECT_EQ(icc->heroicLevel, 0u);
+    EXPECT_STREQ(icc->wing, "");
+    EXPECT_NEAR(icc->x, 76.86f, 0.01f);
+    EXPECT_NEAR(icc->y, 2211.37f, 0.01f);
+    EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*icc));
+    EXPECT_EQ(Find("631"), icc);
+}
+
+TEST(DcTestDungeonRegistryTest, IcecrownCitadelScenarioRows)
+{
+    namespace R = DcTestDungeonRegistry;
+    struct Expected
+    {
+        char const* token;
+        std::vector<std::uint32_t> focus;
+        std::uint32_t bossId;
+        std::set<std::uint32_t> gate;
+        char const* start;
+    };
+    std::vector<Expected> const expected = {
+        {"icc-marrowgar", {36612}, 0, {}, "aggro"},
+        {"icc-deathwhisper", {36855}, 1, {0}, "aggro"},
+        {"icc-festergut", {36626}, 4, {0, 1, 2, 3}, "aggro"},
+        {"icc-rotface", {36627}, 5, {0, 1, 2, 3}, "aggro"},
+        {"icc-putricide", {36678}, 6, {0, 1, 2, 3, 4, 5}, "aggro"},
+        {"icc-blood-prince-council", {37970, 37972, 37973}, 7, {}, "aggro"},
+        {"icc-blood-queen", {37955}, 8, {0, 1, 2, 3, 7}, "aggro"},
+        {"icc-valithria", {38752}, 10, {0, 1, 2, 3}, "aggro"},
+        {"icc-lich-king", {36597}, 12, {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13}, "gossip"},
+    };
+    std::vector<std::uint32_t> const roster = {36612, 36855, 37813, 36626, 36627, 36678, 37970,
+                                               37972, 37973, 37955, 38752, 36597};
+    for (Expected const& e : expected)
+    {
+        Row const* row = Find(e.token);
+        ASSERT_NE(row, nullptr) << e.token;
+        EXPECT_STREQ(row->scenarioOf, "icc") << e.token;
+        EXPECT_EQ(row->mapId, 631u) << e.token;
+        EXPECT_EQ(row->focusEntries, e.focus) << e.token;
+        EXPECT_EQ(R::DescribePredicate(row->success), "bossState(" + std::to_string(e.bossId) + ")==3") << e.token;
+        EXPECT_STREQ(R::StartStepName(row->start), e.start) << e.token;
+        EXPECT_EQ(row->overallTimeoutS, R::kRaidScenarioOverallTimeoutS) << e.token;
+        EXPECT_EQ(row->clearRoomBeforeBoss, R::RoomClear::Off) << e.token;
+        ASSERT_EQ(row->preData.size(), 1u) << e.token;
+        EXPECT_EQ(R::DescribeWrite(row->preData[0]), "setData(251,0)") << e.token;
+        EXPECT_EQ(std::set<std::uint32_t>(row->preDone.begin(), row->preDone.end()), e.gate) << e.token;
+        auto const deathwhisper = std::find(row->preDone.begin(), row->preDone.end(), 1u);
+        auto const gunship = std::find(row->preDone.begin(), row->preDone.end(), 2u);
+        if (gunship != row->preDone.end())
+            EXPECT_LT(deathwhisper, gunship) << e.token;
+        EXPECT_EQ(ValidateScenario(*row, All(), &roster), "") << e.token;
+        for (std::uint32_t size : {25u, 10u})
+        {
+            DcRosterPick::Comp const* c = DcRosterPick::CompFor(row->comps, size);
+            ASSERT_NE(c, nullptr) << e.token << " " << size;
+            EXPECT_EQ(c->tanks, 2u) << e.token;
+            EXPECT_EQ(c->healers, size == 25 ? 4u : 2u) << e.token;
+        }
+    }
+
+    Row const* putricide = Find("icc-putricide");
+    ASSERT_EQ(putricide->preState.size(), 1u);
+    EXPECT_EQ(putricide->preState[0].bossId, 6u);
+    EXPECT_EQ(putricide->preState[0].state, R::kEncounterNotStarted);
+    EXPECT_TRUE(putricide->start.attackableFocus);
+    EXPECT_EQ(putricide->preDespawn, (std::vector<std::uint32_t>{36626, 36627}));
+
+    EXPECT_TRUE(Find("icc-blood-prince-council")->start.attackableFocus);
+    EXPECT_EQ(Find("icc-blood-queen")->preDespawn, (std::vector<std::uint32_t>{37970, 37972, 37973, 38004}));
+    EXPECT_EQ(Find("icc-valithria")->start.engageEntries, (std::vector<std::uint32_t>{37868}));
+
+    Row const* lichKing = Find("icc-lich-king");
+    EXPECT_EQ(lichKing->start.npcEntries, (std::vector<std::uint32_t>{38995}));
+    ASSERT_EQ(lichKing->start.chains.size(), 1u);
+    ASSERT_EQ(lichKing->start.chains[0].size(), 1u);
+    EXPECT_EQ(lichKing->start.chains[0][0].menuId, 10993u);
+    EXPECT_EQ(lichKing->start.chains[0][0].optionId, 0u);
 }
