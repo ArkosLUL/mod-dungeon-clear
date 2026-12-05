@@ -222,7 +222,8 @@ items buy or craft, emblems aside (`icc` leaves Frost emblem gear to `emblem of
 frost`), and any item sharing a covered item's name and item level. The gear
 pass picks from the rest, so a target that gear can't reach ends at the best
 average it gives. `reputation = ashen verdict` makes the members exalted with
-the Ashen Verdict before gearing, which puts its rings in reach.
+the Ashen Verdict before gearing, which puts its rings in reach, and lets each
+member wear only the one that scores best for its spec, as a player owns one.
 `.dc test roster respec <pool>` does that for the death knights of a pool
 created before, then gives every member whose talents disagree with its
 recorded spec (points left unspent, most of them in another tree, or another

@@ -38,6 +38,7 @@
 #include "PlayerbotFactory.h"
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
+#include "StatsWeightCalculator.h"
 
 #include "TestRun/DcRosterGear.h"
 #include "TestRun/DcRosterProfessions.h"
@@ -132,7 +133,14 @@ struct DcRosterManager::Job
         uint32 saveWaitMs = 0;
         std::set<uint32> talentRows;  // the character_talent spells its last save leaves
         DcRosterProfessions::Outcome professions;
+        std::shared_ptr<std::unordered_set<uint32> const> excluded;
         std::string error;
+    };
+
+    struct Granted
+    {
+        FactionEntry const* faction = nullptr;
+        std::vector<uint32> items;
     };
 
     Kind kind = Kind::Create;
@@ -151,7 +159,7 @@ struct DcRosterManager::Job
     std::size_t cursor = 0;
     std::string failure;
     std::shared_ptr<std::unordered_set<uint32> const> excluded;
-    std::vector<FactionEntry const*> factions;
+    std::vector<Granted> reputations;
 
     char const* Mode() const
     {
@@ -491,8 +499,7 @@ namespace
         return note;
     }
 
-    bool ResolveFactions(std::vector<std::string> const& names, std::vector<FactionEntry const*>& out,
-                         std::string* why)
+    bool ResolveReputations(std::vector<std::string> const& names, std::vector<Job::Granted>& out, std::string* why)
     {
         out.clear();
         for (std::string const& name : names)
@@ -503,16 +510,55 @@ namespace
                 *why = "reputation takes " + DcRosterGear::ReputationNames() + ", not '" + name + "'";
                 return false;
             }
-            FactionEntry const* faction = sFactionStore.LookupEntry(rep->faction);
-            if (!faction || faction->reputationListID < 0)
+            Job::Granted granted;
+            granted.faction = sFactionStore.LookupEntry(rep->faction);
+            if (!granted.faction || granted.faction->reputationListID < 0)
             {
                 *why = Acore::StringFormat("reputation '{}' names faction {}, which the client data lacks", name,
                                            rep->faction);
                 return false;
             }
-            out.push_back(faction);
+            for (auto const& [id, proto] : *sObjectMgr->GetItemTemplateStore())
+                if (proto.RequiredReputationFaction == rep->faction &&
+                    (proto.Class == ITEM_CLASS_WEAPON || proto.Class == ITEM_CLASS_ARMOR))
+                    granted.items.push_back(id);
+            out.push_back(std::move(granted));
         }
         return true;
+    }
+
+    std::shared_ptr<ItemSet const> MemberExcluded(Job const& j, Player* bot)
+    {
+        bool const anyItems = std::any_of(j.reputations.begin(), j.reputations.end(),
+                                          [](Job::Granted const& g) { return !g.items.empty(); });
+        if (!anyItems)
+            return j.excluded;
+
+        auto excluded = j.excluded ? std::make_shared<ItemSet>(*j.excluded) : std::make_shared<ItemSet>();
+        StatsWeightCalculator calculator(bot);
+        for (Job::Granted const& granted : j.reputations)
+        {
+            uint32 best = 0;
+            float bestScore = 0.f;
+            for (uint32 item : granted.items)
+                if (float const score = calculator.CalculateItem(item); !best || score > bestScore)
+                {
+                    best = item;
+                    bestScore = score;
+                }
+            for (uint32 item : granted.items)
+                if (item != best)
+                    excluded->insert(item);
+        }
+        return excluded;
+    }
+
+    bool WearsAny(Player* bot, ItemSet const& items)
+    {
+        for (uint8 slot = EQUIPMENT_SLOT_START; slot < EQUIPMENT_SLOT_END; ++slot)
+            if (Item const* item = bot->GetItemByPos(INVENTORY_SLOT_BAG_0, slot); item && items.contains(item->GetEntry()))
+                return true;
+        return false;
     }
 
     std::string ReputationNote(std::vector<std::string> const& reputation)
@@ -1269,8 +1315,10 @@ namespace
                     it.spec = picked;
                 }
                 DcProgressionTier::Hold(bot, tier);
-                for (FactionEntry const* faction : j.factions)
-                    bot->GetReputationMgr().SetReputation(faction, static_cast<float>(ReputationMgr::Reputation_Cap));
+                for (Job::Granted const& granted : j.reputations)
+                    bot->GetReputationMgr().SetReputation(granted.faction,
+                                                          static_cast<float>(ReputationMgr::Reputation_Cap));
+                it.excluded.reset();
                 it.search = DcRosterGear::StartSearch(j.target);
                 it.respec.mapBefore = bot->GetMapId();
                 it.respec.homeBefore = bot->m_homebindMapId;
@@ -1326,14 +1374,20 @@ namespace
                     return;
                 DcProgressionTier::Hold(bot, tier);
                 it.saveWaitMs = 0;
-                Measure(j, it, bot);
+                it.excluded = MemberExcluded(j, bot);
+                if (it.excluded && WearsAny(bot, *it.excluded))
+                    it.step = Job::Step::Probe;
+                else
+                    Measure(j, it, bot);
                 return;
             case Job::Step::Probe:
             {
                 if (!DcProvisionBudget::Take())
                     return;
+                if (!it.excluded)
+                    it.excluded = MemberExcluded(j, bot);
                 PlayerbotFactory factory(bot, bot->GetLevel(), j.rec.quality, GearLimit(it.search.cap, j.rec.quality));
-                factory.SetExcludedItems(j.excluded.get());
+                factory.SetExcludedItems(it.excluded.get());
                 factory.InitEquipment(false, true);
                 Measure(j, it, bot);
                 return;
@@ -1544,7 +1598,7 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
     job->rec.exclude = parsed.tmpl.exclude;
     job->rec.reputation = parsed.tmpl.reputation;
     if (std::string why; !ResolveExcluded(job->rec.exclude, job->excluded, &why) ||
-                         !ResolveFactions(job->rec.reputation, job->factions, &why))
+                         !ResolveReputations(job->rec.reputation, job->reputations, &why))
         return fail(tmplPath + ", " + why);
     if (!job->rec.ilvl)
         job->rec.ilvl = parsed.tmpl.ilvl;
@@ -1598,7 +1652,7 @@ bool DcRosterManager::Gear(std::string const& pool, uint32 ilvl, std::string* ms
     if (!plan.ok)
         return fail(plan.err);
     if (!ResolveExcluded(job->rec.exclude, job->excluded, &why) ||
-        !ResolveFactions(job->rec.reputation, job->factions, &why))
+        !ResolveReputations(job->rec.reputation, job->reputations, &why))
         return fail(recPath + ", " + why);
 
     job->kind = Job::Kind::Gear;
