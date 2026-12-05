@@ -130,6 +130,7 @@ TEST(DcRosterPool, TemplateOptionalKeys)
     EXPECT_EQ(t.quality, 3u);
     EXPECT_EQ(t.namePrefix, "Toc");
     EXPECT_TRUE(t.exclude.empty());
+    EXPECT_TRUE(t.reputation.empty());
 }
 
 TEST(DcRosterPool, TemplateExcludesGearSources)
@@ -144,6 +145,21 @@ TEST(DcRosterPool, TemplateExcludesGearSources)
     EXPECT_NE(unknown.find("naxx"), std::string::npos) << unknown;
     EXPECT_NE(unknown.find("ruby sanctum"), std::string::npos) << unknown;
     EXPECT_EQ(ErrorOf("ilvl = 264\nexclude = icc heroic\nexclude = ruby sanctum\n").rfind("line 3:", 0), 0u);
+}
+
+TEST(DcRosterPool, TemplateGrantsReputation)
+{
+    Template const t = Parsed("ilvl = 264\nreputation = Ashen Verdict, ashen verdict\n"
+                              "member = warrior, prot pve, human, m\n",
+                              "iccn1");
+    EXPECT_EQ(t.reputation, (std::vector<std::string>{"ashen verdict"}));
+
+    std::string const unknown = ErrorOf("ilvl = 264\nreputation = argent crusade\nmember = mage, fire pve, human, m\n");
+    EXPECT_EQ(unknown.rfind("line 2:", 0), 0u) << unknown;
+    EXPECT_NE(unknown.find("argent crusade"), std::string::npos) << unknown;
+    EXPECT_NE(unknown.find("ashen verdict"), std::string::npos) << unknown;
+    EXPECT_EQ(ErrorOf("ilvl = 264\nreputation = ashen verdict\nreputation = ashen verdict\n").rfind("line 3:", 0),
+              0u);
 }
 
 TEST(DcRosterPool, TemplateErrorsNameTheLine)
@@ -229,6 +245,7 @@ TEST(DcRosterPool, RecordRoundTrips)
     rec.ilvl = 226;
     rec.tier = 14;
     rec.exclude = {"icc heroic", "ruby sanctum"};
+    rec.reputation = {"ashen verdict"};
     rec.updatedAtMs = 1763712000123ull;
     rec.members.push_back(Member(0, 2, "prot pve", 11));
     rec.members.back().role = "tank";
@@ -244,6 +261,7 @@ TEST(DcRosterPool, RecordRoundTrips)
     EXPECT_EQ(back.ilvl, 226u);
     EXPECT_EQ(back.tier, 14u);
     EXPECT_EQ(back.exclude, rec.exclude);
+    EXPECT_EQ(back.reputation, rec.reputation);
     EXPECT_EQ(back.updatedAtMs, 1763712000123ull);
     ASSERT_EQ(back.members.size(), 2u);
     EXPECT_EQ(back.members[0].name, "Uld0");
@@ -261,6 +279,7 @@ TEST(DcRosterPool, RecordRoundTrips)
     Record older;
     ASSERT_TRUE(FromJson("{\"pool\":\"uld\",\"ilvl\":226,\"members\":[]}", older, &err)) << err;
     EXPECT_TRUE(older.exclude.empty());
+    EXPECT_TRUE(older.reputation.empty());
 }
 
 TEST(DcRosterPool, RecordAverageCountsGearedMembersOnly)

@@ -124,24 +124,56 @@ TEST(DcRosterGear, SearchEndsWhenNoGearReachesTheTarget)
 
 TEST(DcRosterGear, GearSourcesByName)
 {
-    EXPECT_EQ(GearSourceNames(), "icc heroic, ruby sanctum");
+    EXPECT_EQ(GearSourceNames(), "icc, icc heroic, ruby sanctum, emblem of frost, wrathful gladiator");
     EXPECT_EQ(FindGearSource("ICC heroic"), nullptr);
     EXPECT_EQ(FindGearSource("naxx"), nullptr);
 
-    GearSource const* icc = FindGearSource("icc heroic");
+    GearSource const* heroic = FindGearSource("icc heroic");
+    ASSERT_NE(heroic, nullptr);
+    EXPECT_FALSE(heroic->excluded[kRaid10Normal]);
+    EXPECT_FALSE(heroic->excluded[kRaid25Normal]);
+    EXPECT_TRUE(heroic->excluded[kRaid10Heroic]);
+    EXPECT_TRUE(heroic->excluded[kRaid25Heroic]);
+    EXPECT_EQ(heroic->map, 631u);
+    EXPECT_EQ(heroic->bosses.size(), 9u);
+    EXPECT_EQ(heroic->chests.size(), 4u);
+    EXPECT_TRUE(heroic->items.empty());
+
+    GearSource const* icc = FindGearSource("icc");
     ASSERT_NE(icc, nullptr);
-    EXPECT_FALSE(icc->excluded[kRaid10Normal]);
-    EXPECT_FALSE(icc->excluded[kRaid25Normal]);
-    EXPECT_TRUE(icc->excluded[kRaid10Heroic]);
-    EXPECT_TRUE(icc->excluded[kRaid25Heroic]);
-    EXPECT_EQ(icc->bosses.size(), 9u);
-    EXPECT_EQ(icc->chests.size(), 4u);
+    for (bool excluded : icc->excluded)
+        EXPECT_TRUE(excluded);
+    EXPECT_EQ(icc->map, heroic->map);
+    EXPECT_EQ(icc->bosses, heroic->bosses);
+    EXPECT_EQ(icc->chests, heroic->chests);
+    EXPECT_EQ(icc->items, (std::vector<std::uint32_t>{49888}));
 
     GearSource const* rs = FindGearSource("ruby sanctum");
     ASSERT_NE(rs, nullptr);
     for (bool excluded : rs->excluded)
         EXPECT_TRUE(excluded);
+    EXPECT_EQ(rs->map, 724u);
     EXPECT_EQ(rs->bosses.size(), 4u);
+
+    GearSource const* frost = FindGearSource("emblem of frost");
+    ASSERT_NE(frost, nullptr);
+    EXPECT_EQ(frost->currencies, (std::vector<std::uint32_t>{49426}));
+    EXPECT_TRUE(frost->bosses.empty());
+    EXPECT_EQ(frost->map, 0u);
+
+    GearSource const* pvp = FindGearSource("wrathful gladiator");
+    ASSERT_NE(pvp, nullptr);
+    EXPECT_EQ(pvp->namePrefix, "Wrathful Gladiator's ");
+    EXPECT_TRUE(pvp->bosses.empty());
+}
+
+TEST(DcRosterGear, ReputationsByName)
+{
+    EXPECT_EQ(ReputationNames(), "ashen verdict");
+    EXPECT_EQ(FindReputation("Ashen Verdict"), nullptr);
+    Reputation const* ashen = FindReputation("ashen verdict");
+    ASSERT_NE(ashen, nullptr);
+    EXPECT_EQ(ashen->faction, 1156u);
 }
 
 TEST(DcRosterGear, GearSourceChestsDifferPerDifficulty)

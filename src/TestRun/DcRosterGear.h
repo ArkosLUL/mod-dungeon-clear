@@ -81,13 +81,27 @@ namespace DcRosterGear
     {
         std::string_view name;
         std::array<bool, kRaidDifficulties> excluded{};
+        std::uint32_t map = 0;
         std::vector<std::uint32_t> bosses;
         std::vector<PerDifficulty> chests;
+        std::vector<std::uint32_t> currencies;
+        std::vector<std::uint32_t> items;
+        std::string_view namePrefix;
     };
 
     std::vector<GearSource> const& GearSources();
     GearSource const* FindGearSource(std::string_view name);
     std::string GearSourceNames();
+
+    struct Reputation
+    {
+        std::string_view name;
+        std::uint32_t faction = 0;
+    };
+
+    std::vector<Reputation> const& Reputations();
+    Reputation const* FindReputation(std::string_view name);
+    std::string ReputationNames();
 }
 
 #endif  // _PLAYERBOT_DCROSTERGEAR_H

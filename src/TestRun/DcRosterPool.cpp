@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <optional>
 #include <sstream>
 
 #include "Lab/DcLabJson.h"
@@ -92,6 +93,24 @@ namespace DcRosterPool
             return out;
         }
 
+        std::optional<std::string> AddNames(std::string_view val, std::vector<std::string>& into,
+                                            bool (*known)(std::string_view))
+        {
+            for (std::string_view const f : SplitCommas(val))
+            {
+                std::string const name = Lower(f);
+                if (!known(name))
+                    return std::string(f);
+                if (std::find(into.begin(), into.end(), name) == into.end())
+                    into.push_back(name);
+            }
+            return std::nullopt;
+        }
+
+        bool IsGearSource(std::string_view name) { return DcRosterGear::FindGearSource(name) != nullptr; }
+
+        bool IsReputation(std::string_view name) { return DcRosterGear::FindReputation(name) != nullptr; }
+
         struct ClassToken
         {
             char const* token;
@@ -138,6 +157,27 @@ namespace DcRosterPool
         void AppendString(std::ostringstream& s, std::string_view v)
         {
             s << '"' << DcLabJson::Escape(v) << '"';
+        }
+
+        void AppendStrings(std::ostringstream& s, std::vector<std::string> const& list)
+        {
+            s << '[';
+            for (std::size_t i = 0; i < list.size(); ++i)
+            {
+                if (i)
+                    s << ',';
+                AppendString(s, list[i]);
+            }
+            s << ']';
+        }
+
+        std::vector<std::string> ReadStrings(DcLabJson::Value const& v)
+        {
+            std::vector<std::string> out;
+            if (v.IsArray())
+                for (DcLabJson::Value const& e : v.arr)
+                    out.push_back(e.AsString());
+            return out;
         }
     }
 
@@ -233,7 +273,7 @@ namespace DcRosterPool
         };
 
         bool sawIlvl = false, sawTier = false, sawLevel = false, sawQuality = false, sawNames = false,
-             sawExclude = false;
+             sawExclude = false, sawReputation = false;
         std::vector<std::size_t> memberLines;
         std::size_t lineNo = 0;
         std::size_t pos = 0;
@@ -305,15 +345,15 @@ namespace DcRosterPool
             {
                 if (!once(sawExclude))
                     return fail(lineNo, "exclude is set twice");
-                for (std::string_view const f : SplitCommas(val))
-                {
-                    std::string const name = Lower(f);
-                    if (!DcRosterGear::FindGearSource(name))
-                        return fail(lineNo, "exclude takes " + DcRosterGear::GearSourceNames() + ", not '" +
-                                                std::string(f) + "'");
-                    if (std::find(t.exclude.begin(), t.exclude.end(), name) == t.exclude.end())
-                        t.exclude.push_back(name);
-                }
+                if (std::optional<std::string> const bad = AddNames(val, t.exclude, IsGearSource))
+                    return fail(lineNo, "exclude takes " + DcRosterGear::GearSourceNames() + ", not '" + *bad + "'");
+            }
+            else if (key == "reputation")
+            {
+                if (!once(sawReputation))
+                    return fail(lineNo, "reputation is set twice");
+                if (std::optional<std::string> const bad = AddNames(val, t.reputation, IsReputation))
+                    return fail(lineNo, "reputation takes " + DcRosterGear::ReputationNames() + ", not '" + *bad + "'");
             }
             else if (key == "member")
             {
@@ -475,14 +515,11 @@ namespace DcRosterPool
         s << "{\"schema\":" << rec.schema << ",\"pool\":";
         AppendString(s, rec.pool);
         s << ",\"ilvl\":" << rec.ilvl << ",\"tier\":" << rec.tier << ",\"level\":" << rec.level
-          << ",\"quality\":" << rec.quality << ",\"exclude\":[";
-        for (std::size_t i = 0; i < rec.exclude.size(); ++i)
-        {
-            if (i)
-                s << ',';
-            AppendString(s, rec.exclude[i]);
-        }
-        s << "],\"updatedAtMs\":" << rec.updatedAtMs << ",\"members\":[";
+          << ",\"quality\":" << rec.quality << ",\"exclude\":";
+        AppendStrings(s, rec.exclude);
+        s << ",\"reputation\":";
+        AppendStrings(s, rec.reputation);
+        s << ",\"updatedAtMs\":" << rec.updatedAtMs << ",\"members\":[";
         for (std::size_t i = 0; i < rec.members.size(); ++i)
         {
             MemberRecord const& m = rec.members[i];
@@ -532,9 +569,8 @@ namespace DcRosterPool
         rec.tier = static_cast<std::uint32_t>(root["tier"].AsU64());
         rec.level = static_cast<std::uint32_t>(root["level"].AsU64(80));
         rec.quality = static_cast<std::uint32_t>(root["quality"].AsU64(4));
-        if (root["exclude"].IsArray())
-            for (DcLabJson::Value const& v : root["exclude"].arr)
-                rec.exclude.push_back(v.AsString());
+        rec.exclude = ReadStrings(root["exclude"]);
+        rec.reputation = ReadStrings(root["reputation"]);
         rec.updatedAtMs = root["updatedAtMs"].AsU64();
 
         for (DcLabJson::Value const& v : root["members"].arr)

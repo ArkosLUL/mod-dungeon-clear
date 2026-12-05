@@ -27,6 +27,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QueryResult.h"
+#include "ReputationMgr.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringFormat.h"
@@ -150,6 +151,7 @@ struct DcRosterManager::Job
     std::size_t cursor = 0;
     std::string failure;
     std::shared_ptr<std::unordered_set<uint32> const> excluded;
+    std::vector<FactionEntry const*> factions;
 
     char const* Mode() const
     {
@@ -293,19 +295,31 @@ namespace
     bool AddSourceLootIds(DcRosterGear::GearSource const& source, bool excluded, std::vector<uint32>& creatureLoot,
                           std::vector<uint32>& chestLoot, std::string* why)
     {
+        std::set<uint32> creatures;
+        for (uint32 boss : source.bosses)
+        {
+            if (!sObjectMgr->GetCreatureTemplate(boss))
+            {
+                *why = Acore::StringFormat("'{}' names creature {}, which the world DB lacks", source.name, boss);
+                return false;
+            }
+            creatures.insert(boss);
+        }
+        if (source.map)
+            for (auto const& [spawn, data] : sObjectMgr->GetAllCreatureData())
+                if (data.mapid == source.map)
+                    for (uint32 entry : {data.id, data.id2, data.id3})
+                        if (entry)
+                            creatures.insert(entry);
+
         for (std::size_t d = 0; d < DcRosterGear::kRaidDifficulties; ++d)
         {
             if (source.excluded[d] != excluded)
                 continue;
-            for (uint32 boss : source.bosses)
+            for (uint32 creature : creatures)
             {
-                CreatureTemplate const* base = sObjectMgr->GetCreatureTemplate(boss);
-                if (!base)
-                {
-                    *why = Acore::StringFormat("'{}' names creature {}, which the world DB lacks", source.name, boss);
-                    return false;
-                }
-                uint32 const entry = d ? base->DifficultyEntry[d - 1] : boss;
+                CreatureTemplate const* base = sObjectMgr->GetCreatureTemplate(creature);
+                uint32 const entry = !base ? 0 : d ? base->DifficultyEntry[d - 1] : creature;
                 if (CreatureTemplate const* t = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr; t && t->lootid)
                     creatureLoot.push_back(t->lootid);
             }
@@ -324,6 +338,92 @@ namespace
         return true;
     }
 
+    struct Recipe
+    {
+        uint32 made = 0;
+        std::vector<uint32> needs;
+    };
+
+    std::vector<Recipe> const& Recipes()
+    {
+        static std::vector<Recipe> const recipes = []
+        {
+            std::vector<Recipe> out;
+            if (QueryResult result =
+                    WorldDatabase.Query("SELECT DISTINCT item, ExtendedCost FROM npc_vendor WHERE ExtendedCost > 0"))
+                do
+                {
+                    Field const* fields = result->Fetch();
+                    int32 const item = fields[0].Get<int32>();
+                    ItemExtendedCostEntry const* cost = sItemExtendedCostStore.LookupEntry(fields[1].Get<uint32>());
+                    if (item <= 0 || !cost)
+                        continue;
+                    Recipe bought{static_cast<uint32>(item), {}};
+                    for (uint32 req : cost->reqitem)
+                        if (req)
+                            bought.needs.push_back(req);
+                    if (!bought.needs.empty())
+                        out.push_back(std::move(bought));
+                } while (result->NextRow());
+
+            for (uint32 id = 0; id < sSpellMgr->GetSpellInfoStoreSize(); ++id)
+            {
+                SpellInfo const* spell = sSpellMgr->GetSpellInfo(id);
+                if (!spell)
+                    continue;
+                std::vector<uint32> reagents;
+                for (int32 reagent : spell->Reagent)
+                    if (reagent > 0)
+                        reagents.push_back(static_cast<uint32>(reagent));
+                if (reagents.empty())
+                    continue;
+                for (SpellEffectInfo const& effect : spell->GetEffects())
+                    if (effect.Effect == SPELL_EFFECT_CREATE_ITEM && effect.ItemType)
+                        out.push_back({effect.ItemType, reagents});
+            }
+            return out;
+        }();
+        return recipes;
+    }
+
+    bool Blocks(DcRosterGear::GearSource const& source, ItemSet const& items, uint32 need)
+    {
+        if (std::find(source.currencies.begin(), source.currencies.end(), need) != source.currencies.end())
+            return true;
+        if (!items.contains(need))
+            return false;
+        ItemTemplate const* proto = sObjectMgr->GetItemTemplate(need);
+        return proto && proto->Class != ITEM_CLASS_MONEY;
+    }
+
+    void AddMadeFrom(DcRosterGear::GearSource const& source, ItemSet& items)
+    {
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            for (Recipe const& recipe : Recipes())
+                if (!items.contains(recipe.made) &&
+                    std::any_of(recipe.needs.begin(), recipe.needs.end(),
+                                [&](uint32 need) { return Blocks(source, items, need); }))
+                {
+                    items.insert(recipe.made);
+                    grew = true;
+                }
+        }
+    }
+
+    void AddByName(DcRosterGear::GearSource const& source, ItemSet& items)
+    {
+        std::set<std::pair<std::string, uint32>> named;
+        for (uint32 item : items)
+            if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item))
+                named.emplace(proto->Name1, proto->ItemLevel);
+        for (auto const& [id, proto] : *sObjectMgr->GetItemTemplateStore())
+            if (named.contains({proto.Name1, proto.ItemLevel}) ||
+                (!source.namePrefix.empty() && std::string_view(proto.Name1).starts_with(source.namePrefix)))
+                items.insert(id);
+    }
+
     bool BuildGearSource(DcRosterGear::GearSource const& source, ItemSet& out, std::string* why)
     {
         std::vector<uint32> creatureLoot, chestLoot, keptCreatureLoot, keptChestLoot;
@@ -336,34 +436,19 @@ namespace
         AddLoot("gameobject_loot_template", chestLoot, drops);
         AddLoot("creature_loot_template", keptCreatureLoot, kept);
         AddLoot("gameobject_loot_template", keptChestLoot, kept);
-        for (uint32 item : kept)
-            drops.erase(item);
-        if (drops.empty())
+
+        out.insert(source.items.begin(), source.items.end());
+        for (uint32 item : drops)
+            if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item);
+                proto && proto->Quality >= ITEM_QUALITY_EPIC && !kept.contains(item))
+                out.insert(item);
+        AddMadeFrom(source, out);
+        AddByName(source, out);
+        if (out.empty())
         {
-            *why = Acore::StringFormat("'{}' found no loot in the world DB", source.name);
+            *why = Acore::StringFormat("'{}' matched no items in the world DB", source.name);
             return false;
         }
-        out.insert(drops.begin(), drops.end());
-
-        if (QueryResult result =
-                WorldDatabase.Query("SELECT DISTINCT item, ExtendedCost FROM npc_vendor WHERE ExtendedCost > 0"))
-            do
-            {
-                Field const* fields = result->Fetch();
-                int32 const item = fields[0].Get<int32>();
-                ItemExtendedCostEntry const* cost = sItemExtendedCostStore.LookupEntry(fields[1].Get<uint32>());
-                if (item <= 0 || !cost)
-                    continue;
-                for (uint32 req : cost->reqitem)
-                {
-                    ItemTemplate const* proto = req && drops.contains(req) ? sObjectMgr->GetItemTemplate(req) : nullptr;
-                    if (proto && proto->Class != ITEM_CLASS_MONEY)
-                    {
-                        out.insert(static_cast<uint32>(item));
-                        break;
-                    }
-                }
-            } while (result->NextRow());
         return true;
     }
 
@@ -403,6 +488,38 @@ namespace
         std::string note;
         for (std::string const& name : exclude)
             note += (note.empty() ? ", excluding " : ", ") + name;
+        return note;
+    }
+
+    bool ResolveFactions(std::vector<std::string> const& names, std::vector<FactionEntry const*>& out,
+                         std::string* why)
+    {
+        out.clear();
+        for (std::string const& name : names)
+        {
+            DcRosterGear::Reputation const* rep = DcRosterGear::FindReputation(name);
+            if (!rep)
+            {
+                *why = "reputation takes " + DcRosterGear::ReputationNames() + ", not '" + name + "'";
+                return false;
+            }
+            FactionEntry const* faction = sFactionStore.LookupEntry(rep->faction);
+            if (!faction || faction->reputationListID < 0)
+            {
+                *why = Acore::StringFormat("reputation '{}' names faction {}, which the client data lacks", name,
+                                           rep->faction);
+                return false;
+            }
+            out.push_back(faction);
+        }
+        return true;
+    }
+
+    std::string ReputationNote(std::vector<std::string> const& reputation)
+    {
+        std::string note;
+        for (std::string const& name : reputation)
+            note += (note.empty() ? ", exalted with " : ", ") + name;
         return note;
     }
 
@@ -1152,6 +1269,8 @@ namespace
                     it.spec = picked;
                 }
                 DcProgressionTier::Hold(bot, tier);
+                for (FactionEntry const* faction : j.factions)
+                    bot->GetReputationMgr().SetReputation(faction, static_cast<float>(ReputationMgr::Reputation_Cap));
                 it.search = DcRosterGear::StartSearch(j.target);
                 it.respec.mapBefore = bot->GetMapId();
                 it.respec.homeBefore = bot->m_homebindMapId;
@@ -1318,7 +1437,7 @@ bool DcRosterManager::StartJob(std::unique_ptr<Job> job, std::string* msg)
                                    ".dc test roster list {} shows progress.",
                                    job->pool, job->Mode(), job->items.size(), job->target,
                                    job->rec.tier ? Acore::StringFormat(", tier {}", job->rec.tier) : std::string(),
-                                   ExcludeNote(job->rec.exclude), job->pool);
+                                   ExcludeNote(job->rec.exclude) + ReputationNote(job->rec.reputation), job->pool);
     LOG_INFO("playerbots.dungeonclear", "{} {} started: {} member(s), target ilvl {}, tier {}, record {}", job->Tag(),
              job->Mode(), job->items.size(), job->target, job->rec.tier,
              PathOf(DcRosterPool::RecordFile(job->pool)));
@@ -1393,10 +1512,12 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
         std::string note;
         bool const tierChanged = job->rec.tier != parsed.tmpl.tier;
         bool const excludeChanged = job->rec.exclude != parsed.tmpl.exclude;
-        if (tierChanged || excludeChanged)
+        bool const reputationChanged = job->rec.reputation != parsed.tmpl.reputation;
+        if (tierChanged || excludeChanged || reputationChanged)
         {
             job->rec.tier = parsed.tmpl.tier;
             job->rec.exclude = parsed.tmpl.exclude;
+            job->rec.reputation = parsed.tmpl.reputation;
             job->rec.updatedAtMs = NowUnixMs();
             std::string why;
             if (!WriteFileAtomic(recPath, DcRosterPool::ToJson(job->rec), &why))
@@ -1405,6 +1526,9 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
                 note = Acore::StringFormat(", tier now {}", job->rec.tier);
             if (excludeChanged)
                 note += job->rec.exclude.empty() ? ", excluding nothing now" : ExcludeNote(job->rec.exclude) + " now";
+            if (reputationChanged)
+                note += job->rec.reputation.empty() ? ", no reputation now"
+                                                    : ReputationNote(job->rec.reputation) + " now";
         }
         if (msg)
             *msg = Acore::StringFormat("Roster pool '{}' already has all {} members geared{}; "
@@ -1418,7 +1542,9 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
     job->rec.level = parsed.tmpl.level;
     job->rec.quality = parsed.tmpl.quality;
     job->rec.exclude = parsed.tmpl.exclude;
-    if (std::string why; !ResolveExcluded(job->rec.exclude, job->excluded, &why))
+    job->rec.reputation = parsed.tmpl.reputation;
+    if (std::string why; !ResolveExcluded(job->rec.exclude, job->excluded, &why) ||
+                         !ResolveFactions(job->rec.reputation, job->factions, &why))
         return fail(tmplPath + ", " + why);
     if (!job->rec.ilvl)
         job->rec.ilvl = parsed.tmpl.ilvl;
@@ -1471,7 +1597,8 @@ bool DcRosterManager::Gear(std::string const& pool, uint32 ilvl, std::string* ms
     DcRosterPool::WorkPlan const plan = DcRosterPool::PlanGear(job->rec);
     if (!plan.ok)
         return fail(plan.err);
-    if (!ResolveExcluded(job->rec.exclude, job->excluded, &why))
+    if (!ResolveExcluded(job->rec.exclude, job->excluded, &why) ||
+        !ResolveFactions(job->rec.reputation, job->factions, &why))
         return fail(recPath + ", " + why);
 
     job->kind = Job::Kind::Gear;
@@ -1661,7 +1788,8 @@ std::vector<std::string> DcRosterManager::List(std::string const& pool) const
         out.push_back(Acore::StringFormat("Roster pool '{}': {} members ({} geared), target ilvl {}, worn average {:.1f}, "
                                           "tier {}, level {}{}, record {}",
                                           pool, rec.members.size(), geared, rec.ilvl, rec.AverageIlvl(),
-                                          rec.tier, rec.level, ExcludeNote(rec.exclude), recPath));
+                                          rec.tier, rec.level, ExcludeNote(rec.exclude) + ReputationNote(rec.reputation),
+                                          recPath));
         for (DcRosterPool::MemberRecord const& m : rec.members)
             out.push_back(Acore::StringFormat("  #{:<2} {:<12} {:<11} {:<13} {:<4} ilvl {:5.1f} cap {:<3} level {:<2} "
                                               "guid {} {}{}",
