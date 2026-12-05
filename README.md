@@ -212,7 +212,11 @@ geared only once its new talents are in the character database, and is reported
 failed if they never get there. Death knights are moved to their faction
 capital and bound there before their talents are set: on Ebon Hold the core
 grants a death knight only part of its talent points and takes back the rest at
-login.
+login. A template's `exclude` line keeps raid loot off its members: `icc heroic`
+is gear that drops only in Icecrown Citadel's heroic modes, plus what its heroic
+tier tokens buy, and `ruby sanctum` is everything the Ruby Sanctum drops. The
+gear pass picks from the rest, so a target that gear can't reach ends at the
+best average it gives.
 `.dc test roster respec <pool>` does that for the death knights of a pool
 created before, then gives every member whose talents disagree with its
 recorded spec (points left unspent, most of them in another tree, or another

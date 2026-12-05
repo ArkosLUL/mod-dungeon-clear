@@ -9,6 +9,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
 
 // PlayerbotFactory's gear limit caps each item (item level x quality factor), it isn't an
 // average: the worn average lands below it, and InitEquipment's random candidate skip makes
@@ -65,6 +68,26 @@ namespace DcRosterGear
     // The average the roll at s.cap came out at. True when that roll is the new best, so the
     // caller snapshots the worn set.
     bool Feed(Search& s, float avg);
+
+    inline constexpr std::size_t kRaid10Normal = 0;
+    inline constexpr std::size_t kRaid25Normal = 1;
+    inline constexpr std::size_t kRaid10Heroic = 2;
+    inline constexpr std::size_t kRaid25Heroic = 3;
+    inline constexpr std::size_t kRaidDifficulties = 4;
+
+    using PerDifficulty = std::array<std::uint32_t, kRaidDifficulties>;
+
+    struct GearSource
+    {
+        std::string_view name;
+        std::array<bool, kRaidDifficulties> excluded{};
+        std::vector<std::uint32_t> bosses;
+        std::vector<PerDifficulty> chests;
+    };
+
+    std::vector<GearSource> const& GearSources();
+    GearSource const* FindGearSource(std::string_view name);
+    std::string GearSourceNames();
 }
 
 #endif  // _PLAYERBOT_DCROSTERGEAR_H

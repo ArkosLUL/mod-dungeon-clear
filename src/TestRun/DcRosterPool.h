@@ -70,6 +70,7 @@ namespace DcRosterPool
         std::uint32_t tier = 0;
         std::uint32_t level = 80;
         std::uint32_t quality = 4;
+        std::vector<std::string> exclude;
         std::string namePrefix;
         std::vector<TemplateMember> members;
     };
@@ -121,6 +122,7 @@ namespace DcRosterPool
         std::uint32_t tier = 0;
         std::uint32_t level = 80;
         std::uint32_t quality = 4;
+        std::vector<std::string> exclude;
         std::uint64_t updatedAtMs = 0;
         std::vector<MemberRecord> members;  // sorted by index
 

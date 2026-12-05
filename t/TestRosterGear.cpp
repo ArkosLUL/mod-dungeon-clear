@@ -121,3 +121,37 @@ TEST(DcRosterGear, SearchEndsWhenNoGearReachesTheTarget)
     EXPECT_TRUE(s.LastIsBest());
     EXPECT_GE(s.bestCap, 300u);
 }
+
+TEST(DcRosterGear, GearSourcesByName)
+{
+    EXPECT_EQ(GearSourceNames(), "icc heroic, ruby sanctum");
+    EXPECT_EQ(FindGearSource("ICC heroic"), nullptr);
+    EXPECT_EQ(FindGearSource("naxx"), nullptr);
+
+    GearSource const* icc = FindGearSource("icc heroic");
+    ASSERT_NE(icc, nullptr);
+    EXPECT_FALSE(icc->excluded[kRaid10Normal]);
+    EXPECT_FALSE(icc->excluded[kRaid25Normal]);
+    EXPECT_TRUE(icc->excluded[kRaid10Heroic]);
+    EXPECT_TRUE(icc->excluded[kRaid25Heroic]);
+    EXPECT_EQ(icc->bosses.size(), 9u);
+    EXPECT_EQ(icc->chests.size(), 4u);
+
+    GearSource const* rs = FindGearSource("ruby sanctum");
+    ASSERT_NE(rs, nullptr);
+    for (bool excluded : rs->excluded)
+        EXPECT_TRUE(excluded);
+    EXPECT_EQ(rs->bosses.size(), 4u);
+}
+
+TEST(DcRosterGear, GearSourceChestsDifferPerDifficulty)
+{
+    for (GearSource const& source : GearSources())
+        for (PerDifficulty const& chest : source.chests)
+            for (std::size_t a = 0; a < kRaidDifficulties; ++a)
+            {
+                EXPECT_NE(chest[a], 0u) << source.name;
+                for (std::size_t b = a + 1; b < kRaidDifficulties; ++b)
+                    EXPECT_NE(chest[a], chest[b]) << source.name;
+            }
+}

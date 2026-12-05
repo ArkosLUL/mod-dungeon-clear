@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 
 #include "ObjectGuid.h"
 
@@ -53,7 +54,8 @@ namespace DcBotProvisioning
     // inherit the Playerbots.AutoGear* server settings, which is what the
     // factory itself does with a 0).
     void Roll(Player* bot, std::uint32_t level, std::uint32_t quality,
-              std::uint32_t gearScoreLimit, int specNo);
+              std::uint32_t gearScoreLimit, int specNo,
+              std::unordered_set<std::uint32_t> const* excludedItems = nullptr);
 
     // For an account nobody logs into: characters on it only ever log in headlessly.
     std::string RandomPassword();

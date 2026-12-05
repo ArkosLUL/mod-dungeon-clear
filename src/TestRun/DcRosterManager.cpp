@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <system_error>
+#include <unordered_set>
 
 #include "AccountMgr.h"
 #include "AreaDefines.h"
@@ -60,6 +61,11 @@ static_assert(DcRosterProfessions::kPrimary[0].skill == SKILL_ALCHEMY &&
               DcRosterProfessions::kPrimary[9].skill == SKILL_SKINNING &&
               DcRosterProfessions::kPrimary[10].skill == SKILL_TAILORING);
 static_assert(DcRosterProfessions::kAlchemy == SKILL_ALCHEMY);
+static_assert(DcRosterGear::kRaid10Normal == static_cast<std::size_t>(RAID_DIFFICULTY_10MAN_NORMAL) &&
+              DcRosterGear::kRaid25Normal == static_cast<std::size_t>(RAID_DIFFICULTY_25MAN_NORMAL) &&
+              DcRosterGear::kRaid10Heroic == static_cast<std::size_t>(RAID_DIFFICULTY_10MAN_HEROIC) &&
+              DcRosterGear::kRaid25Heroic == static_cast<std::size_t>(RAID_DIFFICULTY_25MAN_HEROIC) &&
+              DcRosterGear::kRaidDifficulties == static_cast<std::size_t>(MAX_RAID_DIFFICULTY));
 
 struct DcRosterManager::Job
 {
@@ -143,6 +149,7 @@ struct DcRosterManager::Job
     std::vector<std::size_t> flushPending;
     std::size_t cursor = 0;
     std::string failure;
+    std::shared_ptr<std::unordered_set<uint32> const> excluded;
 
     char const* Mode() const
     {
@@ -245,6 +252,158 @@ namespace
     uint32 GearLimit(uint32 cap, uint32 quality)
     {
         return PlayerbotFactory::CalcMixedGearScore(cap, quality);
+    }
+
+    using ItemSet = std::unordered_set<uint32>;
+
+    std::string JoinIds(std::vector<uint32> const& ids)
+    {
+        std::string joined;
+        for (uint32 id : ids)
+        {
+            if (!joined.empty())
+                joined += ',';
+            joined += std::to_string(id);
+        }
+        return joined;
+    }
+
+    void AddLoot(char const* table, std::vector<uint32> lootIds, ItemSet& items)
+    {
+        std::set<uint32> seenRefs;
+        while (!lootIds.empty())
+        {
+            std::vector<uint32> refs;
+            if (QueryResult result =
+                    WorldDatabase.Query("SELECT Item, Reference FROM {} WHERE Entry IN ({})", table, JoinIds(lootIds)))
+                do
+                {
+                    Field const* fields = result->Fetch();
+                    int32 const ref = fields[1].Get<int32>();
+                    if (ref <= 0)
+                        items.insert(fields[0].Get<uint32>());
+                    else if (seenRefs.insert(static_cast<uint32>(ref)).second)
+                        refs.push_back(static_cast<uint32>(ref));
+                } while (result->NextRow());
+            table = "reference_loot_template";
+            lootIds = std::move(refs);
+        }
+    }
+
+    bool AddSourceLootIds(DcRosterGear::GearSource const& source, bool excluded, std::vector<uint32>& creatureLoot,
+                          std::vector<uint32>& chestLoot, std::string* why)
+    {
+        for (std::size_t d = 0; d < DcRosterGear::kRaidDifficulties; ++d)
+        {
+            if (source.excluded[d] != excluded)
+                continue;
+            for (uint32 boss : source.bosses)
+            {
+                CreatureTemplate const* base = sObjectMgr->GetCreatureTemplate(boss);
+                if (!base)
+                {
+                    *why = Acore::StringFormat("'{}' names creature {}, which the world DB lacks", source.name, boss);
+                    return false;
+                }
+                uint32 const entry = d ? base->DifficultyEntry[d - 1] : boss;
+                if (CreatureTemplate const* t = entry ? sObjectMgr->GetCreatureTemplate(entry) : nullptr; t && t->lootid)
+                    creatureLoot.push_back(t->lootid);
+            }
+            for (DcRosterGear::PerDifficulty const& chest : source.chests)
+            {
+                GameObjectTemplate const* t = sObjectMgr->GetGameObjectTemplate(chest[d]);
+                if (!t || !t->GetLootId())
+                {
+                    *why = Acore::StringFormat("'{}' names chest {}, which has no loot in the world DB", source.name,
+                                               chest[d]);
+                    return false;
+                }
+                chestLoot.push_back(t->GetLootId());
+            }
+        }
+        return true;
+    }
+
+    bool BuildGearSource(DcRosterGear::GearSource const& source, ItemSet& out, std::string* why)
+    {
+        std::vector<uint32> creatureLoot, chestLoot, keptCreatureLoot, keptChestLoot;
+        if (!AddSourceLootIds(source, true, creatureLoot, chestLoot, why) ||
+            !AddSourceLootIds(source, false, keptCreatureLoot, keptChestLoot, why))
+            return false;
+
+        ItemSet drops, kept;
+        AddLoot("creature_loot_template", creatureLoot, drops);
+        AddLoot("gameobject_loot_template", chestLoot, drops);
+        AddLoot("creature_loot_template", keptCreatureLoot, kept);
+        AddLoot("gameobject_loot_template", keptChestLoot, kept);
+        for (uint32 item : kept)
+            drops.erase(item);
+        if (drops.empty())
+        {
+            *why = Acore::StringFormat("'{}' found no loot in the world DB", source.name);
+            return false;
+        }
+        out.insert(drops.begin(), drops.end());
+
+        if (QueryResult result =
+                WorldDatabase.Query("SELECT DISTINCT item, ExtendedCost FROM npc_vendor WHERE ExtendedCost > 0"))
+            do
+            {
+                Field const* fields = result->Fetch();
+                int32 const item = fields[0].Get<int32>();
+                ItemExtendedCostEntry const* cost = sItemExtendedCostStore.LookupEntry(fields[1].Get<uint32>());
+                if (item <= 0 || !cost)
+                    continue;
+                for (uint32 req : cost->reqitem)
+                {
+                    ItemTemplate const* proto = req && drops.contains(req) ? sObjectMgr->GetItemTemplate(req) : nullptr;
+                    if (proto && proto->Class != ITEM_CLASS_MONEY)
+                    {
+                        out.insert(static_cast<uint32>(item));
+                        break;
+                    }
+                }
+            } while (result->NextRow());
+        return true;
+    }
+
+    bool ResolveExcluded(std::vector<std::string> const& names, std::shared_ptr<ItemSet const>& out, std::string* why)
+    {
+        static std::map<std::string, ItemSet> built;
+        out.reset();
+        if (names.empty())
+            return true;
+        auto all = std::make_shared<ItemSet>();
+        for (std::string const& name : names)
+        {
+            DcRosterGear::GearSource const* source = DcRosterGear::FindGearSource(name);
+            if (!source)
+            {
+                *why = "exclude takes " + DcRosterGear::GearSourceNames() + ", not '" + name + "'";
+                return false;
+            }
+            auto found = built.find(name);
+            if (found == built.end())
+            {
+                ItemSet items;
+                if (!BuildGearSource(*source, items, why))
+                    return false;
+                LOG_INFO("playerbots.dungeonclear", "ROSTER gear source '{}': {} items kept off pool members", name,
+                         items.size());
+                found = built.emplace(name, std::move(items)).first;
+            }
+            all->insert(found->second.begin(), found->second.end());
+        }
+        out = std::move(all);
+        return true;
+    }
+
+    std::string ExcludeNote(std::vector<std::string> const& exclude)
+    {
+        std::string note;
+        for (std::string const& name : exclude)
+            note += (note.empty() ? ", excluding " : ", ") + name;
+        return note;
     }
 
     // the masterless login hands a member the random-bot strategies, this keeps it put
@@ -1028,7 +1187,7 @@ namespace
                 if (!DcProvisionBudget::Take())
                     return;
                 DcBotProvisioning::Roll(bot, j.rec.level, j.rec.quality, GearLimit(it.search.cap, j.rec.quality),
-                                        it.specNo);
+                                        it.specNo, j.excluded.get());
                 // a spec or level change rerolls a geared member, which is not geared again until TickSaved
                 if (DcRosterPool::MemberRecord& m = j.rec.Upsert(it.work.index); m.provisioned)
                 {
@@ -1055,6 +1214,7 @@ namespace
                 if (!DcProvisionBudget::Take())
                     return;
                 PlayerbotFactory factory(bot, bot->GetLevel(), j.rec.quality, GearLimit(it.search.cap, j.rec.quality));
+                factory.SetExcludedItems(j.excluded.get());
                 factory.InitEquipment(false, true);
                 Measure(j, it, bot);
                 return;
@@ -1154,11 +1314,11 @@ bool DcRosterManager::StartJob(std::unique_ptr<Job> job, std::string* msg)
                                                                     sWorld->getIntConfig(CONFIG_EXPANSION)),
                                    job->pool);
     else if (msg)
-        *msg = Acore::StringFormat("Roster pool '{}': {} started for {} member(s), target ilvl {}{}. "
+        *msg = Acore::StringFormat("Roster pool '{}': {} started for {} member(s), target ilvl {}{}{}. "
                                    ".dc test roster list {} shows progress.",
                                    job->pool, job->Mode(), job->items.size(), job->target,
                                    job->rec.tier ? Acore::StringFormat(", tier {}", job->rec.tier) : std::string(),
-                                   job->pool);
+                                   ExcludeNote(job->rec.exclude), job->pool);
     LOG_INFO("playerbots.dungeonclear", "{} {} started: {} member(s), target ilvl {}, tier {}, record {}", job->Tag(),
              job->Mode(), job->items.size(), job->target, job->rec.tier,
              PathOf(DcRosterPool::RecordFile(job->pool)));
@@ -1230,20 +1390,26 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
     if (plan.work.empty())
     {
         // runs hold the record's tier at every login, so a tier fixed in the template needs no regear
-        std::string tierNote;
-        if (job->rec.tier != parsed.tmpl.tier)
+        std::string note;
+        bool const tierChanged = job->rec.tier != parsed.tmpl.tier;
+        bool const excludeChanged = job->rec.exclude != parsed.tmpl.exclude;
+        if (tierChanged || excludeChanged)
         {
             job->rec.tier = parsed.tmpl.tier;
+            job->rec.exclude = parsed.tmpl.exclude;
             job->rec.updatedAtMs = NowUnixMs();
             std::string why;
             if (!WriteFileAtomic(recPath, DcRosterPool::ToJson(job->rec), &why))
                 return fail(why);
-            tierNote = Acore::StringFormat(", tier now {}", job->rec.tier);
+            if (tierChanged)
+                note = Acore::StringFormat(", tier now {}", job->rec.tier);
+            if (excludeChanged)
+                note += job->rec.exclude.empty() ? ", excluding nothing now" : ExcludeNote(job->rec.exclude) + " now";
         }
         if (msg)
             *msg = Acore::StringFormat("Roster pool '{}' already has all {} members geared{}; "
                                        ".dc test roster gear {} <ilvl> re-gears it.",
-                                       pool, parsed.tmpl.members.size(), tierNote, pool);
+                                       pool, parsed.tmpl.members.size(), note, pool);
         return true;
     }
 
@@ -1251,6 +1417,9 @@ bool DcRosterManager::Create(std::string const& pool, std::string* msg)
     job->rec.tier = parsed.tmpl.tier;
     job->rec.level = parsed.tmpl.level;
     job->rec.quality = parsed.tmpl.quality;
+    job->rec.exclude = parsed.tmpl.exclude;
+    if (std::string why; !ResolveExcluded(job->rec.exclude, job->excluded, &why))
+        return fail(tmplPath + ", " + why);
     if (!job->rec.ilvl)
         job->rec.ilvl = parsed.tmpl.ilvl;
     job->target = job->rec.ilvl;
@@ -1302,6 +1471,8 @@ bool DcRosterManager::Gear(std::string const& pool, uint32 ilvl, std::string* ms
     DcRosterPool::WorkPlan const plan = DcRosterPool::PlanGear(job->rec);
     if (!plan.ok)
         return fail(plan.err);
+    if (!ResolveExcluded(job->rec.exclude, job->excluded, &why))
+        return fail(recPath + ", " + why);
 
     job->kind = Job::Kind::Gear;
     job->pool = pool;
@@ -1488,9 +1659,9 @@ std::vector<std::string> DcRosterManager::List(std::string const& pool) const
         for (DcRosterPool::MemberRecord const& m : rec.members)
             geared += m.provisioned ? 1 : 0;
         out.push_back(Acore::StringFormat("Roster pool '{}': {} members ({} geared), target ilvl {}, worn average {:.1f}, "
-                                          "tier {}, level {}, record {}",
+                                          "tier {}, level {}{}, record {}",
                                           pool, rec.members.size(), geared, rec.ilvl, rec.AverageIlvl(),
-                                          rec.tier, rec.level, recPath));
+                                          rec.tier, rec.level, ExcludeNote(rec.exclude), recPath));
         for (DcRosterPool::MemberRecord const& m : rec.members)
             out.push_back(Acore::StringFormat("  #{:<2} {:<12} {:<11} {:<13} {:<4} ilvl {:5.1f} cap {:<3} level {:<2} "
                                               "guid {} {}{}",

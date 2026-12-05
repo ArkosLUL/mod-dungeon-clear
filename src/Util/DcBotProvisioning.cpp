@@ -83,12 +83,14 @@ namespace DcBotProvisioning
     }
 
     void Roll(Player* bot, std::uint32_t level, std::uint32_t quality,
-              std::uint32_t gearScoreLimit, int specNo)
+              std::uint32_t gearScoreLimit, int specNo,
+              std::unordered_set<std::uint32_t> const* excludedItems)
     {
         // Full roll at the target level first (Randomize includes GiveLevel and
         // re-picks talents), then force the role spec and re-gear for it — the
         // same sequence the `talents spec` chat command uses.
         PlayerbotFactory factory(bot, level, quality, gearScoreLimit);
+        factory.SetExcludedItems(excludedItems);
 
         // Strip the equipped set first. Randomize() only wipes items when
         // Playerbots.EquipAndSpecPersistence is off (it defaults on), and

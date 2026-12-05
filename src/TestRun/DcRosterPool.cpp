@@ -11,6 +11,7 @@
 #include <sstream>
 
 #include "Lab/DcLabJson.h"
+#include "TestRun/DcRosterGear.h"
 #include "TestRun/DcTestGearTiers.h"
 
 namespace DcRosterPool
@@ -231,7 +232,8 @@ namespace DcRosterPool
             return out;
         };
 
-        bool sawIlvl = false, sawTier = false, sawLevel = false, sawQuality = false, sawNames = false;
+        bool sawIlvl = false, sawTier = false, sawLevel = false, sawQuality = false, sawNames = false,
+             sawExclude = false;
         std::vector<std::size_t> memberLines;
         std::size_t lineNo = 0;
         std::size_t pos = 0;
@@ -298,6 +300,20 @@ namespace DcRosterPool
                 if (!AllLetters(val) || val.size() > kMaxNamePrefix)
                     return fail(lineNo, "names must be 1-" + std::to_string(kMaxNamePrefix) + " letters");
                 t.namePrefix = Capitalize(val);
+            }
+            else if (key == "exclude")
+            {
+                if (!once(sawExclude))
+                    return fail(lineNo, "exclude is set twice");
+                for (std::string_view const f : SplitCommas(val))
+                {
+                    std::string const name = Lower(f);
+                    if (!DcRosterGear::FindGearSource(name))
+                        return fail(lineNo, "exclude takes " + DcRosterGear::GearSourceNames() + ", not '" +
+                                                std::string(f) + "'");
+                    if (std::find(t.exclude.begin(), t.exclude.end(), name) == t.exclude.end())
+                        t.exclude.push_back(name);
+                }
             }
             else if (key == "member")
             {
@@ -459,7 +475,14 @@ namespace DcRosterPool
         s << "{\"schema\":" << rec.schema << ",\"pool\":";
         AppendString(s, rec.pool);
         s << ",\"ilvl\":" << rec.ilvl << ",\"tier\":" << rec.tier << ",\"level\":" << rec.level
-          << ",\"quality\":" << rec.quality << ",\"updatedAtMs\":" << rec.updatedAtMs << ",\"members\":[";
+          << ",\"quality\":" << rec.quality << ",\"exclude\":[";
+        for (std::size_t i = 0; i < rec.exclude.size(); ++i)
+        {
+            if (i)
+                s << ',';
+            AppendString(s, rec.exclude[i]);
+        }
+        s << "],\"updatedAtMs\":" << rec.updatedAtMs << ",\"members\":[";
         for (std::size_t i = 0; i < rec.members.size(); ++i)
         {
             MemberRecord const& m = rec.members[i];
@@ -509,6 +532,9 @@ namespace DcRosterPool
         rec.tier = static_cast<std::uint32_t>(root["tier"].AsU64());
         rec.level = static_cast<std::uint32_t>(root["level"].AsU64(80));
         rec.quality = static_cast<std::uint32_t>(root["quality"].AsU64(4));
+        if (root["exclude"].IsArray())
+            for (DcLabJson::Value const& v : root["exclude"].arr)
+                rec.exclude.push_back(v.AsString());
         rec.updatedAtMs = root["updatedAtMs"].AsU64();
 
         for (DcLabJson::Value const& v : root["members"].arr)
