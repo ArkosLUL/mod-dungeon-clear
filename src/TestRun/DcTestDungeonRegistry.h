@@ -63,6 +63,7 @@ namespace DcTestDungeonRegistry
     };
 
     // EncounterState values, spelled here so the catalogue needs no core header
+    inline constexpr std::uint32_t kEncounterNotStarted = 0;
     inline constexpr std::uint32_t kEncounterDone = 3;
     inline constexpr std::uint32_t kEncounterSpecial = 4;
     inline constexpr std::uint32_t kEncounterToBeDecided = 5;

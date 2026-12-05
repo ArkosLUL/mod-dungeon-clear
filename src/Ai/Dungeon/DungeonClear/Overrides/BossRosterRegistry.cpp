@@ -79,6 +79,7 @@ namespace
             RegisterKarazhanRoster(t);
             RegisterTrialOfTheCrusaderRoster(t);
             RegisterUlduarRoster(t);
+            RegisterIcecrownCitadelRoster(t);
             return t;
         }();
         return kPatches;

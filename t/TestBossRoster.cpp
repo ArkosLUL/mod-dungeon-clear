@@ -896,6 +896,36 @@ TEST(BossRosterRegistryTest, UlduarAddsItsSpellCreditedEncountersOnTheirDbcBits)
     }
 }
 
+TEST(BossRosterRegistryTest, IcecrownCitadelAddsTheCouncilAndValithriaOnTheirDbcBits)
+{
+    EXPECT_TRUE(BossRosterRegistry::HasPatch(631));
+    std::vector<DungeonBossInfo> const base = {
+        Boss(36612, 0, "Lord Marrowgar", 631),
+        Boss(37970, 7, "Prince Valanar", 631),
+        Boss(37955, 8, "Blood-Queen Lana'thel", 631),
+    };
+    for (uint32 difficulty = 0; difficulty < 4; ++difficulty)
+    {
+        std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(631, DcDiffKey::Raid(difficulty), base);
+        ASSERT_EQ(out.size(), 6u) << "difficulty " << difficulty;
+        struct Expected
+        {
+            uint32 entry;
+            uint32 bit;
+        };
+        for (Expected const& e : {Expected{37972u, 7u}, Expected{37973u, 7u}, Expected{38752u, 9u}})
+        {
+            DungeonBossInfo const* b = Find(out, e.entry);
+            ASSERT_NE(b, nullptr) << "entry " << e.entry;
+            EXPECT_EQ(b->kind, DungeonAnchorKind::Boss);
+            EXPECT_EQ(b->encounterIndex, e.bit);
+            EXPECT_EQ(b->doneBossStateIndex, -1);
+            EXPECT_EQ(b->mapId, 631u);
+        }
+        EXPECT_EQ(out.back().entry, 38752u);
+    }
+}
+
 TEST(BossRosterRegistryTest, UnpatchedMapReturnsBaseUnchanged)
 {
     std::vector<DungeonBossInfo> base = {
