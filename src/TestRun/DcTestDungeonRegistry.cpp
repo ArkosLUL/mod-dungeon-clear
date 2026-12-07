@@ -245,6 +245,20 @@ namespace DcTestDungeonRegistry
             return row;
         }
 
+        Row IccBloodPrinceCouncilRow()
+        {
+            namespace I = DcIcecrownCitadel;
+            Row row = IccRow("icc-blood-prince-council", "Icecrown Citadel: Blood Prince Council",
+                             {4640.0f, 2769.0f, 361.18f, 0.0f},
+                             { I::NPC_PRINCE_VALANAR, I::NPC_PRINCE_KELESETH, I::NPC_PRINCE_TALDARAM },
+                             I::BOSS_BLOOD_PRINCE_COUNCIL, IccLowerSpireDone(), AggroStart({}, true),
+                             { I::NPC_DARKFALLEN_ADVISOR, I::NPC_DARKFALLEN_COMMANDER, I::NPC_DARKFALLEN_LIEUTENANT,
+                               I::NPC_DARKFALLEN_TACTICIAN });
+            // enter out of the intro Blood-Queen's sight, her first update cancels an intro that already started
+            row.enterAt = StartPoint{76.86f, 2211.37f, 30.12f, 3.15f};
+            return row;
+        }
+
         static_assert(DcTestRepull::kMaxPullCap <= DcTrialOfTheCrusader::HEROIC_ATTEMPTS,
                       "a heroic Anub'arak run spends one attempt per wipe, and with none left he never comes back");
     }
@@ -728,12 +742,7 @@ namespace DcTestDungeonRegistry
             IccRow("icc-rotface", "Icecrown Citadel: Rotface", {4445.7f, 3095.0f, 360.39f, 1.571f},
                    { I::NPC_ROTFACE }, I::BOSS_ROTFACE, IccLowerSpireDone(), {}, {}),
             IccPutricideRow(),
-            IccRow("icc-blood-prince-council", "Icecrown Citadel: Blood Prince Council",
-                   {4590.0f, 2769.0f, 361.16f, 0.0f},
-                   { I::NPC_PRINCE_VALANAR, I::NPC_PRINCE_KELESETH, I::NPC_PRINCE_TALDARAM },
-                   I::BOSS_BLOOD_PRINCE_COUNCIL, {}, AggroStart({}, true),
-                   { I::NPC_DARKFALLEN_ADVISOR, I::NPC_DARKFALLEN_COMMANDER, I::NPC_DARKFALLEN_LIEUTENANT,
-                     I::NPC_DARKFALLEN_TACTICIAN }),
+            IccBloodPrinceCouncilRow(),
             IccRow("icc-blood-queen", "Icecrown Citadel: Blood-Queen Lana'thel", {4575.0f, 2769.0f, 400.14f, 0.0f},
                    { I::NPC_BLOOD_QUEEN_LANA_THEL }, I::BOSS_BLOOD_QUEEN_LANA_THEL,
                    IccLowerSpireDoneAnd({ I::BOSS_BLOOD_PRINCE_COUNCIL }), {},
@@ -861,9 +870,9 @@ namespace DcTestDungeonRegistry
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
                        "on a row that is not a scenario (no scenarioOf)";
             if (row.start.seated || row.start.staging.IsSet() || row.start.boardAt.IsSet() || !row.preState.empty() ||
-                row.focusHome.IsSet())
-                return "seated start/staging line/board point/preState/focus home set on a row that is not a "
-                       "scenario (no scenarioOf)";
+                row.focusHome.IsSet() || row.enterAt.IsSet())
+                return "seated start/staging line/board point/preState/focus home/entry point set on a row that is "
+                       "not a scenario (no scenarioOf)";
             return "";
         }
 
@@ -968,6 +977,8 @@ namespace DcTestDungeonRegistry
         }
         if (row.focusHome.IsSet() && row.preState.empty())
             return "a focus home needs preState (the focus moves home with the evade preState runs)";
+        if (row.enterAt.IsSet() && std::hypot(row.enterAt.x - row.x, row.enterAt.y - row.y) < 1.0f)
+            return "an entry point at the drop moves nobody";
         if (!row.preState.empty() && !SuccessIsKill(row.success))
             return "preState needs a row whose success is the focus kill (the rows that re-pull)";
 

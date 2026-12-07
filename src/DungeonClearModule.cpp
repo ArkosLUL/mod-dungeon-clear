@@ -51,6 +51,7 @@
 
 #include "ScriptMgr.h"
 #include "AllCreatureScript.h"
+#include "AllMapScript.h"
 #include "Cell.h"
 #include "Chat.h"
 #include "CellImpl.h"
@@ -63,6 +64,7 @@
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "Log.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "PlayerScript.h"
@@ -106,6 +108,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcFirstContact.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcPullBrake.h"
 #include "Ai/Dungeon/DungeonClear/Util/DungeonClearUtil.h"
+#include "TestRun/DcMapUpdateWatch.h"
 #include "TestRun/DcRosterManager.h"
 #include "TestRun/DcTestDriver.h"
 #include "TestRun/DcTestDungeonRegistry.h"
@@ -962,6 +965,21 @@ public:
     }
 };
 
+class DungeonClearMapUpdateWatchScript : public AllMapScript
+{
+public:
+    DungeonClearMapUpdateWatchScript()
+        : AllMapScript("DungeonClearMapUpdateWatchScript", {
+            ALLMAPHOOK_ON_MAP_UPDATE,
+        }) {}
+
+    void OnMapUpdate(Map* map, uint32 /*diff*/) override
+    {
+        if (map->GetInstanceId())
+            DcMapUpdateWatch::Updated(map->GetInstanceId());
+    }
+};
+
 void AddSC_dungeon_clear_module()
 {
     new DungeonClearRegistrarWorldScript();
@@ -981,6 +999,7 @@ void AddSC_dungeon_clear_module()
     new DungeonClearStratFallenCritterScript();
     new DungeonClearIronHallGuardianScript();
     new DungeonClearEranikusCombatReleaseScript();
+    new DungeonClearMapUpdateWatchScript();
 
     // `.dc test` harness: receive each changed STATUS frame for the monitored
     // tank (addon messages only reach real players in the bot's group, and the

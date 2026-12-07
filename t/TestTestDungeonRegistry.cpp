@@ -1791,6 +1791,24 @@ TEST(DcTestDungeonRegistryTest, PreStateAndAFocusHomeAreValidated)
     EXPECT_NE(ValidateScenario(plain, rows), "");
 }
 
+TEST(DcTestDungeonRegistryTest, AnEntryPointIsValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.enterAt = R::StartPoint{r.x + 150.0f, r.y, r.z, 0.0f};
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    Row bad = r;
+    bad.enterAt = R::StartPoint{r.x + 0.5f, r.y, r.z + 10.0f, 0.0f};
+    EXPECT_NE(ValidateScenario(bad, rows).find("entry point"), std::string::npos);
+
+    Row plain = rows[0];
+    plain.enterAt = R::StartPoint{plain.x + 150.0f, plain.y, plain.z, 0.0f};
+    EXPECT_NE(ValidateScenario(plain, rows).find("entry point"), std::string::npos);
+}
+
 TEST(DcTestDungeonRegistryTest, ASeatedStartAndAStagingLineAreValidated)
 {
     namespace R = DcTestDungeonRegistry;
@@ -1959,7 +1977,7 @@ TEST(DcTestDungeonRegistryTest, IcecrownCitadelScenarioRows)
         {"icc-festergut", {36626}, 4, {0, 1, 2, 3}, "aggro"},
         {"icc-rotface", {36627}, 5, {0, 1, 2, 3}, "aggro"},
         {"icc-putricide", {36678}, 6, {0, 1, 2, 3, 4, 5}, "aggro"},
-        {"icc-blood-prince-council", {37970, 37972, 37973}, 7, {}, "aggro"},
+        {"icc-blood-prince-council", {37970, 37972, 37973}, 7, {0, 1, 2, 3}, "aggro"},
         {"icc-blood-queen", {37955}, 8, {0, 1, 2, 3, 7}, "aggro"},
         {"icc-valithria", {38752}, 10, {0, 1, 2, 3}, "aggro"},
         {"icc-lich-king", {36597}, 12, {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 13}, "gossip"},
@@ -2001,7 +2019,15 @@ TEST(DcTestDungeonRegistryTest, IcecrownCitadelScenarioRows)
     EXPECT_TRUE(putricide->start.attackableFocus);
     EXPECT_EQ(putricide->preDespawn, (std::vector<std::uint32_t>{36626, 36627}));
 
-    EXPECT_TRUE(Find("icc-blood-prince-council")->start.attackableFocus);
+    Row const* council = Find("icc-blood-prince-council");
+    EXPECT_TRUE(council->start.attackableFocus);
+    ASSERT_TRUE(council->enterAt.IsSet());
+    EXPECT_GT(std::hypot(council->enterAt.x - 4686.46f, council->enterAt.y - 2769.38f), 100.0f);
+    EXPECT_LT(std::hypot(council->x - 4686.46f, council->y - 2769.38f, council->z - 377.48f), 60.0f);
+    for (Expected const& e : expected)
+        if (std::string(e.token) != "icc-blood-prince-council")
+            EXPECT_FALSE(Find(e.token)->enterAt.IsSet()) << e.token;
+
     EXPECT_EQ(Find("icc-blood-queen")->preDespawn, (std::vector<std::uint32_t>{37970, 37972, 37973, 38004}));
     EXPECT_EQ(Find("icc-valithria")->start.engageEntries, (std::vector<std::uint32_t>{37868}));
 

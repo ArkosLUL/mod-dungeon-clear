@@ -417,6 +417,7 @@ namespace DcTestDungeonRegistry
         // where that focus is moved and homed before its evade, for a boss whose later pulls start
         // from a home other than his spawn; needs preState
         StartPoint focusHome{};
+        StartPoint enterAt{};
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }

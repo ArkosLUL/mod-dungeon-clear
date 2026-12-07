@@ -58,6 +58,7 @@
 #include "Ai/Dungeon/DungeonClear/Util/DcRunWing.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcTargeting.h"
 #include "TestRun/DcDiagSnapshot.h"
+#include "TestRun/DcMapUpdateWatch.h"
 #include "TestRun/DcTestComp.h"
 #include "Lab/DcLabOracles.h"
 #include "Lab/DcLabPaths.h"
@@ -115,7 +116,11 @@ namespace
 
 }
 
-DcTestRunJob::~DcTestRunJob() = default;
+DcTestRunJob::~DcTestRunJob()
+{
+    if (_settleWatchId)
+        DcMapUpdateWatch::Unwatch(_settleWatchId);
+}
 
 void DcTestRunJob::ArmTrace(Player* tank, AiObjectContext* ctx)
 {
@@ -304,6 +309,12 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _preState = row.preState;
     _focusHome = row.focusHome;
     _preStateApplied = false;
+    if (_settleWatchId)
+        DcMapUpdateWatch::Unwatch(_settleWatchId);
+    _settleWatchId = 0;
+    _instanceSettled = false;
+    _enterAt = row.enterAt;
+    _sentToDrop = false;
     _pullTracker = DcTestRepull::Tracker{};
     _pullTracker.firstStartMs = row.firstPullAfterS * 1000;
     _pullTracker.engageAfterGossip = row.start.engageAfterGossip;
@@ -1550,7 +1561,8 @@ void DcTestRunJob::TickTeleporting()
             return;
         }
         ClearCarriedAuras(leader);
-        leader->TeleportTo(_mapId, _x, _y, _z, _o);
+        DcTestDungeonRegistry::StartPoint const in = EntryPoint();
+        leader->TeleportTo(_mapId, in.x, in.y, in.z, in.o);
         _teleportIssued = true;
     }
 
@@ -1568,11 +1580,12 @@ void DcTestRunJob::TickTeleporting()
     if (!_followersTeleported)
     {
         _destInstanceId = tank->GetInstanceId();
+        DcTestDungeonRegistry::StartPoint const in = EntryPoint();
         for (std::size_t i = 1; i < _slots.size(); ++i)
             if (Player* bot = ObjectAccessor::FindPlayer(_slots[i].guid))
             {
                 ClearCarriedAuras(bot);
-                bot->TeleportTo(_mapId, _x, _y, _z, _o);
+                bot->TeleportTo(_mapId, in.x, in.y, in.z, in.o);
             }
         _followersTeleported = true;
     }
@@ -1621,6 +1634,28 @@ void DcTestRunJob::TickTeleporting()
     }
 }
 
+DcTestDungeonRegistry::StartPoint DcTestRunJob::EntryPoint() const
+{
+    return _enterAt.IsSet() ? _enterAt : DcTestDungeonRegistry::StartPoint{_x, _y, _z, _o};
+}
+
+bool DcTestRunJob::SendToDropPoint()
+{
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || bot->IsBeingTeleported())
+            return false;
+    }
+    for (Slot const& slot : _slots)
+        if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
+            bot->TeleportTo(_mapId, _x, _y, _z, _o);
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} {} member(s) sent from the entry point to the drop point ({:.1f}, {:.1f}, {:.1f})",
+             _record.runId, _slots.size(), _x, _y, _z);
+    return true;
+}
+
 void DcTestRunJob::TickStarting()
 {
     Player* tank = FindTank();
@@ -1661,6 +1696,29 @@ void DcTestRunJob::TickStarting()
                       std::to_string(done) + ")");
             return;
         }
+
+    // keep this before preDone, a living boss's first update puts his state back to not started
+    if (!_instanceSettled)
+    {
+        if (!_settleWatchId)
+        {
+            _settleWatchId = _destInstanceId;
+            DcMapUpdateWatch::Watch(_settleWatchId);
+            return;
+        }
+        if (!DcMapUpdateWatch::Updates(_settleWatchId))
+        {
+            if (_stageMs >= START_TIMEOUT_MS)
+                FailSetup("instance " + std::to_string(_settleWatchId) + " of map " + std::to_string(_mapId) +
+                          " ran no full map update");
+            return;
+        }
+        DcMapUpdateWatch::Unwatch(_settleWatchId);
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} instance {} ran its first full map update {} ms into the start",
+                 _record.runId, _settleWatchId, _stageMs);
+        _settleWatchId = 0;
+        _instanceSettled = true;
+    }
 
     // Bosses the scenario's fight needs beaten, set DONE once on the fresh
     // instance before anything reads its state.
@@ -1830,6 +1888,22 @@ void DcTestRunJob::TickStarting()
                                     : std::string());
     }
     _preStateApplied = true;
+
+    if (_enterAt.IsSet())
+    {
+        if (!_sentToDrop && SendToDropPoint())
+            _sentToDrop = true;
+        bool moving = !_sentToDrop;
+        for (Slot const& slot : _slots)
+            if (Player* bot = ObjectAccessor::FindPlayer(slot.guid); bot && bot->IsBeingTeleported())
+                moving = true;
+        if (moving)
+        {
+            if (_stageMs >= START_TIMEOUT_MS)
+                FailSetup("the raid never got from the entry point to the drop point");
+            return;
+        }
+    }
 
     // The boss roster needs a tick or two to populate after the teleport;
     // retry inside the stage timeout.

@@ -488,6 +488,10 @@ private:
     std::vector<DcTestDungeonRegistry::BossStateWrite> _preState;
     DcTestDungeonRegistry::StartPoint _focusHome;
     bool _preStateApplied = false;
+    uint32 _settleWatchId = 0;
+    bool _instanceSettled = false;
+    DcTestDungeonRegistry::StartPoint _enterAt;
+    bool _sentToDrop = false;
     DcTestRepull::Tracker _pullTracker;
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
@@ -533,6 +537,8 @@ private:
     // nullptr (with why) until a living one can be
     Creature* EngageFocus(Player* tank, std::string* why);
     void ReviveAtDropPoint(Player* tank);
+    DcTestDungeonRegistry::StartPoint EntryPoint() const;
+    bool SendToDropPoint();
     void QueueRefresh();
     // every world tick: refreshes the next queued member once the realm-wide pacer allows
     void TickRefresh();

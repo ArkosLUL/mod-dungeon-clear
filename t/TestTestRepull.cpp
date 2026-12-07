@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "TestRun/DcMapUpdateWatch.h"
 #include "TestRun/DcTestObjectUse.h"
 #include "TestRun/DcTestRepull.h"
 
@@ -1549,4 +1550,29 @@ TEST(DcTestObjectUseTest, ALockWithoutKeyItemsNeedsNoLoan)
     auto const none = [](std::uint32_t) { return false; };
     EXPECT_FALSE(DcTestObjectUse::KeyToGrant(skill.data(), skill.size(), none).has_value());
     EXPECT_FALSE(DcTestObjectUse::KeyToGrant(nullptr, 0, none).has_value());
+}
+
+TEST(DcMapUpdateWatchTest, CountsOnlyTheWatchedInstanceFromTheWatchOn)
+{
+    DcMapUpdateWatch::Updated(901);
+    DcMapUpdateWatch::Watch(901);
+    EXPECT_EQ(DcMapUpdateWatch::Updates(901), 0u);
+    DcMapUpdateWatch::Updated(902);
+    EXPECT_EQ(DcMapUpdateWatch::Updates(901), 0u);
+    DcMapUpdateWatch::Updated(901);
+    DcMapUpdateWatch::Updated(901);
+    EXPECT_EQ(DcMapUpdateWatch::Updates(901), 2u);
+    EXPECT_EQ(DcMapUpdateWatch::Updates(902), 0u);
+    DcMapUpdateWatch::Unwatch(901);
+}
+
+TEST(DcMapUpdateWatchTest, AWatchStartsOverAndEndsWithTheUnwatch)
+{
+    DcMapUpdateWatch::Watch(903);
+    DcMapUpdateWatch::Updated(903);
+    DcMapUpdateWatch::Watch(903);
+    EXPECT_EQ(DcMapUpdateWatch::Updates(903), 0u);
+    DcMapUpdateWatch::Unwatch(903);
+    DcMapUpdateWatch::Updated(903);
+    EXPECT_EQ(DcMapUpdateWatch::Updates(903), 0u);
 }
