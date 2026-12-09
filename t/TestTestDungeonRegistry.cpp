@@ -2007,8 +2007,9 @@ TEST(DcTestDungeonRegistryTest, IcecrownCitadelScenarioRows)
         {
             DcRosterPick::Comp const* c = DcRosterPick::CompFor(row->comps, size);
             ASSERT_NE(c, nullptr) << e.token << " " << size;
-            EXPECT_EQ(c->tanks, 2u) << e.token;
-            EXPECT_EQ(c->healers, size == 25 ? 4u : 2u) << e.token;
+            bool const thirdTank = size == 25 && std::string(e.token) == "icc-deathwhisper";
+            EXPECT_EQ(c->tanks, thirdTank ? 3u : 2u) << e.token;
+            EXPECT_EQ(c->healers, size == 25 ? 5u : 2u) << e.token;
         }
     }
 

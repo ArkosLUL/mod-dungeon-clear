@@ -228,9 +228,21 @@ namespace DcTestDungeonRegistry
                      "icc", std::move(focus), BossStateEquals(bossId, kEncounterDone), 0,
                      kRaidScenarioOverallTimeoutS, 0,
                      std::move(preDone), std::move(start), RoomClear::Off,
-                     { Sized(25, 2, 4), Sized(10, 2, 2) },
+                     { Sized(25, 2, 5), Sized(10, 2, 2) },
                      std::move(preDespawn) };
             row.preData = { SetInstanceData(DcIcecrownCitadel::DATA_BUFF_AVAILABLE, 0) };
+            return row;
+        }
+
+        Row IccDeathwhisperRow()
+        {
+            namespace I = DcIcecrownCitadel;
+            Row row = IccRow("icc-deathwhisper", "Icecrown Citadel: Lady Deathwhisper",
+                             {-540.0f, 2211.0f, 57.05f, 3.142f}, { I::NPC_LADY_DEATHWHISPER },
+                             I::BOSS_LADY_DEATHWHISPER, { I::BOSS_LORD_MARROWGAR }, {},
+                             { I::NPC_DEATHSPEAKER_SERVANT, I::NPC_DEATHSPEAKER_DISCIPLE, I::NPC_DEATHSPEAKER_ZEALOT,
+                               I::NPC_DEATHSPEAKER_ATTENDANT, I::NPC_DEATHSPEAKER_HIGH_PRIEST });
+            row.comps = { Sized(25, 3, 5), Sized(10, 2, 2) };
             return row;
         }
 
@@ -733,10 +745,7 @@ namespace DcTestDungeonRegistry
             IccRow("icc-marrowgar", "Icecrown Citadel: Lord Marrowgar", {-358.0f, 2211.0f, 42.32f, 3.142f},
                    { I::NPC_LORD_MARROWGAR }, I::BOSS_LORD_MARROWGAR, {}, {},
                    { I::NPC_SERVANT_OF_THE_THRONE, I::NPC_NERUBAR_BROODKEEPER, I::NPC_ANCIENT_SKELETAL_SOLDIER }),
-            IccRow("icc-deathwhisper", "Icecrown Citadel: Lady Deathwhisper", {-540.0f, 2211.0f, 57.05f, 3.142f},
-                   { I::NPC_LADY_DEATHWHISPER }, I::BOSS_LADY_DEATHWHISPER, { I::BOSS_LORD_MARROWGAR }, {},
-                   { I::NPC_DEATHSPEAKER_SERVANT, I::NPC_DEATHSPEAKER_DISCIPLE, I::NPC_DEATHSPEAKER_ZEALOT,
-                     I::NPC_DEATHSPEAKER_ATTENDANT, I::NPC_DEATHSPEAKER_HIGH_PRIEST }),
+            IccDeathwhisperRow(),
             IccRow("icc-festergut", "Icecrown Citadel: Festergut", {4267.7f, 3095.0f, 360.39f, 1.571f},
                    { I::NPC_FESTERGUT }, I::BOSS_FESTERGUT, IccLowerSpireDone(), {}, {}),
             IccRow("icc-rotface", "Icecrown Citadel: Rotface", {4445.7f, 3095.0f, 360.39f, 1.571f},
