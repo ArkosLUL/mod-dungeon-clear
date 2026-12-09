@@ -27,6 +27,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
 #include "SpellAuras.h"
@@ -36,7 +37,10 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+#include "AiFactory.h"
 #include "PlayerbotAI.h"
+#include "PlayerbotAIConfig.h"
+#include "PlayerbotFactory.h"
 #include "Playerbots.h"
 
 #include "Ai/Dungeon/DungeonClear/DcApproachState.h"
@@ -160,6 +164,166 @@ namespace
             ci->SetIsFollowing(false);
         }
         pet->SavePetToDB(PET_SAVE_AS_CURRENT);
+    }
+
+    constexpr uint32 kNpcGhostpawAlpha = 3825;
+    constexpr uint32 kNpcTundraCrawler = 25454;
+    constexpr char kTundraCrawlerTalents[] = "21003100312120101112";
+
+    CreatureTemplate const* Npc(uint32 entry)
+    {
+        return sObjectMgr->GetCreatureTemplate(entry);
+    }
+
+    struct PetTalentPick
+    {
+        TalentEntry const* talent;
+        uint32 rank;
+    };
+
+    std::vector<PetTalentPick> PetTalentPicks(Pet* pet, std::string const& link)
+    {
+        std::vector<PetTalentPick> picks;
+        CreatureFamilyEntry const* family = sCreatureFamilyStore.LookupEntry(pet->GetCreatureTemplate()->family);
+        if (!family || family->petTalentType < 0)
+            return picks;
+
+        uint32 const typeMask = 1u << family->petTalentType;
+        for (std::vector<uint32> const& order : PlayerbotAIConfig::ParseTempPetTalentsOrder(family->petTalentType, link))
+        {
+            for (uint32 i = 0; i < sTalentStore.GetNumRows(); ++i)
+            {
+                TalentEntry const* talent = sTalentStore.LookupEntry(i);
+                if (!talent || talent->Row != order[0] || talent->Col != order[1])
+                    continue;
+                TalentTabEntry const* tab = sTalentTabStore.LookupEntry(talent->TalentTab);
+                if (tab && (tab->petTalentMask & typeMask))
+                {
+                    picks.push_back({talent, order[2]});
+                    break;
+                }
+            }
+        }
+        std::sort(picks.begin(), picks.end(), [](PetTalentPick const& a, PetTalentPick const& b)
+                  { return a.talent->Row != b.talent->Row ? a.talent->Row < b.talent->Row : a.talent->Col < b.talent->Col; });
+        return picks;
+    }
+
+    uint32 PetTalentRank(Pet* pet, TalentEntry const* talent)
+    {
+        for (uint32 rank = MAX_TALENT_RANK; rank > 0; --rank)
+            if (talent->RankID[rank - 1] && pet->HasSpell(talent->RankID[rank - 1]))
+                return rank;
+        return 0;
+    }
+
+    bool HoldsTalents(Pet* pet, std::vector<PetTalentPick> const& picks)
+    {
+        uint32 spent = 0;
+        for (PetTalentPick const& pick : picks)
+        {
+            if (PetTalentRank(pet, pick.talent) != pick.rank)
+                return false;
+            spent += pick.rank;
+        }
+        return uint32(pet->GetMaxTalentPointsForLevel(pet->GetLevel())) == spent + uint32(pet->GetFreeTalentPoints());
+    }
+
+    void LearnTalents(Player* owner, Pet* pet, std::vector<PetTalentPick> const& picks)
+    {
+        pet->resetTalents();
+        for (PetTalentPick const& pick : picks)
+            owner->LearnPetTalent(pet->GetGUID(), pick.talent->TalentID, pick.rank - 1);
+        owner->SendTalentsInfoData(true);
+    }
+
+    void DropHunterPets(Player* bot)
+    {
+        if (Pet* pet = bot->GetPet())
+            bot->RemovePet(pet, PET_SAVE_AS_DELETED);
+        if (PetStable* stable = bot->GetPetStable())
+        {
+            if (stable->CurrentPet && stable->CurrentPet->Type == HUNTER_PET)
+            {
+                Pet::DeleteFromDB(stable->CurrentPet->PetNumber);
+                stable->CurrentPet.reset();
+            }
+            for (auto it = stable->UnslottedPets.begin(); it != stable->UnslottedPets.end();)
+            {
+                if (it->Type != HUNTER_PET)
+                {
+                    ++it;
+                    continue;
+                }
+                Pet::DeleteFromDB(it->PetNumber);
+                it = stable->UnslottedPets.erase(it);
+            }
+        }
+        // SavePetToDB silently skips a hunter pet while another pet is stored as temp unsummoned
+        bot->SetTemporaryUnsummonedPetNumber(0);
+    }
+
+    Pet* TamePet(Player* bot, uint32 entry)
+    {
+        Pet* pet = bot->CreateTamedPetFrom(entry, 0);
+        if (!pet)
+            return nullptr;
+        pet->GetMap()->AddToMap(pet->ToCreature());
+        bot->SetMinion(pet, true);
+        pet->InitTalentForLevel();
+        pet->SavePetToDB(PET_SAVE_AS_CURRENT);
+        bot->PetSpellInitialize();
+        return pet;
+    }
+
+    std::string SetPoolHunterPet(Player* bot)
+    {
+        if (bot->getClass() != CLASS_HUNTER || bot->GetVehicle())
+            return "";
+
+        bool const beastMastery = AiFactory::GetPlayerSpecTab(bot) == HUNTER_TAB_BEAST_MASTERY;
+        CreatureTemplate const* want = Npc(beastMastery ? kNpcTundraCrawler : kNpcGhostpawAlpha);
+        if (!want)
+            return "";
+
+        Pet* pet = bot->GetPet();
+        PetStable const* stable = bot->GetPetStable();
+        uint32 held = 0;
+        if (pet)
+            held = pet->GetEntry();
+        else if (stable && stable->CurrentPet)
+            held = stable->CurrentPet->CreatureId;
+        else if (PetStable::PetInfo const* unslotted = stable ? stable->GetUnslottedHunterPet() : nullptr)
+            held = unslotted->CreatureId;
+
+        std::string changed;
+        CreatureTemplate const* heldNpc = held ? Npc(held) : nullptr;
+        if (!heldNpc || heldNpc->family != want->family)
+        {
+            DropHunterPets(bot);
+            pet = TamePet(bot, want->Entry);
+            if (!pet)
+                return "could not tame " + want->Name;
+            PlayerbotFactory factory(bot, bot->GetLevel());
+            factory.InitPet();
+            if (!beastMastery)
+                factory.InitPetTalents();
+            changed = (heldNpc ? heldNpc->Name : std::string("no pet")) + " replaced by " + want->Name;
+        }
+
+        if (pet && beastMastery)
+        {
+            std::vector<PetTalentPick> const picks = PetTalentPicks(pet, kTundraCrawlerTalents);
+            if (!HoldsTalents(pet, picks))
+            {
+                LearnTalents(bot, pet, picks);
+                changed += changed.empty() ? "worm talents set" : ", worm talents set";
+            }
+        }
+
+        if (pet && !changed.empty())
+            pet->SavePetToDB(PET_SAVE_AS_CURRENT);
+        return changed;
     }
 }
 
@@ -909,6 +1073,14 @@ void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
     // it may bring a pet back
     if (PlayerbotAI* ai = GET_PLAYERBOT_AI(bot))
         ai->DoSpecificAction("maintenance", Event("dc test", "", gm), true);
+
+    if (!_pool.empty())
+    {
+        std::string const petChange = SetPoolHunterPet(bot);
+        if (!petChange.empty())
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pool hunter {}: {}", _record.runId, bot->GetName(),
+                     petChange);
+    }
 
     ClearCarriedAuras(bot);
     bot->RemoveAurasDueToSpell(kSpellSated);
