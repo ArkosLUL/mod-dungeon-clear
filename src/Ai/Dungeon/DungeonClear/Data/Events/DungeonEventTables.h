@@ -5997,9 +5997,13 @@ namespace DcIcecrownCitadel
     // DungeonEncounter.dbc bits, which stop matching the boss-state slots after Blood-Queen
     constexpr uint32 BIT_BLOOD_PRINCE_COUNCIL  = 7;
     constexpr uint32 BIT_VALITHRIA_DREAMWALKER = 9;
+    constexpr uint32 BIT_SINDRAGOSA            = 10;
 
     constexpr uint32 NPC_LORD_MARROWGAR              = 36612;
     constexpr uint32 NPC_LADY_DEATHWHISPER           = 36855;
+    constexpr uint32 NPC_DEATHBRINGER_SAURFANG       = 37813;
+    constexpr uint32 NPC_SE_MURADIN_BRONZEBEARD      = 37200;
+    constexpr uint32 NPC_SE_HIGH_OVERLORD_SAURFANG   = 37187;
     constexpr uint32 NPC_FESTERGUT                   = 36626;
     constexpr uint32 NPC_ROTFACE                     = 36627;
     constexpr uint32 NPC_PROFESSOR_PUTRICIDE         = 36678;
@@ -6010,6 +6014,11 @@ namespace DcIcecrownCitadel
     constexpr uint32 NPC_BLOOD_QUEEN_LANA_THEL_INTRO = 38004;
     constexpr uint32 NPC_GREEN_DRAGON_COMBAT_TRIGGER = 38752;
     constexpr uint32 NPC_RISEN_ARCHMAGE              = 37868;
+    constexpr uint32 NPC_SINDRAGOSA                  = 36853;
+    constexpr uint32 NPC_FROSTWARDEN_HANDLER         = 37531;
+    constexpr uint32 NPC_FROSTWING_WHELP             = 37532;
+    constexpr uint32 NPC_RIMEFANG                    = 37533;
+    constexpr uint32 NPC_SPINESTALKER                = 37534;
     constexpr uint32 NPC_THE_LICH_KING               = 36597;
     constexpr uint32 NPC_HIGHLORD_TIRION_FORDRING_LK = 38995;
 

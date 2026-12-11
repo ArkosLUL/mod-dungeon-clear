@@ -114,14 +114,19 @@ namespace DcTestDungeonRegistry
     // Stable token for logs / the record ("instanceData(8)==3"); "" when unset.
     std::string DescribePredicate(SuccessPredicate const& p);
 
-    // optionId is gossip_menu_option.OptionID, what the protocol carries, not
-    // the option's position in the menu. DB menus only: a C++ scripted menu
-    // never sets the menu id the pick is matched on.
+    // optionId is gossip_menu_option.OptionID on a DB menu, not the option's position,
+    // and the position on a scripted pick, whose C++ menu sets no id to match.
     struct GossipPick
     {
         std::uint32_t menuId = 0;
         std::uint32_t optionId = 0;
+        bool scripted = false;
     };
+
+    inline constexpr GossipPick ScriptedPick(std::uint32_t position)
+    {
+        return GossipPick{0, position, true};
+    }
 
     // A point in the row's map, for a start that moves the raid.
     struct StartPoint
@@ -418,6 +423,8 @@ namespace DcTestDungeonRegistry
         // from a home other than his spawn; needs preState
         StartPoint focusHome{};
         StartPoint enterAt{};
+        std::vector<std::uint32_t> preKill{};
+        bool replayEnter = false;
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }
@@ -455,7 +462,8 @@ namespace DcTestDungeonRegistry
     // parent exists, is not itself a scenario and is on the same map; the focus
     // is non-empty with no zero / duplicate entries; an instance-data predicate
     // names a data id; the grace only makes sense with a predicate; preDone has
-    // no repeats; a gossip start names NPCs and well-formed chains, and only on
+    // no repeats; a gossip start names NPCs and well-formed chains (a scripted
+    // pick names menu 0, any other pick a menu), and only on
     // a row whose success is the focus kill (the rows that re-pull); a clicker
     // achievement, a summoned focus or an engage after the gossip only on a
     // gossip start; preDespawn names no zero, repeated or focus entry; a
@@ -468,7 +476,9 @@ namespace DcTestDungeonRegistry
     // focus home needs preState; preState, a seated start and a staging line
     // only on a row that re-pulls, the last two only on an aggro start, a
     // staging line needs the seated wait and two distinct ends, and a board
-    // point needs the seated wait and stands off the drop; on any row,
+    // point needs the seated wait and stands off the drop; preKill names no
+    // zero, repeated, despawned or focus entry and only on a row that re-pulls;
+    // a replayed player-enter hook needs a pre-step before it; on any row,
     // each comp fits its size and no size has two.
     // `rosterEntries`, when given, is the parent map's roster, and every focus
     // entry must be on it, or at least one when the start summons the focus —

@@ -33,6 +33,7 @@ class Creature;
 class DcLabRecorder;
 class GameObject;
 class InstanceScript;
+class Map;
 class Player;
 
 // One `.dc test` run in flight: a single 5-bot party driven through the full
@@ -492,6 +493,12 @@ private:
     bool _instanceSettled = false;
     DcTestDungeonRegistry::StartPoint _enterAt;
     bool _sentToDrop = false;
+    std::vector<uint32> _preKill;
+    bool _preKillApplied = false;
+    uint32 _preKillAtMs = 0;
+    bool _focusArrived = false;
+    bool _replayEnter = false;
+    bool _replayEnterApplied = false;
     DcTestRepull::Tracker _pullTracker;
     uint32 _pullStartMask = 0;   // completed-encounter mask when the pull started
     uint64 _pullKillMs = 0;      // epoch ms the open pull's kill credit landed
@@ -564,6 +571,9 @@ private:
     std::string DescribeStartBoss(InstanceScript* instance) const;
     void GiveEnterAid(DcTestRepull::EnterAid aid, Player* anchor);
     uint32 NudgeMembersSight() const;
+    std::vector<Creature*> FocusCreaturesOnMap(Map* map) const;
+    Creature* FocusStandingReady(Map* map) const;
+    uint32 RunPreKill(Map* map);
     void OpenBossPull(uint32 mask, bool engagedFirst);
     void CloseBossPull(std::string const& outcome, uint64 endMs);
 

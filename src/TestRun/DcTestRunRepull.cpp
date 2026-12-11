@@ -33,6 +33,7 @@
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "StringFormat.h"
+#include "TypeContainerVisitor.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -85,6 +86,24 @@ namespace
     {
         return b ? "yes" : "no";
     }
+
+    struct EntryCollector
+    {
+        std::vector<uint32> const& entries;
+        std::vector<Creature*> out{};
+
+        void Visit(std::unordered_map<ObjectGuid, Creature*>& m)
+        {
+            for (auto const& kv : m)
+                if (kv.second && std::find(entries.begin(), entries.end(), kv.second->GetEntry()) != entries.end())
+                    out.push_back(kv.second);
+        }
+
+        template <class T>
+        void Visit(std::unordered_map<ObjectGuid, T*>&)
+        {
+        }
+    };
 
     std::string DescribeObjectState(GameObject const* go)
     {
@@ -954,6 +973,50 @@ void DcTestRunJob::GiveEnterAid(DcTestRepull::EnterAid aid, Player* anchor)
              _pullTracker.pulls + 1, _pullCap, JoinEntries(_focus), nudged);
 }
 
+std::vector<Creature*> DcTestRunJob::FocusCreaturesOnMap(Map* map) const
+{
+    EntryCollector collector{_focus};
+    TypeContainerVisitor<EntryCollector, MapStoredObjectTypesContainer> visitor(collector);
+    visitor.Visit(map->GetObjectsStore());
+    std::vector<Creature*> living;
+    for (Creature* c : collector.out)
+        if (c->IsInWorld() && c->IsAlive())
+            living.push_back(c);
+    return living;
+}
+
+Creature* DcTestRunJob::FocusStandingReady(Map* map) const
+{
+    for (Creature* c : FocusCreaturesOnMap(map))
+        if (!c->IsInCombat() && !c->IsInEvadeMode() && !c->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) &&
+            !c->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) && !c->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
+            return c;
+    return nullptr;
+}
+
+uint32 DcTestRunJob::RunPreKill(Map* map)
+{
+    uint32 killed = 0;
+    for (uint32 entry : _preKill)
+    {
+        std::vector<ObjectGuid> doomed;
+        for (auto const& kv : map->GetCreatureBySpawnIdStore())
+            if (Creature* c = kv.second; c && c->IsInWorld() && c->IsAlive() && c->GetEntry() == entry)
+                doomed.push_back(c->GetGUID());
+        for (ObjectGuid const& guid : doomed)
+            if (Creature* c = map->GetCreature(guid); c && c->IsAlive())
+            {
+                c->KillSelf();
+                ++killed;
+            }
+    }
+    LOG_INFO("playerbots.dungeonclear",
+             "TESTRUN {} preKill: {} creature(s) of {} killed through their death hooks, focus {} awaited alive, "
+             "attackable and out of combat",
+             _record.runId, killed, JoinEntries(_preKill), JoinEntries(_focus));
+    return killed;
+}
+
 void DcTestRunJob::ReviveAtDropPoint(Player* tank)
 {
     uint32 raised = 0;
@@ -1196,8 +1259,13 @@ bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
     auto const offers = [&](GossipPick const& pick)
     {
         GossipMenu const& menu = leader->PlayerTalkClass->GetGossipMenu();
-        return menu.GetSenderGUID() == npc->GetGUID() && menu.GetMenuId() == pick.menuId &&
+        return menu.GetSenderGUID() == npc->GetGUID() && (pick.scripted || menu.GetMenuId() == pick.menuId) &&
                menu.GetItem(pick.optionId) != nullptr;
+    };
+    auto const describe = [](GossipPick const& pick)
+    {
+        return pick.scripted ? "scripted option " + std::to_string(pick.optionId)
+                             : "menu " + std::to_string(pick.menuId) + " option " + std::to_string(pick.optionId);
     };
 
     std::vector<GossipPick> const* chain = nullptr;
@@ -1221,13 +1289,13 @@ bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
     {
         if (!offers(pick))
         {
-            *why = "menu " + std::to_string(pick.menuId) + " option " + std::to_string(pick.optionId) +
-                   " was not on offer mid-chain";
+            *why = describe(pick) + " was not on offer mid-chain";
             leader->PlayerTalkClass->SendCloseGossip();
             return false;
         }
+        uint32 const menuId = pick.scripted ? leader->PlayerTalkClass->GetGossipMenu().GetMenuId() : pick.menuId;
         WorldPacket select;
-        select << npc->GetGUID() << pick.menuId << pick.optionId;
+        select << npc->GetGUID() << menuId << pick.optionId;
         select << std::string();  // no coded box
         leader->GetSession()->HandleGossipSelectOptionOpcode(select);
     }

@@ -539,6 +539,33 @@ TEST(DcTestDungeonRegistryTest, ASummonedFocusNeedsOneEntryOnTheRoster)
     EXPECT_NE(ValidateScenario(r, rows, &none), "");
 }
 
+TEST(DcTestDungeonRegistryTest, AScriptedGossipPickNamesNoMenu)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.start = GossipStart({16812, 16813}, {{R::ScriptedPick(0)}});
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    ASSERT_EQ(r.start.chains.size(), 1u);
+    ASSERT_EQ(r.start.chains[0].size(), 1u);
+    EXPECT_TRUE(r.start.chains[0][0].scripted);
+    EXPECT_EQ(r.start.chains[0][0].menuId, 0u);
+    EXPECT_EQ(r.start.chains[0][0].optionId, 0u);
+
+    r.start = GossipStart(16812, {{{7421, 0}, R::ScriptedPick(2)}, {R::ScriptedPick(1), {7422, 0}}});
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    EXPECT_FALSE(r.start.chains[0][0].scripted);
+    EXPECT_TRUE(r.start.chains[0][1].scripted);
+    EXPECT_EQ(r.start.chains[0][1].optionId, 2u);
+
+    Row bad = BossRow();
+    bad.start = GossipStart(16812, {{R::GossipPick{7421, 0, true}}});
+    EXPECT_NE(ValidateScenario(bad, rows).find("scripted"), std::string::npos);
+    bad.start = GossipStart(16812, {{R::GossipPick{0, 0, false}}});
+    EXPECT_NE(ValidateScenario(bad, rows).find("menu 0"), std::string::npos);
+}
+
 TEST(DcTestDungeonRegistryTest, RowCompsValidatePerSize)
 {
     using DcRosterPick::Comp;
@@ -1809,6 +1836,50 @@ TEST(DcTestDungeonRegistryTest, AnEntryPointIsValidated)
     EXPECT_NE(ValidateScenario(plain, rows).find("entry point"), std::string::npos);
 }
 
+TEST(DcTestDungeonRegistryTest, PreKillAndAReplayedEnterHookAreValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+
+    Row r = BossRow();
+    r.preKill = {17535, 17603};
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    r.replayEnter = true;
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+
+    Row bad = r;
+    bad.preKill = {17535, 0};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad.preKill = {17535, 17535};
+    EXPECT_NE(ValidateScenario(bad, rows).find("duplicate"), std::string::npos);
+    bad.preKill = {16812};
+    EXPECT_NE(ValidateScenario(bad, rows).find("focus"), std::string::npos);
+    bad = r;
+    bad.preDespawn = {17535};
+    EXPECT_NE(ValidateScenario(bad, rows).find("preDespawn"), std::string::npos);
+    bad = r;
+    bad.start = StartStep{};
+    bad.success = InstanceDataEquals(8, 3);
+    EXPECT_NE(ValidateScenario(bad, rows).find("preKill"), std::string::npos);
+
+    bad = BossRow();
+    bad.preDone.clear();
+    bad.replayEnter = true;
+    EXPECT_NE(ValidateScenario(bad, rows).find("player-enter"), std::string::npos);
+    bad.preData = {R::SetInstanceData(251, 0)};
+    EXPECT_EQ(ValidateScenario(bad, rows), "");
+    bad.preData.clear();
+    bad.preKill = {17535};
+    EXPECT_EQ(ValidateScenario(bad, rows), "");
+
+    Row plain = rows[0];
+    plain.preKill = {17535};
+    EXPECT_NE(ValidateScenario(plain, rows).find("preKill"), std::string::npos);
+    plain = rows[0];
+    plain.replayEnter = true;
+    EXPECT_NE(ValidateScenario(plain, rows).find("player-enter"), std::string::npos);
+}
+
 TEST(DcTestDungeonRegistryTest, ASeatedStartAndAStagingLineAreValidated)
 {
     namespace R = DcTestDungeonRegistry;
@@ -2038,4 +2109,100 @@ TEST(DcTestDungeonRegistryTest, IcecrownCitadelScenarioRows)
     ASSERT_EQ(lichKing->start.chains[0].size(), 1u);
     EXPECT_EQ(lichKing->start.chains[0][0].menuId, 10993u);
     EXPECT_EQ(lichKing->start.chains[0][0].optionId, 0u);
+}
+
+TEST(DcTestDungeonRegistryTest, IcecrownCitadelSaurfangAndSindragosaScenarioRows)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<std::uint32_t> const roster = {36612, 36855, 37813, 36626, 36627, 36678, 37970,
+                                               37972, 37973, 37955, 38752, 36853, 36597};
+    Row const* saurfang = Find("icc-deathbringer-saurfang");
+    Row const* sindragosa = Find("icc-sindragosa");
+    ASSERT_NE(saurfang, nullptr);
+    ASSERT_NE(sindragosa, nullptr);
+    for (Row const* row : {saurfang, sindragosa})
+    {
+        EXPECT_STREQ(row->scenarioOf, "icc") << row->token;
+        EXPECT_EQ(row->mapId, 631u) << row->token;
+        EXPECT_TRUE(R::SuccessIsKill(row->success)) << row->token;
+        EXPECT_EQ(row->overallTimeoutS, R::kRaidScenarioOverallTimeoutS) << row->token;
+        EXPECT_EQ(row->clearRoomBeforeBoss, R::RoomClear::Off) << row->token;
+        ASSERT_EQ(row->preData.size(), 1u) << row->token;
+        EXPECT_EQ(R::DescribeWrite(row->preData[0]), "setData(251,0)") << row->token;
+        EXPECT_TRUE(row->preDespawn.empty()) << row->token;
+        EXPECT_EQ(ValidateScenario(*row, All(), &roster), "") << row->token;
+        auto const deathwhisper = std::find(row->preDone.begin(), row->preDone.end(), 1u);
+        auto const gunship = std::find(row->preDone.begin(), row->preDone.end(), 2u);
+        EXPECT_LT(deathwhisper, gunship) << row->token;
+        for (std::uint32_t size : {25u, 10u})
+        {
+            DcRosterPick::Comp const* c = DcRosterPick::CompFor(row->comps, size);
+            ASSERT_NE(c, nullptr) << row->token << " " << size;
+            EXPECT_EQ(c->tanks, 2u) << row->token;
+            EXPECT_EQ(c->healers, size == 25 ? 5u : 2u) << row->token;
+        }
+    }
+    std::vector<std::uint32_t> const withoutSindragosa = {36612, 37813, 36597};
+    EXPECT_NE(ValidateScenario(*sindragosa, All(), &withoutSindragosa).find("36853"), std::string::npos);
+
+    EXPECT_EQ(saurfang->focusEntries, (std::vector<std::uint32_t>{37813}));
+    EXPECT_EQ(R::DescribePredicate(saurfang->success), "bossState(3)==3");
+    EXPECT_EQ(saurfang->preDone, (std::vector<std::uint32_t>{0, 1, 2}));
+    EXPECT_TRUE(saurfang->replayEnter);
+    EXPECT_TRUE(saurfang->preKill.empty());
+    EXPECT_TRUE(saurfang->preState.empty());
+    EXPECT_STREQ(R::StartStepName(saurfang->start), "gossip");
+    EXPECT_FALSE(saurfang->start.engageAfterGossip);
+    EXPECT_FALSE(saurfang->start.attackableFocus);
+    EXPECT_FALSE(saurfang->start.summonsFocus);
+    EXPECT_EQ(saurfang->start.npcEntries, (std::vector<std::uint32_t>{37200, 37187}));
+    ASSERT_EQ(saurfang->start.chains.size(), 1u);
+    ASSERT_EQ(saurfang->start.chains[0].size(), 1u);
+    EXPECT_TRUE(saurfang->start.chains[0][0].scripted);
+    EXPECT_EQ(saurfang->start.chains[0][0].optionId, 0u);
+    EXPECT_FALSE(saurfang->enterAt.IsSet());
+    EXPECT_GE(saurfang->x, -565.0f);
+    EXPECT_LE(saurfang->x, -465.0f);
+    EXPECT_GE(saurfang->y, 2160.0f);
+    EXPECT_LE(saurfang->y, 2260.0f);
+
+    EXPECT_EQ(sindragosa->focusEntries, (std::vector<std::uint32_t>{36853}));
+    EXPECT_EQ(R::DescribePredicate(sindragosa->success), "bossState(11)==3");
+    EXPECT_EQ(std::set<std::uint32_t>(sindragosa->preDone.begin(), sindragosa->preDone.end()),
+              (std::set<std::uint32_t>{0, 1, 2, 3, 10, 13}));
+    EXPECT_EQ(sindragosa->preKill, (std::vector<std::uint32_t>{37532, 37531, 37533, 37534}));
+    ASSERT_EQ(sindragosa->preState.size(), 1u);
+    EXPECT_EQ(sindragosa->preState[0].bossId, 11u);
+    EXPECT_EQ(sindragosa->preState[0].state, R::kEncounterNotStarted);
+    EXPECT_FALSE(sindragosa->focusHome.IsSet());
+    EXPECT_FALSE(sindragosa->replayEnter);
+    EXPECT_STREQ(R::StartStepName(sindragosa->start), "teleport");
+    EXPECT_TRUE(sindragosa->start.attackableFocus);
+    EXPECT_FALSE(sindragosa->start.focusOnEnter);
+    EXPECT_TRUE(sindragosa->start.engageEntries.empty());
+
+    auto const inLair = [](float x, float y, float z)
+    {
+        return std::abs(x - 4396.57f) <= 58.91f / 2 && std::abs(y - 2482.97f) <= 113.0f / 2 &&
+               std::abs(z - 203.376f) <= 60.0f / 2;
+    };
+    auto const inBoundary = [](float x, float y)
+    {
+        float const dx = (x - 4418.6f) / 110.0f;
+        float const dy = (y - 2484.0f) / 75.0f;
+        return dx * dx + dy * dy <= 1.0f;
+    };
+    auto const offLanding = [](float x, float y, float z)
+    {
+        return std::hypot(x - 4419.19f, y - 2484.57f, z - 203.385f);
+    };
+    EXPECT_FALSE(inLair(sindragosa->x, sindragosa->y, sindragosa->z));
+    EXPECT_TRUE(inBoundary(sindragosa->x, sindragosa->y));
+    EXPECT_GT(offLanding(sindragosa->x, sindragosa->y, sindragosa->z), 30.0f);
+    R::StartPoint const& lair = sindragosa->start.point;
+    EXPECT_TRUE(inLair(lair.x, lair.y, lair.z));
+    EXPECT_TRUE(inBoundary(lair.x, lair.y));
+    EXPECT_GT(offLanding(lair.x, lair.y, lair.z), 30.0f);
+    ASSERT_TRUE(sindragosa->enterAt.IsSet());
+    EXPECT_GT(offLanding(sindragosa->enterAt.x, sindragosa->enterAt.y, sindragosa->enterAt.z), 260.0f);
 }

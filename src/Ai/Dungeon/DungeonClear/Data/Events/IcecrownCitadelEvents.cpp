@@ -19,5 +19,7 @@ void RegisterIcecrownCitadelRoster(std::vector<BossRosterPatch>& t)
                                     I::BIT_BLOOD_PRINCE_COUNCIL));
     p.add.push_back(MakeBossWithBit(I::NPC_GREEN_DRAGON_COMBAT_TRIGGER, I::MAP, "Valithria Dreamwalker", 4203.89f,
                                     2484.23f, 364.96f, I::BIT_VALITHRIA_DREAMWALKER));
+    p.add.push_back(MakeBossWithBit(I::NPC_SINDRAGOSA, I::MAP, "Sindragosa", 4419.19f, 2484.57f, 203.385f,
+                                    I::BIT_SINDRAGOSA));
     t.push_back(std::move(p));
 }
