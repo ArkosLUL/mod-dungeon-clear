@@ -79,6 +79,7 @@ namespace
     // and the stage clock does not restart between them.
     constexpr uint32 TELEPORT_TIMEOUT_MS = 45 * 1000;
     constexpr uint32 START_TIMEOUT_MS = 20 * 1000;
+    constexpr uint32 FOCUS_ARRIVAL_TIMEOUT_MS = 60 * 1000;
 
     constexpr uint32 MONITOR_STEP_MS = 1000;
 
@@ -315,6 +316,12 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _instanceSettled = false;
     _enterAt = row.enterAt;
     _sentToDrop = false;
+    _preKill = row.preKill;
+    _preKillApplied = false;
+    _preKillAtMs = 0;
+    _focusArrived = false;
+    _replayEnter = row.replayEnter;
+    _replayEnterApplied = false;
     _pullTracker = DcTestRepull::Tracker{};
     _pullTracker.firstStartMs = row.firstPullAfterS * 1000;
     _pullTracker.engageAfterGossip = row.start.engageAfterGossip;
@@ -1814,6 +1821,41 @@ void DcTestRunJob::TickStarting()
     }
     _preDataApplied = true;
 
+    if (!_preKillApplied && !_preKill.empty())
+    {
+        Map* map = tank->FindMap();
+        if (!map || map->GetId() != _mapId)
+        {
+            if (_stageMs >= START_TIMEOUT_MS)
+                FailSetup("scenario '" + _dungeonToken + "' kills creatures, but the tank never reached map " +
+                          std::to_string(_mapId));
+            return;
+        }
+        RunPreKill(map);
+        _preKillAtMs = _stageMs;
+    }
+    _preKillApplied = true;
+
+    if (!_preKill.empty() && !_focusArrived)
+    {
+        Map* map = tank->FindMap();
+        Creature* arrived = map && map->GetId() == _mapId ? FocusStandingReady(map) : nullptr;
+        if (!arrived)
+        {
+            if (_stageMs - _preKillAtMs >= FOCUS_ARRIVAL_TIMEOUT_MS)
+                FailSetup("scenario '" + _dungeonToken + "': no focus creature stood alive, attackable and out of "
+                          "combat within " + std::to_string(FOCUS_ARRIVAL_TIMEOUT_MS / 1000) + "s of preKill");
+            return;
+        }
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} focus {} {} stands attackable at ({:.1f}, {:.1f}, {:.1f}) {} ms after preKill, the "
+                 "start clock restarts",
+                 _record.runId, arrived->GetEntry(), arrived->GetName(), arrived->GetPositionX(),
+                 arrived->GetPositionY(), arrived->GetPositionZ(), _stageMs - _preKillAtMs);
+        _focusArrived = true;
+        _stageMs = 0;
+    }
+
     // Boss states only an earlier pull leaves, then one evade of the focus so its Reset() reads them:
     // its first Reset() ran when the instance loaded.
     if (!_preStateApplied && !_preState.empty())
@@ -1834,6 +1876,10 @@ void DcTestRunJob::TickStarting()
                     std::find(_focus.begin(), _focus.end(), c->GetEntry()) != _focus.end())
                     focus.push_back(c);
             }
+        if (focus.empty() && map && map->GetId() == _mapId)
+            for (Creature* c : FocusCreaturesOnMap(map))
+                if (c->IsAlive() && c->IsAIEnabled && c->AI())
+                    focus.push_back(c);
         if (focus.empty())
         {
             if (_stageMs >= START_TIMEOUT_MS)
@@ -1888,6 +1934,23 @@ void DcTestRunJob::TickStarting()
                                     : std::string());
     }
     _preStateApplied = true;
+
+    if (!_replayEnterApplied && _replayEnter)
+    {
+        if (!instance)
+        {
+            FailSetup("scenario '" + _dungeonToken + "' replays the player-enter hook, but map " +
+                      std::to_string(_mapId) + " has no instance script");
+            return;
+        }
+        instance->OnPlayerEnter(tank);
+        uint32 const nudged = NudgeMembersSight();
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} replayed the instance's player-enter hook for {} after the pre-steps, {} member(s) made "
+                 "to look again",
+                 _record.runId, tank->GetName(), nudged);
+    }
+    _replayEnterApplied = true;
 
     if (_enterAt.IsSet())
     {

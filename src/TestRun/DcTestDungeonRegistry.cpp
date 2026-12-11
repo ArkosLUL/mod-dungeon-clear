@@ -271,6 +271,38 @@ namespace DcTestDungeonRegistry
             return row;
         }
 
+        Row IccDeathbringerSaurfangRow()
+        {
+            namespace I = DcIcecrownCitadel;
+            Row row = IccRow("icc-deathbringer-saurfang", "Icecrown Citadel: Deathbringer Saurfang",
+                             {-549.07f, 2211.29f, 539.22f, 0.0f}, { I::NPC_DEATHBRINGER_SAURFANG },
+                             I::BOSS_DEATHBRINGER_SAURFANG,
+                             { I::BOSS_LORD_MARROWGAR, I::BOSS_LADY_DEATHWHISPER, I::BOSS_GUNSHIP_BATTLE },
+                             GossipStart({ I::NPC_SE_MURADIN_BRONZEBEARD, I::NPC_SE_HIGH_OVERLORD_SAURFANG },
+                                         {{ ScriptedPick(0) }}),
+                             {});
+            row.replayEnter = true;
+            return row;
+        }
+
+        Row IccSindragosaRow()
+        {
+            namespace I = DcIcecrownCitadel;
+            // inside lair trigger 5604 and over 23 yd from her, so the trigger's landing starts the pull, not her sight
+            StartStep start = TeleportStart(4384.19f, 2484.57f, 203.38f, 0.0f);
+            start.attackableFocus = true;
+            // keep out of 5604, anyone standing in it makes her take off and land, and the landing pulls the raid
+            StartPoint const drop{4459.19f, 2484.57f, 203.38f, 3.142f};
+            Row row = IccRow("icc-sindragosa", "Icecrown Citadel: Sindragosa", drop, { I::NPC_SINDRAGOSA },
+                             I::BOSS_SINDRAGOSA,
+                             IccLowerSpireDoneAnd({ I::BOSS_VALITHRIA_DREAMWALKER, I::BOSS_SINDRAGOSA_GAUNTLET }),
+                             start, {});
+            row.preKill = { I::NPC_FROSTWING_WHELP, I::NPC_FROSTWARDEN_HANDLER, I::NPC_RIMEFANG, I::NPC_SPINESTALKER };
+            row.preState = { BossStateTo(I::BOSS_SINDRAGOSA, kEncounterNotStarted) };
+            row.enterAt = StartPoint{76.86f, 2211.37f, 30.12f, 3.15f};
+            return row;
+        }
+
         static_assert(DcTestRepull::kMaxPullCap <= DcTrialOfTheCrusader::HEROIC_ATTEMPTS,
                       "a heroic Anub'arak run spends one attempt per wipe, and with none left he never comes back");
     }
@@ -746,6 +778,7 @@ namespace DcTestDungeonRegistry
                    { I::NPC_LORD_MARROWGAR }, I::BOSS_LORD_MARROWGAR, {}, {},
                    { I::NPC_SERVANT_OF_THE_THRONE, I::NPC_NERUBAR_BROODKEEPER, I::NPC_ANCIENT_SKELETAL_SOLDIER }),
             IccDeathwhisperRow(),
+            IccDeathbringerSaurfangRow(),
             IccRow("icc-festergut", "Icecrown Citadel: Festergut", {4267.7f, 3095.0f, 360.39f, 1.571f},
                    { I::NPC_FESTERGUT }, I::BOSS_FESTERGUT, IccLowerSpireDone(), {}, {}),
             IccRow("icc-rotface", "Icecrown Citadel: Rotface", {4445.7f, 3095.0f, 360.39f, 1.571f},
@@ -760,6 +793,7 @@ namespace DcTestDungeonRegistry
             IccRow("icc-valithria", "Icecrown Citadel: Valithria Dreamwalker", {4270.0f, 2484.0f, 365.35f, 3.142f},
                    { I::NPC_GREEN_DRAGON_COMBAT_TRIGGER }, I::BOSS_VALITHRIA_DREAMWALKER, IccLowerSpireDone(),
                    AggroStart({ I::NPC_RISEN_ARCHMAGE }), {}),
+            IccSindragosaRow(),
             IccRow("icc-lich-king", "Icecrown Citadel: The Lich King", {529.302f, -2124.49f, 840.857f, 3.1765f},
                    { I::NPC_THE_LICH_KING }, I::BOSS_THE_LICH_KING,
                    IccLowerSpireDoneAnd({ I::BOSS_FESTERGUT, I::BOSS_ROTFACE, I::BOSS_PROFESSOR_PUTRICIDE,
@@ -879,9 +913,9 @@ namespace DcTestDungeonRegistry
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
                        "on a row that is not a scenario (no scenarioOf)";
             if (row.start.seated || row.start.staging.IsSet() || row.start.boardAt.IsSet() || !row.preState.empty() ||
-                row.focusHome.IsSet() || row.enterAt.IsSet())
-                return "seated start/staging line/board point/preState/focus home/entry point set on a row that is "
-                       "not a scenario (no scenarioOf)";
+                row.focusHome.IsSet() || row.enterAt.IsSet() || !row.preKill.empty() || row.replayEnter)
+                return "seated start/staging line/board point/preState/focus home/entry point/preKill/replayed "
+                       "player-enter hook set on a row that is not a scenario (no scenarioOf)";
             return "";
         }
 
@@ -951,6 +985,24 @@ namespace DcTestDungeonRegistry
             if (seen.count(entry))
                 return "preDespawn names focus entry " + std::to_string(entry);
         }
+
+        std::set<std::uint32_t> killIds;
+        for (std::uint32_t entry : row.preKill)
+        {
+            if (entry == 0)
+                return "preKill entry 0";
+            if (!killIds.insert(entry).second)
+                return "duplicate preKill entry " + std::to_string(entry);
+            if (seen.count(entry))
+                return "preKill names focus entry " + std::to_string(entry);
+            if (despawnIds.count(entry))
+                return "preKill names entry " + std::to_string(entry) + ", which preDespawn removes";
+        }
+        if (!row.preKill.empty() && !SuccessIsKill(row.success))
+            return "preKill needs a row whose success is the focus kill (the rows that re-pull)";
+        if (row.replayEnter && row.preDone.empty() && row.preData.empty() && row.preState.empty() &&
+            row.preKill.empty())
+            return "a replayed player-enter hook needs a pre-step that sets what the hook reads";
 
         if (row.firstPullAfterS && !SuccessIsKill(row.success))
             return "firstPullAfterS needs a row whose success is the focus kill (the rows that re-pull)";
@@ -1062,8 +1114,13 @@ namespace DcTestDungeonRegistry
                 if (chain.empty())
                     return "gossip start has an empty option chain";
                 for (GossipPick const& pick : chain)
-                    if (pick.menuId == 0)
+                {
+                    if (pick.scripted && pick.menuId != 0)
+                        return "scripted gossip pick names menu " + std::to_string(pick.menuId) +
+                               ", but a script's menu carries no id to match";
+                    if (!pick.scripted && pick.menuId == 0)
                         return "gossip pick names menu 0";
+                }
             }
             std::set<std::uint32_t> achievements;
             for (std::uint32_t id : row.start.clickerAchievements)
