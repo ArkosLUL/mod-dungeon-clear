@@ -1093,5 +1093,3 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 # New files added: TestRun/DcMapUpdateWatch.h
 
 # New files added: TestRun/DcTestZoneBuff.h, TestRun/DcTestRunZoneBuff.cpp
-#   (heroic ICC test runs keep the 30% zone buff on every member, pet and guardian.
-#    Kernel pinned by t/TestTestZoneBuff.cpp.)
