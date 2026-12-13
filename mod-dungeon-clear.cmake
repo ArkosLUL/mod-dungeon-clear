@@ -157,6 +157,7 @@ if (BUILD_TESTING)
             "${MOD_PATH}/t/TestTestDifficulty.cpp"
             "${MOD_PATH}/t/TestTestRunsOnly.cpp"
             "${MOD_PATH}/t/TestTestRepull.cpp"
+            "${MOD_PATH}/t/TestTestZoneBuff.cpp"
             "${MOD_PATH}/t/TestRosterPool.cpp"
             "${MOD_PATH}/t/TestRosterPick.cpp"
             "${MOD_PATH}/t/TestRosterGear.cpp"

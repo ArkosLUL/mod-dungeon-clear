@@ -320,6 +320,15 @@ namespace DcTestDungeonRegistry
         return BossStateWrite{bossId, state};
     }
 
+    struct FactionSpell
+    {
+        std::uint32_t alliance = 0;
+        std::uint32_t horde = 0;
+
+        bool IsSet() const { return alliance != 0 || horde != 0; }
+        std::uint32_t For(bool isHorde) const { return isHorde ? horde : alliance; }
+    };
+
     // A row's own DungeonClear.ClearRoomBeforeBoss for its runs; Default keeps
     // the conf value.
     enum class RoomClear : std::uint8_t
@@ -425,6 +434,7 @@ namespace DcTestDungeonRegistry
         StartPoint enterAt{};
         std::vector<std::uint32_t> preKill{};
         bool replayEnter = false;
+        FactionSpell heroicZoneBuff{};
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }
@@ -479,7 +489,8 @@ namespace DcTestDungeonRegistry
     // point needs the seated wait and stands off the drop; preKill names no
     // zero, repeated, despawned or focus entry and only on a row that re-pulls;
     // a replayed player-enter hook needs a pre-step before it; on any row,
-    // each comp fits its size and no size has two.
+    // each comp fits its size and no size has two, and a heroic zone buff
+    // names a spell for both factions.
     // `rosterEntries`, when given, is the parent map's roster, and every focus
     // entry must be on it, or at least one when the start summons the focus —
     // the harness passes the live roster at Starting, gtests a fixture.

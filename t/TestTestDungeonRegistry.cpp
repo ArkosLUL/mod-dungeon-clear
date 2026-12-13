@@ -2206,3 +2206,37 @@ TEST(DcTestDungeonRegistryTest, IcecrownCitadelSaurfangAndSindragosaScenarioRows
     ASSERT_TRUE(sindragosa->enterAt.IsSet());
     EXPECT_GT(offLanding(sindragosa->enterAt.x, sindragosa->enterAt.y, sindragosa->enterAt.z), 260.0f);
 }
+
+TEST(DcTestDungeonRegistryTest, OnlyIcecrownCitadelBossRowsCarryTheHeroicZoneBuff)
+{
+    std::size_t buffed = 0;
+    for (Row const& row : All())
+    {
+        bool const iccBoss = row.scenarioOf && std::string(row.scenarioOf) == "icc";
+        if (!iccBoss)
+        {
+            EXPECT_FALSE(row.heroicZoneBuff.IsSet()) << row.token;
+            continue;
+        }
+        ++buffed;
+        EXPECT_EQ(row.heroicZoneBuff.alliance, 73828u) << row.token;
+        EXPECT_EQ(row.heroicZoneBuff.horde, 73822u) << row.token;
+    }
+    EXPECT_EQ(buffed, 11u);
+    EXPECT_FALSE(Find("icc")->heroicZoneBuff.IsSet());
+}
+
+TEST(DcTestDungeonRegistryTest, HeroicZoneBuffNeedsASpellForBothFactions)
+{
+    Row r = *Find("icc-marrowgar");
+    EXPECT_EQ(ValidateScenario(r, All()), "");
+
+    r.heroicZoneBuff.horde = 0;
+    EXPECT_NE(ValidateScenario(r, All()).find("one faction"), std::string::npos);
+
+    r.heroicZoneBuff = {0, 73822};
+    EXPECT_NE(ValidateScenario(r, All()).find("one faction"), std::string::npos);
+
+    r.heroicZoneBuff = {};
+    EXPECT_EQ(ValidateScenario(r, All()), "");
+}

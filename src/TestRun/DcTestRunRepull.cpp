@@ -1316,6 +1316,7 @@ void DcTestRunJob::OpenBossPull(uint32 mask, bool engagedFirst)
     // the walk in from the drop point counts as progress again
     _bestDistEntry = 0;
     _bestDist = -1.f;
+    LogZoneBuffCensus();
 }
 
 void DcTestRunJob::CloseBossPull(std::string const& outcome, uint64 endMs)
@@ -1325,6 +1326,7 @@ void DcTestRunJob::CloseBossPull(std::string const& outcome, uint64 endMs)
     DcTestRunRecord::BossPull& pull = _record.bossPulls.back();
     pull.endMs = endMs ? endMs : NowEpochMs();
     pull.outcome = outcome;
+    LogZoneBuffTally(pull.n);
 }
 
 void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::Observation& obs)
