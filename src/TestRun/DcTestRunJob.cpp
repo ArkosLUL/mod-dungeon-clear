@@ -356,6 +356,8 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _record.mapId = row.mapId;
     _record.level = _level;
     _record.heroic = heroic || (raidDiff && DcTestDifficulty::IsHeroic(*raidDiff));
+    _zoneBuff = DcTestZoneBuff::ForRun(row.heroicZoneBuff, _record.heroic);
+    _zoneBuffTally = DcTestZoneBuff::Tally{};
     _record.difficulty = raidDiff ? DcTestDifficulty::Token(*raidDiff) : "";
     _record.compSeed = seed;
     _record.startedAtMs = NowUnixMs();
@@ -962,6 +964,8 @@ void DcTestRunJob::Tick(uint32 diff)
             break;
         case Stage::Monitoring:
             _monitorMs += diff;
+            // every tick, not on the 1s step: the core strips the zone buff at each area change and teleport
+            KeepZoneBuff();
             // Every tick, NOT on the monitor's 1s step: a bot crosses a small
             // trigger box in well under a second, and a relay that samples at
             // 1Hz would silently skip the set-piece it exists to fire.
@@ -2141,6 +2145,11 @@ void DcTestRunJob::TickStarting()
         // Armed here rather than at Teleporting so it covers exactly the window
         // the party is actually walking the dungeon.
         _areaTriggers.Arm(_mapId);
+        if (_zoneBuff.IsSet())
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} heroic: zone buff {} (Alliance) or {} (Horde) on every member, pet and guardian "
+                     "for the whole run, put back the tick it goes missing",
+                     _record.runId, _zoneBuff.alliance, _zoneBuff.horde);
         ArmTrace(tank, ctx);
         EnterStage(Stage::Monitoring);
         return;

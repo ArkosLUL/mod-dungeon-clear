@@ -231,6 +231,8 @@ namespace DcTestDungeonRegistry
                      { Sized(25, 2, 5), Sized(10, 2, 2) },
                      std::move(preDespawn) };
             row.preData = { SetInstanceData(DcIcecrownCitadel::DATA_BUFF_AVAILABLE, 0) };
+            row.heroicZoneBuff = { DcIcecrownCitadel::SPELL_STRENGTH_OF_WRYNN_30,
+                                   DcIcecrownCitadel::SPELL_HELLSCREAMS_WARSONG_30 };
             return row;
         }
 
@@ -898,6 +900,9 @@ namespace DcTestDungeonRegistry
             if (std::string const why = DcRosterPick::ValidateComp(c.comp, c.size); !why.empty())
                 return "comp for size " + std::to_string(c.size) + ": " + why;
         }
+
+        if (row.heroicZoneBuff.IsSet() && (!row.heroicZoneBuff.alliance || !row.heroicZoneBuff.horde))
+            return "the heroic zone buff names a spell for one faction only";
 
         if (!IsScenario(row))
         {

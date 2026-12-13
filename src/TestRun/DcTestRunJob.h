@@ -26,6 +26,7 @@
 #include "TestRun/DcTestRunLiveJson.h"
 #include "TestRun/DcTestRunRecord.h"
 #include "TestRun/DcTestRunVerdict.h"
+#include "TestRun/DcTestZoneBuff.h"
 #include "TestRun/DcWipeContext.h"
 
 class AiObjectContext;
@@ -576,6 +577,15 @@ private:
     uint32 RunPreKill(Map* map);
     void OpenBossPull(uint32 mask, bool engagedFirst);
     void CloseBossPull(std::string const& outcome, uint64 endMs);
+
+    DcTestDungeonRegistry::FactionSpell _zoneBuff;
+    DcTestZoneBuff::Tally _zoneBuffTally;
+
+    Player* MemberInInstance(ObjectGuid guid) const;
+    void KeepZoneBuff();
+    DcTestZoneBuff::Census ZoneBuffCensus() const;
+    void LogZoneBuffCensus() const;
+    void LogZoneBuffTally(uint32 pull);
 
     // --- run wing (Blackrock Spire/Depths: a map whose wing is chosen per run) -
     // The row's wing token when its map picks wings explicitly ("lbrs", "brd-uc"),

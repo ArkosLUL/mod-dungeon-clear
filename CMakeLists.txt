@@ -1091,3 +1091,5 @@ AC_ADD_CONFIG_FILE("${CMAKE_CURRENT_LIST_DIR}/conf/mod_dungeon_clear.conf.dist")
 #    planner owes whom. Kernel in TestRun/DcTestRepull, pinned by t/TestTestRepull.cpp.)
 
 # New files added: TestRun/DcMapUpdateWatch.h
+
+# New files added: TestRun/DcTestZoneBuff.h, TestRun/DcTestRunZoneBuff.cpp

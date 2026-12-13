@@ -5994,6 +5994,9 @@ namespace DcIcecrownCitadel
     constexpr uint32 BOSS_SINDRAGOSA_GAUNTLET    = 13;
     constexpr uint32 DATA_BUFF_AVAILABLE         = 251;
 
+    constexpr uint32 SPELL_STRENGTH_OF_WRYNN_30   = 73828;
+    constexpr uint32 SPELL_HELLSCREAMS_WARSONG_30 = 73822;
+
     // DungeonEncounter.dbc bits, which stop matching the boss-state slots after Blood-Queen
     constexpr uint32 BIT_BLOOD_PRINCE_COUNCIL  = 7;
     constexpr uint32 BIT_VALITHRIA_DREAMWALKER = 9;
