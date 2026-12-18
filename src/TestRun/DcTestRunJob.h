@@ -554,6 +554,7 @@ private:
     // a buff's remaining time survives logout and a debuff survives the walk to the next
     // boss, so a Starfall or a stack of the last boss's debuff can reach the next pull
     static void ClearCarriedAuras(Player* bot);
+    static void ClearCarriedCooldowns(Player* bot);
     void DropRefresh(char const* why);
     void LogRefreshDone() const;
     // false (with why) until the NPC is in reach and offers a chain, retried next step

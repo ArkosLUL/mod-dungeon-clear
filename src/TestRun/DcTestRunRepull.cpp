@@ -1130,6 +1130,14 @@ void DcTestRunJob::ClearCarriedAuras(Player* bot)
     });
 }
 
+void DcTestRunJob::ClearCarriedCooldowns(Player* bot)
+{
+    bot->RemoveAurasDueToSpell(kSpellSated);
+    bot->RemoveAurasDueToSpell(kSpellExhaustion);
+    bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
+    bot->GetSpellHistory()->ResetAllCooldowns();
+}
+
 void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
 {
     // maintenance first: its talent re-init changes max health and mana, and
@@ -1146,10 +1154,7 @@ void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
     }
 
     ClearCarriedAuras(bot);
-    bot->RemoveAurasDueToSpell(kSpellSated);
-    bot->RemoveAurasDueToSpell(kSpellExhaustion);
-    bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
-    bot->GetSpellHistory()->ResetAllCooldowns();
+    ClearCarriedCooldowns(bot);
 
     Pet* pet = bot->GetPet();
     if (!pet)

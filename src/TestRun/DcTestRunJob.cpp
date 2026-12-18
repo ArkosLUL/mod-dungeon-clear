@@ -1572,6 +1572,7 @@ void DcTestRunJob::TickTeleporting()
             return;
         }
         ClearCarriedAuras(leader);
+        ClearCarriedCooldowns(leader);
         DcTestDungeonRegistry::StartPoint const in = EntryPoint();
         leader->TeleportTo(_mapId, in.x, in.y, in.z, in.o);
         _teleportIssued = true;
@@ -1596,6 +1597,7 @@ void DcTestRunJob::TickTeleporting()
             if (Player* bot = ObjectAccessor::FindPlayer(_slots[i].guid))
             {
                 ClearCarriedAuras(bot);
+                ClearCarriedCooldowns(bot);
                 bot->TeleportTo(_mapId, in.x, in.y, in.z, in.o);
             }
         _followersTeleported = true;
