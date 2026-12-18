@@ -47,6 +47,7 @@ namespace DcTestRepull
     // how long missing blessings hold a start, counted from the first step of the
     // preparation that found the raid, its refresh, the settle and the focus ready
     inline constexpr std::uint32_t kBlessWaitMs = 60 * 1000;
+    inline constexpr std::uint32_t kTransportBoardRetryMs = 15 * 1000;
 
     inline constexpr char kOutcomeKill[] = "kill";
     inline constexpr char kOutcomeWipe[] = "wipe";
@@ -104,6 +105,9 @@ namespace DcTestRepull
         bool seatedReady = true;
         // BlessingLacks came back empty; always true until AsksBlessings
         bool blessed = true;
+        bool transportReady = true;
+        bool allAboard = true;
+        bool itemEquipped = true;
     };
 
     bool BossFighting(Sample const& s);
@@ -118,11 +122,18 @@ namespace DcTestRepull
         bool seated = false;   // !seatedReady
         bool retry = false;
         bool blessings = false;  // !blessed, with kBlessWaitMs not gone yet
+        bool transport = false;
+        bool aboard = false;
+        bool item = false;
 
-        bool Any() const { return members || focus || gossip || preStep || seated || retry || blessings; }
+        bool Any() const
+        {
+            return members || focus || gossip || preStep || seated || retry || blessings || transport || aboard || item;
+        }
         bool OnlyBlessings() const
         {
-            return blessings && !(members || focus || gossip || preStep || seated || retry);
+            return blessings &&
+                   !(members || focus || gossip || preStep || seated || retry || transport || aboard || item);
         }
     };
 
@@ -200,6 +211,7 @@ namespace DcTestRepull
         // the row's StartStep::engageAfterGossip
         bool engageAfterGossip = false;
         bool focusOnEnter = false;
+        std::uint32_t itemWaitMs = 0;
 
         // Prepare
         bool revived = false;
@@ -222,6 +234,11 @@ namespace DcTestRepull
 
         bool boardSent = false;
 
+        bool transportBoardSent = false;
+        std::uint32_t transportBoardSentAtMs = 0;
+        bool aboardSeen = false;
+        std::uint32_t aboardFromMs = 0;
+
         // the first step of this preparation with everything but the blessings ready
         bool blessWaiting = false;
         std::uint32_t blessWaitFromMs = 0;
@@ -236,6 +253,11 @@ namespace DcTestRepull
 
         bool BoardDue(Sample const& s) const;
         void MarkBoardSent() { boardSent = true; }
+
+        bool TransportBoardDue(Sample const& s) const;
+        void MarkTransportBoardSent();
+        std::uint32_t AboardForMs() const { return aboardSeen ? phaseMs - aboardFromMs : 0; }
+        bool ItemHolds(Sample const& s) const { return !s.itemEquipped && AboardForMs() < itemWaitMs; }
 
         // the steps whose sample has to say whether the raid is blessed
         bool AsksBlessings(Sample const& s) const;

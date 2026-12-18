@@ -5993,6 +5993,7 @@ namespace DcIcecrownCitadel
     constexpr uint32 BOSS_THE_LICH_KING          = 12;
     constexpr uint32 BOSS_SINDRAGOSA_GAUNTLET    = 13;
     constexpr uint32 DATA_BUFF_AVAILABLE         = 251;
+    constexpr uint32 GUID_RAID_GUNSHIP           = BOSS_GUNSHIP_BATTLE;
 
     constexpr uint32 SPELL_STRENGTH_OF_WRYNN_30   = 73828;
     constexpr uint32 SPELL_HELLSCREAMS_WARSONG_30 = 73822;
@@ -6024,8 +6025,12 @@ namespace DcIcecrownCitadel
     constexpr uint32 NPC_SPINESTALKER                = 37534;
     constexpr uint32 NPC_THE_LICH_KING               = 36597;
     constexpr uint32 NPC_HIGHLORD_TIRION_FORDRING_LK = 38995;
+    constexpr uint32 NPC_IGB_MURADIN_BRONZEBEARD     = 36948;
 
     constexpr uint32 MENU_TIRION_LICH_KING = 10993;
+    constexpr uint32 MENU_MURADIN_GUNSHIP  = 10875;
+
+    constexpr uint32 ITEM_GOBLIN_ROCKET_PACK = 49278;
 
     constexpr uint32 NPC_SERVANT_OF_THE_THRONE    = 36724;
     constexpr uint32 NPC_NERUBAR_BROODKEEPER      = 36725;

@@ -1770,6 +1770,90 @@ TEST(DcTestDungeonRegistryTest, ABoardPointIsValidated)
     EXPECT_NE(ValidateScenario(plain, rows), "");
 }
 
+TEST(DcTestDungeonRegistryTest, OnlyAGossipStartOnABossKillRowGoesWithoutFocus)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+    std::vector<std::uint32_t> const roster = {15550, 15687, 16457};
+
+    Row r = BossRow();
+    r.focusEntries.clear();
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    EXPECT_EQ(ValidateScenario(r, rows, &roster), "");
+
+    Row aggro = r;
+    aggro.start = R::AggroStart();
+    EXPECT_NE(ValidateScenario(aggro, rows).find("focusEntries"), std::string::npos);
+    Row teleport = r;
+    teleport.start = R::TeleportStart(-10880.0f, -1700.0f, 90.5f, 0.0f);
+    EXPECT_NE(ValidateScenario(teleport, rows).find("focusEntries"), std::string::npos);
+    Row chess = ChessRow();
+    chess.focusEntries.clear();
+    EXPECT_NE(ValidateScenario(chess, rows).find("focusEntries"), std::string::npos);
+
+    std::vector<Row> needFocus(7, r);
+    needFocus[0].start.summonsFocus = true;
+    needFocus[1].start.engageAfterGossip = true;
+    needFocus[2].start.attackableFocus = true;
+    needFocus[3].start.focusOnEnter = true;
+    needFocus[4].preState = {R::BossStateTo(2, R::kEncounterNotStarted)};
+    needFocus[5].preState = {R::BossStateTo(2, R::kEncounterNotStarted)};
+    needFocus[5].focusHome = R::StartPoint{-10880.0f, -1760.0f, 90.5f, 0.0f};
+    needFocus[6].preKill = {16457};
+    for (std::size_t i = 0; i < needFocus.size(); ++i)
+    {
+        EXPECT_NE(ValidateScenario(needFocus[i], rows).find("no focusEntries"), std::string::npos) << i;
+        needFocus[i].focusEntries = {16812};
+        EXPECT_EQ(ValidateScenario(needFocus[i], rows), "") << i;
+    }
+}
+
+TEST(DcTestDungeonRegistryTest, ATransportBoardAndAnEquippedItemWaitAreValidated)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+    R::StartPoint const deck{0.0f, 0.0f, 21.0f, 0.0f};
+
+    Row r = BossRow();
+    r.start = R::EquipBeforeStart(R::BoardTransport(r.start, 2, deck), 49278, 90);
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    ASSERT_TRUE(r.start.BoardsTransport());
+    EXPECT_EQ(*r.start.transportData, 2u);
+    EXPECT_FALSE(BossRow().start.BoardsTransport());
+
+    Row aggro = BossRow();
+    aggro.start = R::BoardTransport(R::AggroStart(), 0, deck);
+    EXPECT_EQ(ValidateScenario(aggro, rows), "");
+    EXPECT_TRUE(aggro.start.BoardsTransport());
+
+    Row bad = r;
+    bad.start.transportData.reset();
+    EXPECT_NE(ValidateScenario(bad, rows).find("names no transport"), std::string::npos);
+    bad = r;
+    bad.start.transportBoardOffset = R::StartPoint{};
+    EXPECT_NE(ValidateScenario(bad, rows).find("no offset"), std::string::npos);
+    bad = r;
+    bad.start.equipItem = 0;
+    EXPECT_NE(ValidateScenario(bad, rows).find("names no item"), std::string::npos);
+    bad = r;
+    bad.start.equipItemWaitS = 0;
+    EXPECT_NE(ValidateScenario(bad, rows).find("no cap"), std::string::npos);
+
+    Row chess = ChessRow();
+    chess.start = R::BoardTransport(chess.start, 2, deck);
+    EXPECT_NE(ValidateScenario(chess, rows).find("re-pull"), std::string::npos);
+    chess = ChessRow();
+    chess.start = R::EquipBeforeStart(chess.start, 49278, 90);
+    EXPECT_NE(ValidateScenario(chess, rows).find("re-pull"), std::string::npos);
+
+    Row plain = rows[0];
+    plain.start.transportData = 2u;
+    EXPECT_NE(ValidateScenario(plain, rows).find("not a scenario"), std::string::npos);
+    plain = rows[0];
+    plain.start.equipItem = 49278;
+    EXPECT_NE(ValidateScenario(plain, rows).find("not a scenario"), std::string::npos);
+}
+
 TEST(DcTestDungeonRegistryTest, PreStateAndAFocusHomeAreValidated)
 {
     namespace R = DcTestDungeonRegistry;
@@ -2207,6 +2291,69 @@ TEST(DcTestDungeonRegistryTest, IcecrownCitadelSaurfangAndSindragosaScenarioRows
     EXPECT_GT(offLanding(sindragosa->enterAt.x, sindragosa->enterAt.y, sindragosa->enterAt.z), 260.0f);
 }
 
+TEST(DcTestDungeonRegistryTest, IcecrownCitadelGunshipScenarioRow)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* gunship = Find("icc-gunship");
+    ASSERT_NE(gunship, nullptr);
+    EXPECT_STREQ(gunship->scenarioOf, "icc");
+    EXPECT_EQ(gunship->mapId, 631u);
+    EXPECT_TRUE(gunship->focusEntries.empty());
+    EXPECT_EQ(R::DescribePredicate(gunship->success), "bossState(2)==3");
+    EXPECT_TRUE(R::SuccessIsKill(gunship->success));
+    EXPECT_EQ(gunship->preDone, (std::vector<std::uint32_t>{0, 1}));
+    EXPECT_TRUE(gunship->preState.empty());
+    EXPECT_TRUE(gunship->preKill.empty());
+    EXPECT_TRUE(gunship->preDespawn.empty());
+    EXPECT_FALSE(gunship->replayEnter);
+    EXPECT_FALSE(gunship->enterAt.IsSet());
+    EXPECT_EQ(gunship->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(gunship->clearRoomBeforeBoss, R::RoomClear::Off);
+    ASSERT_EQ(gunship->preData.size(), 1u);
+    EXPECT_EQ(R::DescribeWrite(gunship->preData[0]), "setData(251,0)");
+
+    EXPECT_LT(std::hypot(gunship->x + 437.078f, gunship->y - 2390.1f, gunship->z - 191.233f), 1.0f);
+
+    R::StartStep const& start = gunship->start;
+    EXPECT_STREQ(R::StartStepName(start), "gossip");
+    EXPECT_EQ(start.npcEntries, (std::vector<std::uint32_t>{36948}));
+    ASSERT_EQ(start.chains.size(), 1u);
+    ASSERT_EQ(start.chains[0].size(), 1u);
+    EXPECT_EQ(start.chains[0][0].menuId, 10875u);
+    EXPECT_EQ(start.chains[0][0].optionId, 0u);
+    EXPECT_FALSE(start.chains[0][0].scripted);
+    EXPECT_FALSE(start.summonsFocus);
+    EXPECT_FALSE(start.engageAfterGossip);
+    EXPECT_FALSE(start.attackableFocus);
+    EXPECT_FALSE(start.focusOnEnter);
+    ASSERT_TRUE(start.BoardsTransport());
+    EXPECT_EQ(*start.transportData, 2u);
+    EXPECT_FLOAT_EQ(start.transportBoardOffset.x, 0.0f);
+    EXPECT_FLOAT_EQ(start.transportBoardOffset.y, 0.0f);
+    EXPECT_FLOAT_EQ(start.transportBoardOffset.z, 21.0f);
+    EXPECT_EQ(start.equipItem, 49278u);
+    EXPECT_EQ(start.equipItemWaitS, 90u);
+
+    std::vector<std::uint32_t> const roster = {36612, 36855, 37813, 36626, 36627, 36678, 37970,
+                                               37972, 37973, 37955, 38752, 36853, 36597};
+    EXPECT_EQ(ValidateScenario(*gunship, All(), &roster), "");
+    for (std::uint32_t size : {25u, 10u})
+    {
+        DcRosterPick::Comp const* c = DcRosterPick::CompFor(gunship->comps, size);
+        ASSERT_NE(c, nullptr) << size;
+        EXPECT_EQ(c->tanks, 2u) << size;
+        EXPECT_EQ(c->healers, size == 25 ? 5u : 2u) << size;
+    }
+
+    for (Row const& row : All())
+        if (std::string(row.token) != "icc-gunship")
+        {
+            EXPECT_FALSE(row.start.BoardsTransport()) << row.token;
+            EXPECT_EQ(row.start.equipItem, 0u) << row.token;
+            EXPECT_FALSE(row.focusEntries.empty() && IsScenario(row)) << row.token;
+        }
+}
+
 TEST(DcTestDungeonRegistryTest, OnlyIcecrownCitadelBossRowsCarryTheHeroicZoneBuff)
 {
     std::size_t buffed = 0;
@@ -2222,7 +2369,7 @@ TEST(DcTestDungeonRegistryTest, OnlyIcecrownCitadelBossRowsCarryTheHeroicZoneBuf
         EXPECT_EQ(row.heroicZoneBuff.alliance, 73828u) << row.token;
         EXPECT_EQ(row.heroicZoneBuff.horde, 73822u) << row.token;
     }
-    EXPECT_EQ(buffed, 11u);
+    EXPECT_EQ(buffed, 12u);
     EXPECT_FALSE(Find("icc")->heroicZoneBuff.IsSet());
 }
 

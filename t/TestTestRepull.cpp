@@ -27,6 +27,7 @@ using DcTestRepull::kReviveRetryMs;
 using DcTestRepull::kSettleMs;
 using DcTestRepull::kStartHeldLogMs;
 using DcTestRepull::kStartRetryMs;
+using DcTestRepull::kTransportBoardRetryMs;
 using DcTestRepull::PaladinPlan;
 using DcTestRepull::ParsePullCap;
 using DcTestRepull::Phase;
@@ -698,6 +699,12 @@ TEST(DcTestRepullTest, TheStatusNamesWhatHoldsAStart)
     StartHold others;
     others.members = others.gossip = others.preStep = others.seated = others.retry = true;
     EXPECT_EQ(DescribeHold(others, 0, 0), "members, gossip NPC, object use, vehicles, start retry");
+    StartHold ship;
+    ship.transport = ship.aboard = ship.item = ship.retry = true;
+    EXPECT_EQ(DescribeHold(ship, 0, 0), "transport, members aboard, equipped item, start retry");
+    ship.blessings = true;
+    EXPECT_TRUE(ship.Any());
+    EXPECT_FALSE(ship.OnlyBlessings());
 }
 
 // ---- the refresh, a member at a time ----------------------------------------------------
@@ -1213,6 +1220,190 @@ TEST(DcTestRepullTest, LineRanksKeepTheOrderTheFleetStoodIn)
     EXPECT_EQ(LineRanks(from, to, abreast), (std::vector<std::size_t>{0, 1}));
 
     EXPECT_TRUE(LineRanks(from, to, {}).empty());
+}
+
+// ---- a start aboard a ship ---------------------------------------------------------------
+
+namespace
+{
+    Action StepShip(Tracker& t, Sample const& s)
+    {
+        return t.Step(s, kStep, kCap, /*gossipStart*/ true, kWipeGrace);
+    }
+
+    Action StepShipUntil(Tracker& t, Sample const& s, std::uint32_t limitMs)
+    {
+        for (std::uint32_t ms = 0; ms < limitMs; ms += kStep)
+            if (Action const a = StepShip(t, s); a != Action::None)
+                return a;
+        return Action::None;
+    }
+
+    Sample AtTheDock()
+    {
+        Sample s;
+        s.allReady = true;
+        s.allAboard = false;
+        s.itemEquipped = false;
+        return s;
+    }
+}
+
+TEST(DcTestRepullTest, TheRaidIsSentAboardOnceTheShipIsParkedAndAgainAfterTheRetryWait)
+{
+    Tracker t;
+    Sample const s = AtTheDock();
+    Sample flying = s;
+    flying.transportReady = false;
+    EXPECT_FALSE(t.TransportBoardDue(flying));
+    Sample landing = s;
+    landing.allReady = false;
+    EXPECT_FALSE(t.TransportBoardDue(landing));
+    EXPECT_TRUE(t.TransportBoardDue(s));
+
+    ASSERT_EQ(StepShip(t, s), Action::Refresh);
+    ASSERT_TRUE(t.TransportBoardDue(s));
+    t.MarkTransportBoardSent();
+    for (std::uint32_t ms = kStep; ms < kTransportBoardRetryMs; ms += kStep)
+    {
+        ASSERT_EQ(StepShip(t, s), Action::None) << ms;
+        ASSERT_FALSE(t.TransportBoardDue(s)) << ms;
+    }
+    ASSERT_EQ(StepShip(t, s), Action::None);
+    EXPECT_TRUE(t.TransportBoardDue(s));
+
+    Sample aboard = s;
+    aboard.allAboard = true;
+    EXPECT_FALSE(t.TransportBoardDue(aboard));
+
+    Tracker pulling;
+    pulling.PullStarted();
+    EXPECT_FALSE(pulling.TransportBoardDue(s));
+    EXPECT_FALSE(Tracker{}.TransportBoardDue(Ready()));
+}
+
+TEST(DcTestRepullTest, AShipStartWaitsForTheShipAndEveryMemberAboardAndSaysSo)
+{
+    Tracker t;
+    Sample s = AtTheDock();
+    s.itemEquipped = true;
+    s.transportReady = false;
+    ASSERT_EQ(StepShip(t, s), Action::Refresh);
+    ASSERT_EQ(StepShipUntil(t, s, kSettleMs * 2), Action::None);
+    StartHold h = t.Holds(s, true);
+    EXPECT_TRUE(h.transport);
+    EXPECT_TRUE(h.aboard);
+    EXPECT_FALSE(h.item);
+    EXPECT_FALSE(h.focus);
+    EXPECT_FALSE(h.gossip);
+    EXPECT_EQ(DescribeHold(h, 0, 0), "transport, members aboard");
+
+    s.transportReady = true;
+    ASSERT_EQ(StepShip(t, s), Action::None);
+    h = t.Holds(s, true);
+    EXPECT_FALSE(h.transport);
+    EXPECT_TRUE(h.aboard);
+
+    s.allAboard = true;
+    EXPECT_FALSE(t.Holds(s, true).Any());
+    EXPECT_EQ(StepShip(t, s), Action::Start);
+}
+
+TEST(DcTestRepullTest, TheItemWaitCountsFromTheRaidBeingAboardAndEndsAtItsCap)
+{
+    Tracker t;
+    t.itemWaitMs = 90 * 1000;
+    Sample const s = AtTheDock();
+    ASSERT_EQ(StepShip(t, s), Action::Refresh);
+    ASSERT_EQ(StepShipUntil(t, s, 60 * 1000), Action::None);
+    EXPECT_EQ(t.AboardForMs(), 0u);
+    StartHold h = t.Holds(s, true);
+    EXPECT_TRUE(h.aboard);
+    EXPECT_TRUE(h.item);
+
+    Sample aboard = s;
+    aboard.allAboard = true;
+    for (std::uint32_t ms = 0; ms < t.itemWaitMs; ms += kStep)
+        ASSERT_EQ(StepShip(t, aboard), Action::None) << ms;
+    h = t.Holds(aboard, true);
+    EXPECT_FALSE(h.aboard);
+    EXPECT_TRUE(h.item);
+    EXPECT_EQ(DescribeHold(h, 0, 0), "equipped item");
+    EXPECT_EQ(StepShip(t, aboard), Action::Start);
+}
+
+TEST(DcTestRepullTest, AnEquippedItemStartsTheShipPullAtOnce)
+{
+    Tracker t;
+    t.itemWaitMs = 90 * 1000;
+    Sample s = AtTheDock();
+    s.allAboard = true;
+    ASSERT_EQ(StepShip(t, s), Action::Refresh);
+    ASSERT_EQ(StepShipUntil(t, s, kSettleMs * 2), Action::None);
+    EXPECT_TRUE(t.Holds(s, true).item);
+
+    s.itemEquipped = true;
+    EXPECT_FALSE(t.Holds(s, true).Any());
+    EXPECT_EQ(StepShip(t, s), Action::Start);
+
+    Tracker none;
+    Sample bare = AtTheDock();
+    bare.allAboard = true;
+    ASSERT_EQ(StepShip(none, bare), Action::Refresh);
+    EXPECT_EQ(StepShipUntil(none, bare, kSettleMs * 2), Action::Start);
+}
+
+TEST(DcTestRepullTest, AReviveSendsTheRaidAboardAgainAndRestartsTheItemWait)
+{
+    Tracker t;
+    t.itemWaitMs = 90 * 1000;
+    Sample aboard = AtTheDock();
+    aboard.allAboard = true;
+    ASSERT_EQ(StepShip(t, aboard), Action::Refresh);
+    t.MarkTransportBoardSent();
+    for (std::uint32_t ms = 0; ms < 10 * kStep; ms += kStep)
+        ASSERT_EQ(StepShip(t, aboard), Action::None) << ms;
+    EXPECT_EQ(t.AboardForMs(), 10 * kStep);
+
+    Sample dying = AtTheDock();
+    dying.anyDead = true;
+    dying.allReady = false;
+    ASSERT_EQ(StepShip(t, dying), Action::Revive);
+    EXPECT_EQ(t.AboardForMs(), 0u);
+    EXPECT_TRUE(t.TransportBoardDue(AtTheDock()));
+}
+
+TEST(DcTestRepullTest, AShipPullRevivesOnlyOnceANewShipIsParked)
+{
+    Tracker t;
+    Sample s = AtTheDock();
+    s.allAboard = true;
+    s.itemEquipped = true;
+    ASSERT_EQ(StepShip(t, s), Action::Refresh);
+    ASSERT_EQ(StepShipUntil(t, s, kSettleMs * 2), Action::Start);
+    t.PullStarted();
+
+    Sample fight = s;
+    fight.encounterInProgress = true;
+    fight.transportReady = false;
+    fight.gossipReady = false;
+    ASSERT_EQ(StepShip(t, fight), Action::None);
+    Sample lost = fight;
+    lost.encounterInProgress = false;
+    lost.allAboard = false;
+    ASSERT_EQ(StepShipUntil(t, lost, kEncounterOverMs * 2), Action::Wipe);
+
+    Sample sailing = lost;
+    sailing.gossipReady = true;
+    for (std::uint32_t ms = 0; ms < 60 * 1000; ms += kStep)
+        ASSERT_EQ(StepShip(t, sailing), Action::None) << ms;
+    EXPECT_EQ(t.phase, Phase::Resolving);
+
+    Sample docked = sailing;
+    docked.transportReady = true;
+    EXPECT_EQ(StepShip(t, docked), Action::Revive);
+    EXPECT_EQ(t.phase, Phase::Prepare);
+    EXPECT_TRUE(t.TransportBoardDue(docked));
 }
 
 // ---- the engage after a gossip start ---------------------------------------------------

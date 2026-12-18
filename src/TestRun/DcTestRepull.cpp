@@ -73,6 +73,10 @@ namespace DcTestRepull
         enterAided = false;
         enterAidedAtMs = 0;
         boardSent = false;
+        transportBoardSent = false;
+        transportBoardSentAtMs = 0;
+        aboardSeen = false;
+        aboardFromMs = 0;
         blessWaiting = false;
         blessWaitFromMs = 0;
     }
@@ -119,8 +123,15 @@ namespace DcTestRepull
                     refreshed = false;
                     refreshing = false;
                     boardSent = false;
+                    transportBoardSent = false;
+                    aboardSeen = false;
                     blessWaiting = false;
                     return Action::Revive;
+                }
+                if (s.transportReady && s.allAboard && !aboardSeen)
+                {
+                    aboardSeen = true;
+                    aboardFromMs = phaseMs;
                 }
                 if (!s.allReady)
                     return Action::None;
@@ -146,8 +157,8 @@ namespace DcTestRepull
                     blessWaiting = true;
                     blessWaitFromMs = phaseMs;
                 }
-                if (!s.gossipReady || s.preStepPending || !s.seatedReady || StartRetryInMs() != 0 ||
-                    BlessingsHold(s))
+                if (!s.gossipReady || s.preStepPending || !s.seatedReady || !s.transportReady || !s.allAboard ||
+                    StartRetryInMs() != 0 || ItemHolds(s) || BlessingsHold(s))
                     return Action::None;
                 return Action::Start;
             }
@@ -178,7 +189,8 @@ namespace DcTestRepull
             case Phase::Resolving:
             {
                 // a gossip NPC coming back is how some encounters say they reset
-                if (bossFighting || (s.focus.alive && s.focus.returning) || (gossipStart && !s.gossipReady))
+                if (bossFighting || (s.focus.alive && s.focus.returning) || (gossipStart && !s.gossipReady) ||
+                    !s.transportReady)
                     return Action::None;
                 Enter(Phase::Prepare);
                 revived = true;
@@ -202,6 +214,18 @@ namespace DcTestRepull
     bool Tracker::BoardDue(Sample const& s) const
     {
         return phase == Phase::Prepare && !boardSent && s.allReady && !s.seatedReady;
+    }
+
+    bool Tracker::TransportBoardDue(Sample const& s) const
+    {
+        return phase == Phase::Prepare && s.allReady && s.transportReady && !s.allAboard &&
+               (!transportBoardSent || phaseMs - transportBoardSentAtMs >= kTransportBoardRetryMs);
+    }
+
+    void Tracker::MarkTransportBoardSent()
+    {
+        transportBoardSent = true;
+        transportBoardSentAtMs = phaseMs;
     }
 
     bool Tracker::AsksBlessings(Sample const& s) const
@@ -240,6 +264,9 @@ namespace DcTestRepull
         h.seated = !s.seatedReady;
         h.retry = StartRetryInMs() != 0;
         h.blessings = BlessingsHold(s);
+        h.transport = !s.transportReady;
+        h.aboard = !s.allAboard;
+        h.item = ItemHolds(s);
         return h;
     }
 
@@ -256,6 +283,9 @@ namespace DcTestRepull
         add(hold.gossip, "gossip NPC");
         add(hold.preStep, "object use");
         add(hold.seated, "vehicles");
+        add(hold.transport, "transport");
+        add(hold.aboard, "members aboard");
+        add(hold.item, "equipped item");
         add(hold.retry, "start retry");
         add(hold.blessings, "blessings (" + std::to_string(lacks) + " missing, " +
                                 std::to_string(blessWaitMs / 1000) + "s of " + std::to_string(kBlessWaitMs / 1000) +

@@ -326,8 +326,10 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
     _pullTracker.firstStartMs = row.firstPullAfterS * 1000;
     _pullTracker.engageAfterGossip = row.start.engageAfterGossip;
     _pullTracker.focusOnEnter = row.start.focusOnEnter;
+    _pullTracker.itemWaitMs = row.start.equipItemWaitS * 1000;
     _sightPull = 0;
     _sightOnFoot = 0;
+    _foughtTransport.Clear();
     _startHold = DcTestRepull::StartHold{};
     _blessingLacks.clear();
     _onlyBlessingsHeld = false;
@@ -1572,6 +1574,7 @@ void DcTestRunJob::TickTeleporting()
             return;
         }
         ClearCarriedAuras(leader);
+        ClearCarriedCooldowns(leader);
         DcTestDungeonRegistry::StartPoint const in = EntryPoint();
         leader->TeleportTo(_mapId, in.x, in.y, in.z, in.o);
         _teleportIssued = true;
@@ -1596,6 +1599,7 @@ void DcTestRunJob::TickTeleporting()
             if (Player* bot = ObjectAccessor::FindPlayer(_slots[i].guid))
             {
                 ClearCarriedAuras(bot);
+                ClearCarriedCooldowns(bot);
                 bot->TeleportTo(_mapId, in.x, in.y, in.z, in.o);
             }
         _followersTeleported = true;
@@ -2028,7 +2032,7 @@ void DcTestRunJob::TickStarting()
             // Prince are, until their events land) is never selected, so with
             // everything else skipped the run would read ALL-CLEARED on its
             // first tick — a fake success. Refuse it instead.
-            bool anyRunnable = false;
+            bool anyRunnable = _focus.empty();
             for (DungeonBossInfo const& b : bosses)
                 if (!b.skipByDesign &&
                     std::find(_focus.begin(), _focus.end(), b.entry) != _focus.end())
@@ -2050,7 +2054,7 @@ void DcTestRunJob::TickStarting()
                     // objective list, even when that objective is not a boss.
                     _record.bossRoster.push_back(ref.name);
                 }
-            _record.bossesTotal = focused;
+            _record.bossesTotal = _focus.empty() ? 1 : focused;
         }
 
         // The event-telemetry block on the leader survives DcRunState::Reset()
@@ -2133,6 +2137,16 @@ void DcTestRunJob::TickStarting()
                                                _start.staging.from.x, _start.staging.from.y, _start.staging.to.x,
                                                _start.staging.to.y)
                          : std::string());
+        if (_repull && _start.BoardsTransport())
+            LOG_INFO("playerbots.dungeonclear",
+                     "TESTRUN {} every pull starts aboard the transport under instance data {}, once it stands "
+                     "still and is not the one the last pull fought on; members are sent to ({:.1f}, {:.1f}, "
+                     "{:.1f}) in its own frame{}",
+                     _record.runId, *_start.transportData, _start.transportBoardOffset.x,
+                     _start.transportBoardOffset.y, _start.transportBoardOffset.z,
+                     _start.equipItem ? Acore::StringFormat(", and wait up to {}s aboard for item {} on every member",
+                                                            _start.equipItemWaitS, _start.equipItem)
+                                      : std::string());
         if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
             _lastMask = inst->GetCompletedEncounterMask();
         _lastAnchors =
@@ -2161,7 +2175,7 @@ void DcTestRunJob::TickStarting()
 
 void DcTestRunJob::ApplyScenarioSkips(Player* tank, AiObjectContext* ctx)
 {
-    if (!_isScenario || !tank || !ctx)
+    if (!_isScenario || _focus.empty() || !tank || !ctx)
         return;
     std::unordered_set<uint32>& skipped =
         ctx->GetValue<std::unordered_set<uint32>&>(DcKey::Skipped)->Get();

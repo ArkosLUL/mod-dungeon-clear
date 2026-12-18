@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <list>
 #include <utility>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -33,6 +35,7 @@
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "StringFormat.h"
+#include "Transport.h"
 #include "TypeContainerVisitor.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
@@ -408,6 +411,13 @@ void DcTestRunJob::LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus
         add("the once-per-run object use has not run: " + _lastPreStepWhy);
     if (hold.seated)
         add("members not in a vehicle: " + MembersNotSeated() + "; riding: " + MembersRiding());
+    if (hold.transport)
+        add(DescribeStartTransport(anchor));
+    if (hold.aboard)
+        add("members off the transport: " + MembersOffTransport(StartTransport(anchor)));
+    if (hold.item)
+        add(Acore::StringFormat("item {} not equipped, {}s of {}s aboard: {}", _start.equipItem,
+                                _pullTracker.AboardForMs() / 1000, _start.equipItemWaitS, MembersUnequipped()));
     if (hold.retry)
         add(Acore::StringFormat("the last use of the start object set nothing going, the next one in {}s at the "
                                 "earliest",
@@ -580,6 +590,14 @@ DcTestRepull::Sample DcTestRunJob::SampleRepull(Player* anchor, uint32 mask) con
     s.refreshPending = !_refreshQueue.empty();
     s.preStepPending = !_useObjects.empty() && !_objectsUsed;
     s.seatedReady = !_start.seated || AllSeated();
+    if (_start.BoardsTransport())
+    {
+        Transport const* const transport = StartTransport(anchor);
+        s.transportReady = transport && transport->GetGUID() != _foughtTransport &&
+                           transport->GetGoState() == GO_STATE_READY;
+        s.allAboard = AllAboard(transport);
+    }
+    s.itemEquipped = !_start.equipItem || AllEquipped();
     return s;
 }
 
@@ -676,6 +694,148 @@ void DcTestRunJob::LogOnFootSight()
                  bot->GetPositionZ(), PlayerbotAI::IsMelee(bot) ? "melee" : "ranged",
                  bot->IsInCombat() ? ", in combat" : "", kBoardSightRange,
                  DcTestRepull::DescribeVehiclesSeen(VehiclesSeenBy(bot)));
+}
+
+Transport* DcTestRunJob::StartTransport(Player* anchor) const
+{
+    if (!_start.BoardsTransport() || !anchor || !anchor->GetMap())
+        return nullptr;
+    InstanceScript* const instance = DcTargeting::GetInstanceScript(anchor);
+    if (!instance)
+        return nullptr;
+    return anchor->GetMap()->GetTransport(instance->GetGuidData(*_start.transportData));
+}
+
+bool DcTestRunJob::OnTransport(Player* bot, Transport const* transport)
+{
+    if (!bot || !transport)
+        return false;
+    if (bot->GetTransport() == transport)
+        return true;
+    Unit const* const vehicle = bot->GetVehicleBase();
+    return vehicle && vehicle->GetTransport() == transport;
+}
+
+bool DcTestRunJob::AllAboard(Transport const* transport) const
+{
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || !OnTransport(bot, transport))
+            return false;
+    }
+    return transport && !_slots.empty();
+}
+
+std::string DcTestRunJob::MembersOffTransport(Transport const* transport) const
+{
+    std::string out;
+    std::size_t named = 0;
+    std::size_t unnamed = 0;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (bot && bot->IsInWorld() && OnTransport(bot, transport))
+            continue;
+        if (named == kMaxNamedInHold)
+        {
+            ++unnamed;
+            continue;
+        }
+        ++named;
+        std::string where = "not in world";
+        if (bot && bot->IsInWorld())
+            where = Acore::StringFormat("({:.1f}, {:.1f}, {:.1f}) on {}", bot->GetPositionX(), bot->GetPositionY(),
+                                        bot->GetPositionZ(),
+                                        bot->GetTransport() ? bot->GetTransport()->GetGUID().ToString()
+                                                            : std::string("no transport"));
+        out += (out.empty() ? "" : ", ") +
+               (bot ? bot->GetName() : (slot.rosterName.empty() ? slot.guid.ToString() : slot.rosterName)) + " " +
+               where;
+    }
+    if (unnamed)
+        out += Acore::StringFormat(" and {} more", unnamed);
+    return out.empty() ? std::string("none found") : out;
+}
+
+std::string DcTestRunJob::DescribeStartTransport(Player* anchor) const
+{
+    std::string out = Acore::StringFormat("transport under instance data {}", *_start.transportData);
+    Transport const* const transport = StartTransport(anchor);
+    if (!transport)
+        return out + ": none on the map";
+    out += Acore::StringFormat(": {} {} {} at ({:.1f}, {:.1f}, {:.1f}), {}", transport->GetEntry(),
+                               transport->GetName(), transport->GetGUID().ToString(), transport->GetPositionX(),
+                               transport->GetPositionY(), transport->GetPositionZ(),
+                               transport->GetGoState() == GO_STATE_READY ? "standing still" : "moving");
+    if (transport->GetGUID() == _foughtTransport)
+        out += ", the one the last pull fought on";
+    return out;
+}
+
+uint32 DcTestRunJob::SendAboard(Transport* transport)
+{
+    DcTestDungeonRegistry::StartPoint const& offset = _start.transportBoardOffset;
+    float x = offset.x;
+    float y = offset.y;
+    float z = offset.z;
+    float o = offset.o;
+    transport->CalculatePassengerPosition(x, y, z, &o);
+    uint32 sent = 0;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (!bot || !bot->IsInWorld() || !bot->IsAlive() || bot->IsBeingTeleported() || bot->GetMapId() != _mapId ||
+            bot->GetInstanceId() != _destInstanceId || OnTransport(bot, transport))
+            continue;
+        bot->TeleportTo(_mapId, x, y, z, o, TELE_TO_WITH_PET);
+        ++sent;
+    }
+    if (sent)
+        LOG_INFO("playerbots.dungeonclear",
+                 "TESTRUN {} pull {}/{}: {} member(s) sent aboard {} {} at ({:.1f}, {:.1f}, {:.1f}), "
+                 "({:.1f}, {:.1f}, {:.1f}) in its frame",
+                 _record.runId, _pullTracker.pulls + 1, _pullCap, sent, transport->GetEntry(), transport->GetName(), x,
+                 y, z, offset.x, offset.y, offset.z);
+    return sent;
+}
+
+bool DcTestRunJob::HasEquipped(Player* bot) const
+{
+    Item const* const item = bot ? bot->GetItemByEntry(_start.equipItem) : nullptr;
+    return item && item->IsEquipped();
+}
+
+bool DcTestRunJob::AllEquipped() const
+{
+    for (Slot const& slot : _slots)
+        if (!HasEquipped(ObjectAccessor::FindPlayer(slot.guid)))
+            return false;
+    return !_slots.empty();
+}
+
+std::string DcTestRunJob::MembersUnequipped() const
+{
+    std::string out;
+    std::size_t named = 0;
+    std::size_t unnamed = 0;
+    for (Slot const& slot : _slots)
+    {
+        Player* bot = ObjectAccessor::FindPlayer(slot.guid);
+        if (HasEquipped(bot))
+            continue;
+        if (named == kMaxNamedInHold)
+        {
+            ++unnamed;
+            continue;
+        }
+        ++named;
+        out += (out.empty() ? "" : ", ") +
+               (bot ? bot->GetName() : (slot.rosterName.empty() ? slot.guid.ToString() : slot.rosterName));
+    }
+    if (unnamed)
+        out += Acore::StringFormat(" and {} more", unnamed);
+    return out.empty() ? std::string("none") : out;
 }
 
 void DcTestRunJob::HoldDc(Player* tank, std::string const& why)
@@ -1130,6 +1290,14 @@ void DcTestRunJob::ClearCarriedAuras(Player* bot)
     });
 }
 
+void DcTestRunJob::ClearCarriedCooldowns(Player* bot)
+{
+    bot->RemoveAurasDueToSpell(kSpellSated);
+    bot->RemoveAurasDueToSpell(kSpellExhaustion);
+    bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
+    bot->GetSpellHistory()->ResetAllCooldowns();
+}
+
 void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
 {
     // maintenance first: its talent re-init changes max health and mana, and
@@ -1146,10 +1314,7 @@ void DcTestRunJob::RefreshMember(Player* bot, Player* gm)
     }
 
     ClearCarriedAuras(bot);
-    bot->RemoveAurasDueToSpell(kSpellSated);
-    bot->RemoveAurasDueToSpell(kSpellExhaustion);
-    bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
-    bot->GetSpellHistory()->ResetAllCooldowns();
+    ClearCarriedCooldowns(bot);
 
     Pet* pet = bot->GetPet();
     if (!pet)
@@ -1227,8 +1392,20 @@ bool DcTestRunJob::RunGossipStart(Player* leader, std::string* why)
         if (!leader->IsBeingTeleported())
         {
             float x, y, z;
-            npc->GetClosePoint(x, y, z, leader->GetCombatReach(), 2.0f, 0.0f, leader);
-            leader->NearTeleportTo(x, y, z, Position::NormalizeOrientation(npc->GetOrientation() + DC_PI));
+            float o = Position::NormalizeOrientation(npc->GetOrientation() + DC_PI);
+            // GetClosePoint takes the map's height, which has no ship decks, so it'd drop the leader below the ship
+            if (Transport const* const deck = npc->GetTransport())
+            {
+                float const facing = npc->GetTransOffsetO();
+                x = npc->GetTransOffsetX() + 2.0f * std::cos(facing);
+                y = npc->GetTransOffsetY() + 2.0f * std::sin(facing);
+                z = npc->GetTransOffsetZ();
+                o = Position::NormalizeOrientation(facing + DC_PI);
+                deck->CalculatePassengerPosition(x, y, z, &o);
+            }
+            else
+                npc->GetClosePoint(x, y, z, leader->GetCombatReach(), 2.0f, 0.0f, leader);
+            leader->NearTeleportTo(x, y, z, o);
         }
         *why = "bringing " + leader->GetName() + " into reach of " + npc->GetName();
         return false;
@@ -1413,8 +1590,15 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
                          "TESTRUN {} pull {}/{} started without every blessing, {}s waited: {}", _record.runId,
                          _pullTracker.pulls + 1, _pullCap, _pullTracker.BlessWaitMs() / 1000,
                          DcTestRepull::DescribeLacks(_blessingLacks));
+            if (!s.itemEquipped)
+                LOG_INFO("playerbots.dungeonclear",
+                         "TESTRUN {} pull {}/{} started without item {} on every member, {}s waited aboard: {}",
+                         _record.runId, _pullTracker.pulls + 1, _pullCap, _start.equipItem,
+                         _pullTracker.AboardForMs() / 1000, MembersUnequipped());
             uint32 const blessHeldMs = _pullBlessHeldMs;
             bool const fightingAtStart = _start.IsObject();
+            if (Transport const* const transport = StartTransport(anchor))
+                _foughtTransport = transport->GetGUID();
             _pullTracker.PullStarted(fightingAtStart);
             OpenBossPull(mask, false);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{} started ({}), held {}s for blessings",
@@ -1424,6 +1608,8 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
         }
         case DcTestRepull::Action::Engaged:
             DropRefresh("the boss engaged first");
+            if (Transport const* const transport = StartTransport(anchor))
+                _foughtTransport = transport->GetGUID();
             OpenBossPull(mask, true);
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: the boss engaged before the start step",
                      _record.runId, _pullTracker.pulls, _pullCap);
@@ -1466,6 +1652,10 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
 
     if (_start.boardAt.IsSet() && _pullTracker.BoardDue(s) && SendToBoardPoint() > 0)
         _pullTracker.MarkBoardSent();
+
+    if (_pullTracker.TransportBoardDue(s))
+        if (Transport* const transport = StartTransport(anchor); transport && SendAboard(transport) > 0)
+            _pullTracker.MarkTransportBoardSent();
 
     if (DcTestRepull::EnterAid const aid = _pullTracker.EnterAidDue(s); aid != DcTestRepull::EnterAid::None)
     {

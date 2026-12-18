@@ -248,6 +248,18 @@ namespace DcTestDungeonRegistry
             return row;
         }
 
+        Row IccGunshipRow()
+        {
+            namespace I = DcIcecrownCitadel;
+            StartStep const start = EquipBeforeStart(
+                BoardTransport(GossipStart(I::NPC_IGB_MURADIN_BRONZEBEARD, {{{I::MENU_MURADIN_GUNSHIP, 0}}}),
+                               I::GUID_RAID_GUNSHIP, {0.0f, 0.0f, 21.0f, 0.0f}),
+                I::ITEM_GOBLIN_ROCKET_PACK, 90);
+            return IccRow("icc-gunship", "Icecrown Citadel: Gunship Battle", {-437.078f, 2390.1f, 191.233f, 1.5708f},
+                          {}, I::BOSS_GUNSHIP_BATTLE, { I::BOSS_LORD_MARROWGAR, I::BOSS_LADY_DEATHWHISPER }, start,
+                          {});
+        }
+
         Row IccPutricideRow()
         {
             namespace I = DcIcecrownCitadel;
@@ -780,6 +792,7 @@ namespace DcTestDungeonRegistry
                    { I::NPC_LORD_MARROWGAR }, I::BOSS_LORD_MARROWGAR, {}, {},
                    { I::NPC_SERVANT_OF_THE_THRONE, I::NPC_NERUBAR_BROODKEEPER, I::NPC_ANCIENT_SKELETAL_SOLDIER }),
             IccDeathwhisperRow(),
+            IccGunshipRow(),
             IccDeathbringerSaurfangRow(),
             IccRow("icc-festergut", "Icecrown Citadel: Festergut", {4267.7f, 3095.0f, 360.39f, 1.571f},
                    { I::NPC_FESTERGUT }, I::BOSS_FESTERGUT, IccLowerSpireDone(), {}, {}),
@@ -921,6 +934,9 @@ namespace DcTestDungeonRegistry
                 row.focusHome.IsSet() || row.enterAt.IsSet() || !row.preKill.empty() || row.replayEnter)
                 return "seated start/staging line/board point/preState/focus home/entry point/preKill/replayed "
                        "player-enter hook set on a row that is not a scenario (no scenarioOf)";
+            if (row.start.BoardsTransport() || row.start.transportBoardOffset.IsSet() || row.start.equipItem ||
+                row.start.equipItemWaitS)
+                return "transport board/equipped-item wait set on a row that is not a scenario (no scenarioOf)";
             return "";
         }
 
@@ -949,7 +965,15 @@ namespace DcTestDungeonRegistry
             return "scenarios offer no heroic mode (heroicLevel must be 0)";
 
         if (row.focusEntries.empty())
-            return "scenario has no focusEntries";
+        {
+            if (!SuccessIsKill(row.success) || !row.start.IsGossip())
+                return "scenario has no focusEntries; only a gossip start on a row whose success is a boss state "
+                       "reaching DONE goes without";
+            if (row.start.summonsFocus || row.start.engageAfterGossip || row.start.attackableFocus ||
+                row.start.focusOnEnter || !row.preState.empty() || row.focusHome.IsSet() || !row.preKill.empty())
+                return "a scenario with no focusEntries takes no summoned or attackable focus, engage after the "
+                       "gossip, focus on enter, preState, focus home or preKill";
+        }
         std::set<std::uint32_t> seen;
         std::size_t onRoster = 0;
         for (std::uint32_t entry : row.focusEntries)
@@ -967,7 +991,7 @@ namespace DcTestDungeonRegistry
                        std::to_string(row.mapId) + "'s roster";
         }
         // the run is scoped to the roster entries it focuses, so it needs one
-        if (rosterEntries && onRoster == 0)
+        if (rosterEntries && !row.focusEntries.empty() && onRoster == 0)
             return "no focus entry is on map " + std::to_string(row.mapId) + "'s roster";
 
         if (row.success.kind == SuccessPredicate::Kind::InstanceDataEquals && row.success.dataId == 0)
@@ -1072,6 +1096,24 @@ namespace DcTestDungeonRegistry
                 return "a board point needs the seated start: it sends the members on foot to the vehicles";
             if (std::hypot(row.start.boardAt.x - row.x, row.start.boardAt.y - row.y) < 1.0f)
                 return "a board point at the drop moves nobody";
+        }
+        if (row.start.BoardsTransport() || row.start.transportBoardOffset.IsSet())
+        {
+            if (!SuccessIsKill(row.success))
+                return "a transport board needs a row whose success is the focus kill (the rows that re-pull)";
+            if (!row.start.BoardsTransport())
+                return "a transport board offset names no transport (an instance guid data id)";
+            if (!row.start.transportBoardOffset.IsSet())
+                return "a transport board names no offset on the transport";
+        }
+        if (row.start.equipItem || row.start.equipItemWaitS)
+        {
+            if (!SuccessIsKill(row.success))
+                return "an equipped-item wait needs a row whose success is the focus kill (the rows that re-pull)";
+            if (!row.start.equipItem)
+                return "an equipped-item wait names no item";
+            if (!row.start.equipItemWaitS)
+                return "an equipped-item wait has no cap";
         }
 
         if ((row.start.IsTeleport() || row.start.IsObject() || !row.start.engageEntries.empty() ||
