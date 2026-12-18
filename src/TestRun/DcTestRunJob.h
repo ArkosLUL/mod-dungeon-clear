@@ -36,6 +36,7 @@ class GameObject;
 class InstanceScript;
 class Map;
 class Player;
+class Transport;
 
 // One `.dc test` run in flight: a single 5-bot party driven through the full
 // state machine and watched to a verdict. Extracted verbatim from the old
@@ -333,7 +334,8 @@ private:
     // Idempotent and cheap, so it is re-asserted every monitor tick: DC wipes
     // Skipped on a run-instance change (DcTargeting::
     // ResetCompletionLatchesForNewInstance), and a fill that lapsed would send
-    // the raid off to clear the whole map. No-op on a full-dungeon run.
+    // the raid off to clear the whole map. No-op on a full-dungeon run, and on a
+    // scenario with no focus, whose skips would empty the roster into an all-cleared.
     void ApplyScenarioSkips(Player* tank, AiObjectContext* ctx);
     // Copy the event-published extras (DcRunState::testExtras on the tank) into
     // the record. Called every monitor tick and once more at Finish, so a
@@ -514,6 +516,7 @@ private:
     uint32 _pullBlessHeldMs = 0;      // same, since the last pull opened
     uint32 _sightPull = 0;
     std::size_t _sightOnFoot = 0;
+    ObjectGuid _foughtTransport;
     std::deque<ObjectGuid> _refreshQueue;  // members the open refresh has yet to reach
     DcTestRepull::RefreshTally _refreshTally;
     uint64 _refreshStartMs = 0;  // steady-clock ms the open refresh was queued
@@ -537,6 +540,15 @@ private:
     std::string MembersRiding() const;
     uint32 SendToBoardPoint();
     void LogOnFootSight();
+    Transport* StartTransport(Player* anchor) const;
+    static bool OnTransport(Player* bot, Transport const* transport);
+    bool AllAboard(Transport const* transport) const;
+    std::string MembersOffTransport(Transport const* transport) const;
+    std::string DescribeStartTransport(Player* anchor) const;
+    uint32 SendAboard(Transport* transport);
+    bool HasEquipped(Player* bot) const;
+    bool AllEquipped() const;
+    std::string MembersUnequipped() const;
     std::string DescribeGossipNpc(Player* anchor) const;
     // the tank if it stands in the run's instance, else any member that does
     Player* AnchorInInstance() const;

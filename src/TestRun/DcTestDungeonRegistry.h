@@ -200,7 +200,13 @@ namespace DcTestDungeonRegistry
 
         bool focusOnEnter = false;
 
+        std::optional<std::uint32_t> transportData{};
+        StartPoint transportBoardOffset{};
+        std::uint32_t equipItem = 0;
+        std::uint32_t equipItemWaitS = 0;
+
         bool IsGossip() const { return kind == Kind::Gossip; }
+        bool BoardsTransport() const { return transportData.has_value(); }
         bool IsTeleport() const { return kind == Kind::Teleport; }
         bool IsObject() const { return kind == Kind::Object; }
     };
@@ -270,6 +276,20 @@ namespace DcTestDungeonRegistry
     inline StartStep FocusOnEnter(StartStep s)
     {
         s.focusOnEnter = true;
+        return s;
+    }
+
+    inline StartStep BoardTransport(StartStep s, std::uint32_t instanceDataId, StartPoint offsetOnTransport)
+    {
+        s.transportData = instanceDataId;
+        s.transportBoardOffset = offsetOnTransport;
+        return s;
+    }
+
+    inline StartStep EquipBeforeStart(StartStep s, std::uint32_t item, std::uint32_t waitS)
+    {
+        s.equipItem = item;
+        s.equipItemWaitS = waitS;
         return s;
     }
 
@@ -470,7 +490,8 @@ namespace DcTestDungeonRegistry
     // Why a scenario row is malformed, or "" when it is fine (and for every
     // non-scenario row). Checks what is knowable without a live world: the
     // parent exists, is not itself a scenario and is on the same map; the focus
-    // is non-empty with no zero / duplicate entries; an instance-data predicate
+    // has no zero / duplicate entries and is empty only on a gossip start whose
+    // success is the kill, with no knob that reads a focus; an instance-data predicate
     // names a data id; the grace only makes sense with a predicate; preDone has
     // no repeats; a gossip start names NPCs and well-formed chains (a scripted
     // pick names menu 0, any other pick a menu), and only on
@@ -488,7 +509,9 @@ namespace DcTestDungeonRegistry
     // staging line needs the seated wait and two distinct ends, and a board
     // point needs the seated wait and stands off the drop; preKill names no
     // zero, repeated, despawned or focus entry and only on a row that re-pulls;
-    // a replayed player-enter hook needs a pre-step before it; on any row,
+    // a replayed player-enter hook needs a pre-step before it; a transport board
+    // names its transport and an offset on it, an equipped-item wait an item and
+    // a cap, both only on a row that re-pulls; on any row,
     // each comp fits its size and no size has two, and a heroic zone buff
     // names a spell for both factions.
     // `rosterEntries`, when given, is the parent map's roster, and every focus

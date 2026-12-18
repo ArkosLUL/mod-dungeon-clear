@@ -935,6 +935,25 @@ TEST(BossRosterRegistryTest, IcecrownCitadelAddsTheCouncilValithriaAndSindragosa
     }
 }
 
+TEST(BossRosterRegistryTest, IcecrownCitadelPutsNothingOfTheGunshipBattleOnTheRoster)
+{
+    std::vector<DungeonBossInfo> const base = {
+        Boss(36612, 0, "Lord Marrowgar", 631),
+        Boss(37970, 7, "Prince Valanar", 631),
+        Boss(37955, 8, "Blood-Queen Lana'thel", 631),
+        Boss(36597, 11, "The Lich King", 631),
+    };
+    for (uint32 difficulty = 0; difficulty < 4; ++difficulty)
+    {
+        std::vector<DungeonBossInfo> const out = BossRosterRegistry::Apply(631, DcDiffKey::Raid(difficulty), base);
+        ASSERT_EQ(out.size(), base.size() + 4) << "difficulty " << difficulty;
+        for (uint32 entry : {36948u, 36939u, 37184u, 37540u, 37215u})
+            EXPECT_EQ(Find(out, entry), nullptr) << "entry " << entry << ", difficulty " << difficulty;
+        for (DungeonBossInfo const& b : out)
+            EXPECT_NE(b.encounterIndex, 2u) << "entry " << b.entry << ", difficulty " << difficulty;
+    }
+}
+
 TEST(BossRosterRegistryTest, UnpatchedMapReturnsBaseUnchanged)
 {
     std::vector<DungeonBossInfo> base = {
