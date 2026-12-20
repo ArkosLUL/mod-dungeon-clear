@@ -2101,6 +2101,62 @@ TEST(DcTestDungeonRegistryTest, ObsidianSanctumScenarioRows)
         }
 }
 
+TEST(DcTestDungeonRegistryTest, EyeOfEternityIsAWrathRaidRow)
+{
+    Row const* eoe = Find("eoe");
+    ASSERT_NE(eoe, nullptr);
+    EXPECT_EQ(eoe->mapId, 616u);
+    EXPECT_EQ(eoe->recommendedLevel, 80u);
+    EXPECT_EQ(eoe->heroicLevel, 0u);
+    EXPECT_STREQ(eoe->wing, "");
+    EXPECT_NEAR(eoe->x, 728.06f, 0.01f);
+    EXPECT_NEAR(eoe->y, 1329.03f, 0.01f);
+    EXPECT_NEAR(eoe->z, 275.0f, 0.01f);
+    EXPECT_FALSE(DcTestDungeonRegistry::IsScenario(*eoe));
+    EXPECT_EQ(Find("616"), eoe);
+}
+
+TEST(DcTestDungeonRegistryTest, MalygosScenarioRow)
+{
+    namespace R = DcTestDungeonRegistry;
+    Row const* malygos = Find("eoe-malygos");
+    ASSERT_NE(malygos, nullptr);
+    EXPECT_STREQ(malygos->scenarioOf, "eoe");
+    EXPECT_EQ(malygos->mapId, 616u);
+    EXPECT_EQ(malygos->focusEntries, (std::vector<std::uint32_t>{28859}));
+    EXPECT_EQ(R::DescribePredicate(malygos->success), "bossState(0)==3");
+    EXPECT_TRUE(R::SuccessIsKill(malygos->success));
+    EXPECT_TRUE(malygos->preDone.empty());
+    EXPECT_TRUE(malygos->preDespawn.empty());
+    EXPECT_EQ(malygos->overallTimeoutS, R::kRaidScenarioOverallTimeoutS);
+    EXPECT_EQ(malygos->clearRoomBeforeBoss, R::RoomClear::Off);
+
+    ASSERT_TRUE(malygos->start.IsObject());
+    EXPECT_STREQ(R::StartStepName(malygos->start), "object");
+    EXPECT_EQ(malygos->start.objectEntries, (std::vector<std::uint32_t>{193958, 193960}));
+    EXPECT_TRUE(malygos->useObjects.empty());
+
+    Row const* eoe = Find("eoe");
+    EXPECT_NEAR(malygos->x, eoe->x, 0.01f);
+    EXPECT_NEAR(malygos->y, eoe->y, 0.01f);
+    EXPECT_NEAR(malygos->z, eoe->z, 0.01f);
+
+    std::vector<std::uint32_t> const roster = {28859};
+    EXPECT_EQ(ValidateScenario(*malygos, All(), &roster), "");
+    std::vector<std::uint32_t> const withoutHim = {31253};
+    EXPECT_NE(ValidateScenario(*malygos, All(), &withoutHim), "");
+
+    for (std::uint32_t size : {25u, 10u})
+    {
+        DcRosterPick::Comp const* c = DcRosterPick::CompFor(malygos->comps, size);
+        ASSERT_NE(c, nullptr) << size;
+        EXPECT_EQ(c->tanks, 2u);
+        EXPECT_EQ(c->healers, size == 25 ? 5u : 3u);
+        EXPECT_TRUE(c->needs.empty());
+        EXPECT_EQ(DcRosterPick::ValidateComp(*c, size), "");
+    }
+}
+
 TEST(DcTestDungeonRegistryTest, IcecrownCitadelIsAWrathRaidRow)
 {
     Row const* icc = Find("icc");

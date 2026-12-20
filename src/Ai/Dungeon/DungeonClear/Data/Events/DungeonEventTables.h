@@ -5974,6 +5974,19 @@ namespace DcObsidianSanctum
     constexpr uint32 NPC_ONYX_FLIGHT_CAPTAIN   = 30682;
 }
 
+namespace DcEyeOfEternity
+{
+    constexpr uint32 MAP = 616;
+
+    // must match DATA_MALYGOS in the core's eye_of_eternity.h
+    constexpr uint32 BOSS_MALYGOS = 0;
+
+    constexpr uint32 NPC_MALYGOS = 28859;
+
+    constexpr uint32 GO_FOCUSING_IRIS_10 = 193958;
+    constexpr uint32 GO_FOCUSING_IRIS_25 = 193960;
+}
+
 namespace DcIcecrownCitadel
 {
     constexpr uint32 MAP = 631;

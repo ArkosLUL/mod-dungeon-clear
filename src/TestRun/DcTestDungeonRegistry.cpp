@@ -462,10 +462,12 @@ namespace DcTestDungeonRegistry
             // Nightbane lands only after the urn.
             { "kara",            "Karazhan",                      532, -11100.00f, -2003.98f,   49.89f, 0.577f, 70, "" },
             // WotLK raids at 80, areatriggers 5379 (Ulduar), 5503 (Trial of the Crusader), 5243
-            // (Obsidian Sanctum) and 5670 (Icecrown Citadel). `toc` is already Trial of the Champion, hence `totc`.
+            // (Obsidian Sanctum), 5290 (Eye of Eternity) and 5670 (Icecrown Citadel). `toc` is already Trial of
+            // the Champion, hence `totc`.
             { "uld",             "Ulduar",                        603,  -914.04f,  -148.98f,  463.14f, 6.280f, 80, "" },
             { "totc",            "Trial of the Crusader",         649,   563.61f,    80.68f,  395.20f, 1.590f, 80, "" },
             { "os",              "The Obsidian Sanctum",          615,  3228.58f,   385.86f,   65.55f, 1.578f, 80, "" },
+            { "eoe",             "The Eye of Eternity",           616,   728.06f,  1329.03f,  275.00f, 5.515f, 80, "" },
             { "icc",             "Icecrown Citadel",              631,    76.86f,  2211.37f,   30.00f, 3.150f, 80, "" },
 
             // --- SCENARIOS (Karazhan chess plan, T1). A scenario is a slice of
@@ -787,6 +789,13 @@ namespace DcTestDungeonRegistry
                          DcObsidianSanctum::BOSS_SHADRON, {3363.06f, 570.28f, 96.42f, 4.712f}),
             SoloDrakeRow("os-vesperon", "Obsidian Sanctum: Vesperon", DcObsidianSanctum::NPC_VESPERON,
                          DcObsidianSanctum::BOSS_VESPERON, {3145.68f, 565.71f, 89.35f, 4.712f}),
+
+            { "eoe-malygos",     "Eye of Eternity: Malygos",      DcEyeOfEternity::MAP, 728.06f, 1329.03f, 275.0f, 5.515f, 80, "", 0,
+              "eoe", { DcEyeOfEternity::NPC_MALYGOS },
+              BossStateEquals(DcEyeOfEternity::BOSS_MALYGOS, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
+              {}, ObjectStart({ DcEyeOfEternity::GO_FOCUSING_IRIS_10, DcEyeOfEternity::GO_FOCUSING_IRIS_25 }),
+              RoomClear::Off,
+              { Sized(25, 2, 5), Sized(10, 2, 3) } },
 
             IccRow("icc-marrowgar", "Icecrown Citadel: Lord Marrowgar", {-358.0f, 2211.0f, 42.32f, 3.142f},
                    { I::NPC_LORD_MARROWGAR }, I::BOSS_LORD_MARROWGAR, {}, {},

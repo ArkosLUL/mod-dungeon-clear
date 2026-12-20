@@ -36,6 +36,7 @@ TEST(DcTestGearTiersTest, ExpansionOfKnownMaps)
     EXPECT_EQ(ExpansionOf(603), Expansion::Wotlk);    // Ulduar
     EXPECT_EQ(ExpansionOf(649), Expansion::Wotlk);    // Trial of the Crusader
     EXPECT_EQ(ExpansionOf(615), Expansion::Wotlk);
+    EXPECT_EQ(ExpansionOf(616), Expansion::Wotlk);
     EXPECT_EQ(ExpansionOf(631), Expansion::Wotlk);
 }
 
