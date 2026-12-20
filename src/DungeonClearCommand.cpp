@@ -1066,6 +1066,11 @@ public:
             seat.point = at ? *at : OverheadCentre(tank, dungeonToken);
             seat.point.m_positionZ += height;
         }
+        else if (DcTestDungeonRegistry::Row const* row = DcTestDungeonRegistry::Find(dungeonToken))
+        {
+            if (row->mapId == tank->GetMapId())
+                seat.focus = row->focusEntries;
+        }
 
         Map* tankMap = tank->GetMap();
         Difficulty const tankDiff = tank->GetDifficulty(tankMap->IsRaid());

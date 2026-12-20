@@ -10,20 +10,21 @@
  *            the possessed unit, so the camera flies anywhere in the map. The
  *            player's own character keeps running under bot AI (bot-self mode).
  *
- *   Follow — ride a bot: Player::SetViewpoint(target, true), the same call
- *            SPELL_AURA_BIND_SIGHT (Mind Vision) uses. The camera sits on the
- *            watched unit and tracks it as the SERVER moves it, with the
- *            client's normal orbit/zoom still live. The body is rooted for the
+ *   Follow — ride a bot: Player::SetViewpoint(proxy, true), the same call
+ *            SPELL_AURA_BIND_SIGHT (Mind Vision) uses, on an invisible
+ *            WORLD_TRIGGER the SERVER keeps gliding on the bot's head and turns
+ *            toward the run's nearest focus boss (else the bot's own facing),
+ *            since the client points the camera along whatever it rides. The
+ *            client's normal orbit/zoom stays live. The body is rooted for the
  *            duration so blind movement keys can't walk it off.
  *
  * Why the modes use different mechanisms — the load-bearing lesson from the
  * abandoned feat/cinematic-camera branch. A possessed unit is CLIENT-
  * authoritative: the client owns its movement, so a server-driven "camera that
  * follows the party" fights the client for control and loses. Farsight inverts
- * that — the watched unit is an ordinary server-moved unit the client merely
- * renders, so its motion is interpolated exactly as smoothly as any other mob's
- * and we synthesise no motion of our own. Free-fly needs client control (you
- * steer it); Follow must NOT have it. Do not "unify" them.
+ * that — the proxy is an ordinary server-moved unit the client merely renders,
+ * so its glides are interpolated as smoothly as any other mob's. Free-fly needs
+ * client control (you steer it); Follow must NOT have it. Do not "unify" them.
  *
  * Neither mode opens at the BODY. Follow rides a bot by construction; Free
  * summons its dummy at that same bot and hands the client across the gap under
@@ -68,6 +69,7 @@ namespace DcSpectator
         std::string seat;
         bool overhead = false;
         Position point;
+        std::vector<uint32> focus;
     };
 
     bool IsSeatRole(std::string const& seat);
@@ -83,7 +85,7 @@ namespace DcSpectator
     // True while `player` is in Follow mode specifically.
     bool IsFollowing(Player* player);
 
-    // The unit the Follow camera currently rides, or an empty guid when the
+    // The bot the Follow camera currently follows, or an empty guid when the
     // player isn't following. For status readouts.
     ObjectGuid WatchedGuid(Player* player);
 
@@ -120,7 +122,8 @@ namespace DcSpectator
     // bot is resolved automatically (see ResolveWatchTarget). Switching from an
     // active Free camera is handled internally — no need to Stop first.
     bool StartFollow(Player* player, Player* target = nullptr,
-                     std::string* whyNot = nullptr, std::string const& seat = "");
+                     std::string* whyNot = nullptr, std::string const& seat = "",
+                     std::vector<uint32> const& focus = {});
 
     // Stop if already following, StartFollow otherwise.
     bool ToggleFollow(Player* player, Player* target = nullptr,
@@ -180,23 +183,19 @@ namespace DcSpectator
     // blind from every exit path (teleport, death, logout, toggle).
     void Stop(Player* player);
 
-    // MANDATORY crash guard, called for EVERY logging-out player (bots
-    // included), not just spectators. A Follow camera is an aura-less farsight,
-    // and nothing in the core resets a viewer's m_seer when the watched unit is
-    // destroyed: Player::SetViewpoint is only ever undone by the bind-sight
-    // AURA's own removal (SpellAuraEffects HandleBindSight), and ~Unit merely
-    // unlinks the shared-vision lists. So a watched bot logging out — which is
-    // exactly how a test run ends — would leave every viewer's m_seer dangling
-    // at freed memory, read by GetSightPosition() on the next visibility
-    // update. This is the same shape as the aura-less-possession death crash
-    // (see the spectator death guard in DungeonClearModule.cpp): the core's
-    // cleanup assumes an aura we don't have, so we do it ourselves, here, while
-    // the unit is still alive. Cheap no-op while nobody is spectating.
+    // Called for EVERY logging-out player (bots included), not just
+    // spectators: a Follow camera whose bot logs out — which is exactly how a
+    // test run ends — moves to another live bot, else stops. Nothing in the
+    // core resets a viewer's m_seer when the unit it rides is destroyed
+    // (Player::SetViewpoint is only ever undone by the bind-sight AURA's own
+    // removal, and ~Unit merely unlinks the shared-vision lists), so Tick
+    // checks the proxy every tick. Cheap no-op while nobody is spectating.
     void NotifyWatchedLoggingOut(Player* watched);
 
-    // Slow per-player tick (PLAYERHOOK_ON_AFTER_UPDATE, the player's own map
-    // thread). Starts a pending arrival request, and re-resolves the watched
-    // unit for a live Follow camera. Cheap no-op while nobody is spectating.
+    // Per-player tick (PLAYERHOOK_ON_AFTER_UPDATE, the player's own map
+    // thread). Starts a pending arrival request; for a live Follow camera,
+    // steers its proxy every 100 ms and re-resolves the watched bot on a slow
+    // interval. Cheap no-op while nobody is spectating.
     void Tick(Player* player, uint32 diff);
 
     // Scoped "AI mover window". While spectating in FREE mode, the session's

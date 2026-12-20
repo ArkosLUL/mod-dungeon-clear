@@ -17,8 +17,8 @@
  * PLAYER_FARSIGHT via AddGuidValue, which REFUSES to overwrite a non-empty
  * field. Possession also parks the dummy there (SetClientControl ->
  * SetViewpoint). So the two modes can never be applied on top of one another —
- * every entry point tears the other down first, and ClearViewpoint below
- * force-clears the field when the watched unit has vanished, because
+ * every entry point tears the other down first, and DetachProxy below
+ * force-clears the field when the proxy has vanished, because
  * SetViewpoint(obj, false) needs a live object to hand back.
  */
 
@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -35,6 +36,8 @@
 #include "Creature.h"
 #include "Group.h"
 #include "Map.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "PlayerbotAI.h"
@@ -58,12 +61,17 @@ namespace
     {
         Mode mode = Mode::Free;
         ObjectGuid dummy;               // Free: the possessed camera TempSummon
-        ObjectGuid watched;             // Follow: the unit the camera rides
+        ObjectGuid watched;             // Follow: the bot the camera rides
         bool gmModeApplied = false;     // we turned GM mode on; undo it on Stop
         uint32 retargetAccumMs = 0;
         std::string seat;
         ObjectGuid preferred;
         uint32 lostMs = 0;
+        ObjectGuid proxy;
+        std::vector<uint32> focus;
+        ObjectGuid boss;
+        uint32 steerAccumMs = 0;
+        uint32 focusAccumMs = 0;
     };
 
     // A Follow camera armed before its viewer finished zoning in. Started by
@@ -98,6 +106,17 @@ namespace
 
     constexpr uint32 SEAT_RETARGET_INTERVAL_MS = 500;
     constexpr uint32 SEAT_DEATH_HOLD_MS = 3000;
+
+    constexpr uint32 STEER_INTERVAL_MS = 100;
+    // keep above 1 or the camera halts between steps
+    constexpr float STEER_GLIDE_STEPS = 1.5f;
+    constexpr float STEER_JUMP_DIST = 40.0f;
+    constexpr float STEER_MIN_MOVE = 0.05f;
+    constexpr float STEER_MIN_TURN = 0.01f;
+    constexpr float STEER_TURN_RATE = float(M_PI) / 2.0f;
+    constexpr uint32 FOCUS_INTERVAL_MS = 1000;
+    constexpr float FOCUS_RANGE = 250.0f;
+    constexpr float FOCUS_MIN_DIST = 1.0f;
 
     // player guid -> camera state. Never store the dummy or the watched unit as
     // a raw pointer — resolve via ObjectAccessor at each use so a despawn race
@@ -162,23 +181,115 @@ namespace
         return true;
     }
 
-    // Drop the player's farsight, live object or not. SetViewpoint(obj, false)
-    // is the correct path (it also unregisters us from the target's vision
-    // list), but it needs the object — when the watched bot has logged out or
-    // changed map we still have to clear PLAYER_FARSIGHT ourselves, or the
-    // field stays latched and the next AddGuidValue refuses.
-    void ClearViewpoint(Player* player, ObjectGuid watched)
+    TempSummon* SummonCamera(Player* player, Position const& at)
     {
-        if (watched.IsEmpty())
+        // Core-defined invisible utility template — no creature_template SQL
+        // row needed, runtime hardening below covers the rest.
+        TempSummon* dummy = player->SummonCreature(WORLD_TRIGGER, at, TEMPSUMMON_MANUAL_DESPAWN);
+        if (!dummy)
+            return nullptr;
+
+        dummy->SetFaction(FACTION_FRIENDLY);
+        dummy->SetImmuneToAll(true);
+        dummy->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+        dummy->SetReactState(REACT_PASSIVE);
+
+        // Two separate things hide the camera, because the pilot defeats the
+        // first one.
+        //
+        // The MODEL, for everyone else: pin the invisible one instead of
+        // trusting the template's roll. WORLD_TRIGGER (12999) ships TWO models —
+        // 17519 and 11686 — and which one a summon gets runs through
+        // ObjectMgr::ChooseDisplayId -> GetFirstInvisibleModel, which returns
+        // the first model whose DBC-derived modelInfo->is_trigger is set and
+        // otherwise falls back to DefaultInvisibleModel. That detection reads
+        // CreatureModelData out of the client DBCs against a hardcoded 14-entry
+        // table, so on data where neither model resolves as a trigger the camera
+        // can end up wearing a model that RENDERS.
+        //
+        // The SCALE, for the GM: pinning the display id does nothing for the one
+        // person guaranteed to be looking. WORLD_TRIGGER carries
+        // CREATURE_FLAG_EXTRA_TRIGGER, and Unit::BuildValuesUpdate ("Use
+        // modelid_a if not gm, _h if gm for CREATURE_FLAG_EXTRA_TRIGGER
+        // creatures", Unit.cpp) OVERWRITES UNIT_FIELD_DISPLAYID on the wire with
+        // cinfo->GetFirstVisibleModel() for any GM-account viewer in GM mode —
+        // deliberately, so GMs can see triggers. Whatever we write to the field
+        // never reaches them, which is why the camera has been visible to its
+        // own pilot. OBJECT_FIELD_SCALE_X gets no such per-viewer rewrite, so
+        // shrink the dummy instead: the GM's forced-visible model still arrives,
+        // at 1% size. Never use Unit::SetVisible(false) for this: that sets
+        // server-side GM visibility, i.e. hides it from players and shows it to
+        // GMs, which is precisely backwards.
+        dummy->SetDisplayId(CreatureModel::DefaultInvisibleModel.CreatureDisplayID, CAMERA_SCALE);
+        return dummy;
+    }
+
+    Position ProxySpot(Player* bot, float facing)
+    {
+        return Position(bot->GetPositionX(), bot->GetPositionY(), bot->GetPositionZ() + CAMERA_SEAT_LIFT_Z, facing);
+    }
+
+    float FacingFrom(Player* bot, Creature* boss, float hold)
+    {
+        if (!boss)
+            return bot->GetOrientation();
+        if (bot->GetExactDist2d(boss) < FOCUS_MIN_DIST)
+            return hold;
+        return bot->GetAngle(boss);
+    }
+
+    Creature* ResolveFocus(Player* bot, std::vector<uint32> const& focus, ObjectGuid currentGuid)
+    {
+        Creature* nearest = nullptr;
+        for (uint32 entry : focus)
+            if (Creature* boss = bot->FindNearestCreature(entry, FOCUS_RANGE))
+                if (!nearest || bot->GetExactDist2dSq(boss) < bot->GetExactDist2dSq(nearest))
+                    nearest = boss;
+
+        Creature* current = currentGuid.IsEmpty() ? nullptr : ObjectAccessor::GetCreature(*bot, currentGuid);
+        if (!current || !current->IsAlive() || bot->GetExactDist2d(current) > FOCUS_RANGE)
+            return nearest;
+        if (nearest && bot->GetExactDist2d(nearest) * 2.0f < bot->GetExactDist2d(current))
+            return nearest;
+        return current;
+    }
+
+    void Ride(Creature* proxy, Player* bot)
+    {
+        // RaidObs reads the creator as the followed bot for the trace's camera note
+        proxy->SetCreatorGUID(bot->GetGUID());
+    }
+
+    Creature* AttachProxy(Player* viewer, Player* bot, float facing)
+    {
+        TempSummon* proxy = SummonCamera(viewer, ProxySpot(bot, facing));
+        if (!proxy)
+            return nullptr;
+
+        proxy->SetDisableGravity(true);
+        Ride(proxy, bot);
+        viewer->SetViewpoint(proxy, true);
+        return proxy;
+    }
+
+    // Drop the player's farsight and its proxy, live object or not.
+    // SetViewpoint(obj, false) is the correct path (it also unregisters us from
+    // the proxy's vision list), but it needs the object — when the proxy is gone
+    // we still have to clear PLAYER_FARSIGHT ourselves, or the field stays
+    // latched and the next AddGuidValue refuses.
+    void DetachProxy(Player* player, ObjectGuid proxyGuid)
+    {
+        if (proxyGuid.IsEmpty())
             return;
 
-        if (Player* target = ObjectAccessor::FindConnectedPlayer(watched))
-            player->SetViewpoint(target, false);
-        else
+        if (Creature* proxy = ObjectAccessor::GetCreature(*player, proxyGuid))
         {
-            player->SetSeer(player);
-            player->SetGuidValue(PLAYER_FARSIGHT, ObjectGuid::Empty);
+            player->SetViewpoint(proxy, false);
+            proxy->DespawnOrUnsummon();
+            return;
         }
+        player->SetSeer(player);
+        player->SetGuidValue(PLAYER_FARSIGHT, ObjectGuid::Empty);
     }
 
     // Is this bot still worth watching from `viewer`'s seat?
@@ -230,11 +341,37 @@ namespace
         return DcSpectator::FindWatchableByName(viewer, seat) == bot;
     }
 
-    void Reseat(Player* viewer, ObjectGuid from, Player* to, std::string const& announce)
+    void Reseat(Player* viewer, Player* to, std::string const& announce)
     {
-        ClearViewpoint(viewer, from);
         MatchPhase(viewer, to);
-        viewer->SetViewpoint(to, true);
+
+        ObjectGuid proxyGuid;
+        std::vector<uint32> focus;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            auto it = g_spectators.find(viewer->GetGUID());
+            if (it == g_spectators.end())
+                return;
+            proxyGuid = it->second.proxy;
+            focus = it->second.focus;
+        }
+
+        Creature* boss = ResolveFocus(to, focus, ObjectGuid::Empty);
+        float const facing = FacingFrom(to, boss, to->GetOrientation());
+        Creature* proxy = proxyGuid.IsEmpty() ? nullptr : ObjectAccessor::GetCreature(*viewer, proxyGuid);
+        if (proxy)
+        {
+            if (proxy->GetPhaseMask() != viewer->GetPhaseMask())
+                proxy->SetPhaseMask(viewer->GetPhaseMask(), true);
+            Ride(proxy, to);
+            Position const spot = ProxySpot(to, facing);
+            proxy->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(), facing);
+        }
+        else
+        {
+            DetachProxy(viewer, proxyGuid);
+            proxy = AttachProxy(viewer, to, facing);
+        }
         viewer->UpdateVisibilityForPlayer();
 
         {
@@ -244,11 +381,125 @@ namespace
             {
                 it->second.watched = to->GetGUID();
                 it->second.lostMs = 0;
+                it->second.proxy = proxy ? proxy->GetGUID() : ObjectGuid::Empty;
+                it->second.boss = boss ? boss->GetGUID() : ObjectGuid::Empty;
+                it->second.steerAccumMs = 0;
+                it->second.focusAccumMs = 0;
             }
         }
 
         SendCameraEvent(viewer, "follow\t" + to->GetName());
         Announce(viewer, announce + to->GetName() + ".");
+    }
+
+    void Steer(Player* viewer, uint32 diff)
+    {
+        ObjectGuid proxyGuid;
+        ObjectGuid watchedGuid;
+        ObjectGuid bossGuid;
+        std::vector<uint32> focus;
+        uint32 elapsed = 0;
+        bool refocus = false;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            auto it = g_spectators.find(viewer->GetGUID());
+            if (it == g_spectators.end() || it->second.mode != Mode::Follow)
+                return;
+
+            SpectatorState& live = it->second;
+            proxyGuid = live.proxy;
+            watchedGuid = live.watched;
+            bossGuid = live.boss;
+            focus = live.focus;
+            live.steerAccumMs += diff;
+            if (live.steerAccumMs >= STEER_INTERVAL_MS)
+            {
+                elapsed = live.steerAccumMs;
+                live.steerAccumMs = 0;
+                live.focusAccumMs += elapsed;
+                refocus = live.focusAccumMs >= FOCUS_INTERVAL_MS;
+                if (refocus)
+                    live.focusAccumMs = 0;
+            }
+        }
+
+        Player* bot = ObjectAccessor::FindConnectedPlayer(watchedGuid);
+        if (bot && (!bot->IsInWorld() || bot->GetMap() != viewer->GetMap()))
+            bot = nullptr;
+
+        // check every tick, the core leaves the viewer's m_seer dangling once the proxy is removed
+        Creature* proxy = proxyGuid.IsEmpty() ? nullptr : ObjectAccessor::GetCreature(*viewer, proxyGuid);
+        if (!proxy || !proxy->IsInWorld())
+        {
+            DetachProxy(viewer, proxyGuid);
+            proxy = bot ? AttachProxy(viewer, bot, bot->GetOrientation()) : nullptr;
+            std::lock_guard<std::mutex> lock(g_mutex);
+            auto it = g_spectators.find(viewer->GetGUID());
+            if (it != g_spectators.end())
+                it->second.proxy = proxy ? proxy->GetGUID() : ObjectGuid::Empty;
+            return;
+        }
+
+        if (!bot || !elapsed)
+            return;
+
+        if (proxy->GetPhaseMask() != viewer->GetPhaseMask())
+            proxy->SetPhaseMask(viewer->GetPhaseMask(), true);
+
+        Creature* boss = bossGuid.IsEmpty() ? nullptr : ObjectAccessor::GetCreature(*bot, bossGuid);
+        if (refocus || (!bossGuid.IsEmpty() && (!boss || !boss->IsAlive())))
+        {
+            boss = ResolveFocus(bot, focus, bossGuid);
+            ObjectGuid const found = boss ? boss->GetGUID() : ObjectGuid::Empty;
+            if (found != bossGuid)
+            {
+                std::lock_guard<std::mutex> lock(g_mutex);
+                auto it = g_spectators.find(viewer->GetGUID());
+                if (it != g_spectators.end())
+                    it->second.boss = found;
+            }
+        }
+
+        float const current = proxy->GetOrientation();
+        float turn = Position::NormalizeOrientation(FacingFrom(bot, boss, current) - current);
+        if (turn > float(M_PI))
+            turn -= 2.0f * float(M_PI);
+        float const maxTurn = STEER_TURN_RATE * elapsed / 1000.0f;
+        turn = std::clamp(turn, -maxTurn, maxTurn);
+        float const facing = Position::NormalizeOrientation(current + turn);
+
+        Position const spot = ProxySpot(bot, facing);
+        float const dist = proxy->GetExactDist(spot);
+        if (dist > STEER_JUMP_DIST)
+        {
+            proxy->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(), facing);
+            return;
+        }
+
+        if (std::fabs(turn) >= STEER_MIN_TURN)
+        {
+            // a new spline starts from the running one's facing, so stop it here first
+            if (!proxy->movespline->Finalized())
+            {
+                Movement::Location const here = proxy->movespline->ComputePosition();
+                proxy->DisableSpline();
+                proxy->UpdatePosition(here.x, here.y, here.z, facing);
+            }
+            else
+                proxy->SetOrientation(facing);
+
+            // turn first in its own packet, the glide keeps whatever facing it starts with
+            proxy->SetFacingTo(facing);
+        }
+        if (dist < STEER_MIN_MOVE)
+            return;
+
+        Movement::MoveSplineInit init(proxy);
+        init.MoveTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ());
+        init.SetOrientationFixed(true);
+        init.SetFacing(facing);
+        init.SetVelocity(std::max(dist * 1000.0f / (STEER_GLIDE_STEPS * elapsed), 0.1f));
+        init.Launch();
     }
 }
 
@@ -445,7 +696,7 @@ namespace DcSpectator
         }
 
         Player* bot = seat.seat.empty() ? tank : ResolveSeat(viewer, seat.seat);
-        return StartFollow(viewer, bot ? bot : tank, whyNot, seat.seat);
+        return StartFollow(viewer, bot ? bot : tank, whyNot, seat.seat, seat.focus);
     }
 
     bool SeatFollow(Player* viewer, Player* target, std::string* whyNot)
@@ -472,7 +723,7 @@ namespace DcSpectator
         // made by `.dc test watch` and drop the flag that records it, so
         // changing seats mid-run would silently un-hide the watcher and lose the
         // restore — quite apart from unrooting/rerooting and announcing twice.
-        Reseat(viewer, current, target, "Now watching ");
+        Reseat(viewer, target, "Now watching ");
 
         {
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -605,45 +856,9 @@ namespace DcSpectator
         // keep before the summon: it takes our phase, and a follow cam may have left us in a bot's phase only
         MatchPhase(player, nullptr);
 
-        // Core-defined invisible utility template — no creature_template SQL
-        // row needed, runtime hardening below covers the rest.
-        TempSummon* dummy = player->SummonCreature(WORLD_TRIGGER,
-            spawn, TEMPSUMMON_MANUAL_DESPAWN);
+        TempSummon* dummy = SummonCamera(player, spawn);
         if (!dummy)
             return Refuse(whyNot, "Failed to summon the camera.");
-
-        dummy->SetFaction(FACTION_FRIENDLY);
-        dummy->SetImmuneToAll(true);
-        dummy->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-        dummy->SetReactState(REACT_PASSIVE);
-
-        // Two separate things hide the camera, because the pilot defeats the
-        // first one.
-        //
-        // The MODEL, for everyone else: pin the invisible one instead of
-        // trusting the template's roll. WORLD_TRIGGER (12999) ships TWO models —
-        // 17519 and 11686 — and which one a summon gets runs through
-        // ObjectMgr::ChooseDisplayId -> GetFirstInvisibleModel, which returns
-        // the first model whose DBC-derived modelInfo->is_trigger is set and
-        // otherwise falls back to DefaultInvisibleModel. That detection reads
-        // CreatureModelData out of the client DBCs against a hardcoded 14-entry
-        // table, so on data where neither model resolves as a trigger the camera
-        // can end up wearing a model that RENDERS.
-        //
-        // The SCALE, for the GM: pinning the display id does nothing for the one
-        // person guaranteed to be looking. WORLD_TRIGGER carries
-        // CREATURE_FLAG_EXTRA_TRIGGER, and Unit::BuildValuesUpdate ("Use
-        // modelid_a if not gm, _h if gm for CREATURE_FLAG_EXTRA_TRIGGER
-        // creatures", Unit.cpp) OVERWRITES UNIT_FIELD_DISPLAYID on the wire with
-        // cinfo->GetFirstVisibleModel() for any GM-account viewer in GM mode —
-        // deliberately, so GMs can see triggers. Whatever we write to the field
-        // never reaches them, which is why the camera has been visible to its
-        // own pilot. OBJECT_FIELD_SCALE_X gets no such per-viewer rewrite, so
-        // shrink the dummy instead: the GM's forced-visible model still arrives,
-        // at 1% size. Never use Unit::SetVisible(false) for this: that sets
-        // server-side GM visibility, i.e. hides it from players and shows it to
-        // GMs, which is precisely backwards.
-        dummy->SetDisplayId(CreatureModel::DefaultInvisibleModel.CreatureDisplayID, CAMERA_SCALE);
 
         // Get the camera onto the client BEFORE handing it control, because the
         // seat is far outside the parked body's sight range and a client can
@@ -660,7 +875,7 @@ namespace DcSpectator
         // Once possessed, Unit::IsAlwaysVisibleFor keeps a charmed unit visible
         // to its charmer at any distance, so nothing has to be re-pushed.
         if (fromFollow)
-            ClearViewpoint(player, prior.watched);
+            DetachProxy(player, prior.proxy);
         WorldObject* pushFrom = at ? static_cast<WorldObject*>(dummy) : seat;
         if (pushFrom)
         {
@@ -708,6 +923,9 @@ namespace DcSpectator
             state.mode = Mode::Free;
             state.dummy = dummy->GetGUID();
             state.watched = ObjectGuid::Empty;
+            state.proxy = ObjectGuid::Empty;
+            state.focus.clear();
+            state.boss = ObjectGuid::Empty;
             state.retargetAccumMs = 0;
 
             auto pending = g_pending.find(player->GetGUID());
@@ -730,7 +948,8 @@ namespace DcSpectator
         return true;
     }
 
-    bool StartFollow(Player* player, Player* target, std::string* whyNot, std::string const& seat)
+    bool StartFollow(Player* player, Player* target, std::string* whyNot, std::string const& seat,
+                     std::vector<uint32> const& focus)
     {
         if (!player)
             return Refuse(whyNot, "No player.");
@@ -763,11 +982,15 @@ namespace DcSpectator
         if (!IsWatchable(player, target))
             return Refuse(whyNot, "That target can't be followed from here.");
 
-        // Farsight: the camera rides the target and the client renders its
-        // ordinary server-driven movement. No client control is granted, which
-        // is exactly what makes this smooth where possession is not.
+        // Farsight: the camera rides a proxy the server keeps on the target and
+        // the client renders its ordinary server-driven movement. No client
+        // control is granted, which is exactly what makes this smooth where
+        // possession is not.
         MatchPhase(player, target);
-        player->SetViewpoint(target, true);
+        Creature* boss = ResolveFocus(target, focus, ObjectGuid::Empty);
+        Creature* proxy = AttachProxy(player, target, FacingFrom(target, boss, target->GetOrientation()));
+        if (!proxy)
+            return Refuse(whyNot, "Failed to summon the camera.");
 
         // The body keeps its own movement input while farsighted (Mind Vision
         // behaves the same way), so root it — otherwise a blind WASD tap walks
@@ -781,6 +1004,11 @@ namespace DcSpectator
             SpectatorState& state = g_spectators[player->GetGUID()];
             state.mode = Mode::Follow;
             state.watched = target->GetGUID();
+            state.proxy = proxy->GetGUID();
+            state.focus = focus;
+            state.boss = boss ? boss->GetGUID() : ObjectGuid::Empty;
+            state.steerAccumMs = 0;
+            state.focusAccumMs = 0;
             state.retargetAccumMs = 0;
             state.seat = seat;
             state.preferred = SeatFits(player, target, seat) ? target->GetGUID() : ObjectGuid::Empty;
@@ -825,7 +1053,7 @@ namespace DcSpectator
 
         if (state.mode == Mode::Follow)
         {
-            ClearViewpoint(player, state.watched);
+            DetachProxy(player, state.proxy);
             player->SetControlled(false, UNIT_STATE_ROOT);
             player->UpdateVisibilityForPlayer();
         }
@@ -886,7 +1114,7 @@ namespace DcSpectator
             // watcher doesn't get kicked out of the run just because one member
             // logged out. Otherwise end the camera cleanly.
             if (Player* next = ResolveSeat(viewer, seat, watched))
-                Reseat(viewer, watchedGuid, next, "Camera handed off to ");
+                Reseat(viewer, next, "Camera handed off to ");
             else
                 Stop(viewer);
         }
@@ -990,6 +1218,8 @@ namespace DcSpectator
         if (!LookupState(player, state) || state.mode != Mode::Follow)
             return;
 
+        Steer(player, diff);
+
         uint32 const interval = state.seat.empty() ? RETARGET_INTERVAL_MS : SEAT_RETARGET_INTERVAL_MS;
         uint32 elapsed = 0;
         {
@@ -1013,7 +1243,7 @@ namespace DcSpectator
             Player* preferred = ObjectAccessor::FindConnectedPlayer(state.preferred);
             if (state.preferred != state.watched && IsWatchable(player, preferred))
             {
-                Reseat(player, state.watched, preferred, "Camera back on ");
+                Reseat(player, preferred, "Camera back on ");
                 return;
             }
 
@@ -1049,7 +1279,7 @@ namespace DcSpectator
             if (!next || next->GetGUID() == state.watched)
                 return;
 
-            Reseat(player, state.watched, next, "Camera handed off to ");
+            Reseat(player, next, "Camera handed off to ");
             if (state.preferred.IsEmpty())
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
@@ -1070,7 +1300,7 @@ namespace DcSpectator
         if (!next || next->GetGUID() == state.watched)
             return;
 
-        Reseat(player, state.watched, next, "Camera handed off to ");
+        Reseat(player, next, "Camera handed off to ");
     }
 
     void BeginBotAiMoverWindow(Player* player)
