@@ -1284,6 +1284,9 @@ TEST(DcTestDungeonRegistryTest, TeleportEngageAndAttackableStartsAreValidated)
     bad = r;
     bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
     EXPECT_NE(ValidateScenario(bad, rows), "");  // only a kill row runs its start
+    Row tankApart = r;
+    tankApart.start.tankPoint = R::StartPoint{-10880.0f, -1700.0f, 90.5f, 0.0f};
+    EXPECT_EQ(ValidateScenario(tankApart, rows), "");
 
     // an aggro start may engage other creatures and wait for an attackable focus
     Row aggro = BossRow();
@@ -1297,6 +1300,9 @@ TEST(DcTestDungeonRegistryTest, TeleportEngageAndAttackableStartsAreValidated)
     EXPECT_NE(ValidateScenario(bad, rows), "");
     bad = aggro;
     bad.start.point = R::StartPoint{1.0f, 2.0f, 3.0f, 0.0f};
+    EXPECT_NE(ValidateScenario(bad, rows), "");
+    bad = aggro;
+    bad.start.tankPoint = R::StartPoint{1.0f, 2.0f, 3.0f, 0.0f};
     EXPECT_NE(ValidateScenario(bad, rows), "");
     bad = aggro;
     bad.success = DcTestDungeonRegistry::InstanceDataEquals(8, 3);
@@ -2339,10 +2345,15 @@ TEST(DcTestDungeonRegistryTest, IcecrownCitadelSaurfangAndSindragosaScenarioRows
     EXPECT_FALSE(inLair(sindragosa->x, sindragosa->y, sindragosa->z));
     EXPECT_TRUE(inBoundary(sindragosa->x, sindragosa->y));
     EXPECT_GT(offLanding(sindragosa->x, sindragosa->y, sindragosa->z), 30.0f);
-    R::StartPoint const& lair = sindragosa->start.point;
+    R::StartPoint const& balcony = sindragosa->start.point;
+    EXPECT_FALSE(inLair(balcony.x, balcony.y, balcony.z));
+    EXPECT_TRUE(inBoundary(balcony.x, balcony.y));
+    EXPECT_GT(balcony.x, 4434.0f);
+    EXPECT_GT(offLanding(balcony.x, balcony.y, balcony.z), 23.0f);
+    R::StartPoint const& lair = sindragosa->start.tankPoint;
     EXPECT_TRUE(inLair(lair.x, lair.y, lair.z));
     EXPECT_TRUE(inBoundary(lair.x, lair.y));
-    EXPECT_GT(offLanding(lair.x, lair.y, lair.z), 30.0f);
+    EXPECT_GT(offLanding(lair.x, lair.y, lair.z), 23.0f);
     ASSERT_TRUE(sindragosa->enterAt.IsSet());
     EXPECT_GT(offLanding(sindragosa->enterAt.x, sindragosa->enterAt.y, sindragosa->enterAt.z), 260.0f);
 }

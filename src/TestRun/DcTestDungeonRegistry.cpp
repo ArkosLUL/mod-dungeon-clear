@@ -302,8 +302,9 @@ namespace DcTestDungeonRegistry
         Row IccSindragosaRow()
         {
             namespace I = DcIcecrownCitadel;
+            StartStep start = TeleportStart(4449.19f, 2484.57f, 203.38f, 3.142f);
             // inside lair trigger 5604 and over 23 yd from her, so the trigger's landing starts the pull, not her sight
-            StartStep start = TeleportStart(4384.19f, 2484.57f, 203.38f, 0.0f);
+            start.tankPoint = StartPoint{4424.50f, 2461.00f, 203.38f, 1.792f};
             start.attackableFocus = true;
             // keep out of 5604, anyone standing in it makes her take off and land, and the landing pulls the raid
             StartPoint const drop{4459.19f, 2484.57f, 203.38f, 3.142f};
@@ -1146,6 +1147,9 @@ namespace DcTestDungeonRegistry
         }
         else if (!row.start.objectEntries.empty())
             return "only an object start names objects to use";
+
+        if (row.start.tankPoint.IsSet() && !row.start.IsTeleport())
+            return "only a teleport start sends the tank to a point of its own";
 
         if (row.start.IsGossip())
         {

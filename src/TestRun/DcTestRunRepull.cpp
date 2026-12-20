@@ -874,7 +874,7 @@ Creature* DcTestRunJob::EngageFocus(Player* tank, std::string* why)
     return nullptr;
 }
 
-bool DcTestRunJob::RunTeleportStart(std::string* why)
+bool DcTestRunJob::RunTeleportStart(Player* tank, std::string* why)
 {
     // all or nobody: a member left behind would stand outside the encounter's range
     for (Slot const& slot : _slots)
@@ -886,12 +886,26 @@ bool DcTestRunJob::RunTeleportStart(std::string* why)
             return false;
         }
     }
+    DcTestDungeonRegistry::StartPoint const& tp = _start.tankPoint;
+    if (tp.IsSet() && !tank)
+    {
+        *why = "no tank to send to the start's tank point";
+        return false;
+    }
     DcTestDungeonRegistry::StartPoint const& p = _start.point;
     for (Slot const& slot : _slots)
         if (Player* bot = ObjectAccessor::FindPlayer(slot.guid))
-            bot->TeleportTo(_mapId, p.x, p.y, p.z, p.o);
+        {
+            if (tp.IsSet() && bot == tank)
+                bot->TeleportTo(_mapId, tp.x, tp.y, tp.z, tp.o);
+            else
+                bot->TeleportTo(_mapId, p.x, p.y, p.z, p.o);
+        }
     LOG_INFO("playerbots.dungeonclear", "TESTRUN {} start: {} member(s) sent to ({:.1f}, {:.1f}, {:.1f})",
              _record.runId, _slots.size(), p.x, p.y, p.z);
+    if (tp.IsSet())
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} start: tank {} sent to ({:.1f}, {:.1f}, {:.1f})",
+                 _record.runId, tank->GetName(), tp.x, tp.y, tp.z);
     return true;
 }
 
@@ -1568,7 +1582,7 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
             // encounter strategies under test, so an aggro start sets the boss on the tank instead
             std::string why;
             bool const started = _start.IsGossip()     ? RunGossipStart(tank, &why)
-                                 : _start.IsTeleport() ? RunTeleportStart(&why)
+                                 : _start.IsTeleport() ? RunTeleportStart(tank, &why)
                                  : _start.IsObject()   ? RunObjectStart(tank, anchor, mask, &why)
                                                        : StageVehicles(&why) && EngageFocus(tank, &why) != nullptr;
             if (!started)

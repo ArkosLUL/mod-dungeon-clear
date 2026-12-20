@@ -153,9 +153,10 @@ namespace DcTestDungeonRegistry
     // first of npcEntries that is up (an NPC whose entry differs per difficulty
     // lists each); the first chain whose opening pick is on offer runs, so a
     // first pull and a retry that show different options (Barrett Ramsey) are
-    // two chains. Teleport: the raid is moved to `point` and the encounter
-    // starts by itself once someone stands in its range (a boss whose start
-    // range is larger than the drop's distance would pull during the refresh).
+    // two chains. Teleport: the raid is moved to `point`, the tank to
+    // `tankPoint` when set, and the encounter starts by itself once someone
+    // stands in its range (a boss whose start range is larger than the drop's
+    // distance would pull during the refresh).
     // Object: the tank uses the first of objectEntries on the map, every pull,
     // with the key its lock asks for lent, for an encounter a button or console
     // starts and a wipe resets.
@@ -180,6 +181,7 @@ namespace DcTestDungeonRegistry
         StartPoint boardAt{};
         // teleport only
         StartPoint point{};
+        StartPoint tankPoint{};
         // object only: GameObject entries, so an object that differs per difficulty lists each
         std::vector<std::uint32_t> objectEntries{};
         // The start also waits until the focus is attackable (no non-attackable, immune-to-players

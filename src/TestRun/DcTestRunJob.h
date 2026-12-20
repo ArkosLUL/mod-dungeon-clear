@@ -571,8 +571,9 @@ private:
     void LogRefreshDone() const;
     // false (with why) until the NPC is in reach and offers a chain, retried next step
     bool RunGossipStart(Player* leader, std::string* why);
-    // sends every member to the start's point; false (with why) while one can't be moved
-    bool RunTeleportStart(std::string* why);
+    // sends every member to the start's point, the tank to its own when the start names one; false (with
+    // why) while one can't be moved
+    bool RunTeleportStart(Player* tank, std::string* why);
     // moves every vehicle a member rides onto the start's staging line, its riders with it; false (with
     // why) while a member is on foot or the move left one behind. True at once without a line.
     bool StageVehicles(std::string* why);
