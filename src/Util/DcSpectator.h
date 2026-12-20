@@ -57,11 +57,25 @@
 #include <vector>
 
 #include "ObjectGuid.h"
+#include "Position.h"
 
 class Player;
 
 namespace DcSpectator
 {
+    struct WatchSeat
+    {
+        std::string seat;
+        bool overhead = false;
+        Position point;
+    };
+
+    bool IsSeatRole(std::string const& seat);
+
+    Player* ResolveSeat(Player* viewer, std::string const& seat, Player* exclude = nullptr);
+
+    bool StartSeat(Player* viewer, Player* tank, WatchSeat const& seat, std::string* whyNot = nullptr);
+
     // True while `player` has an active spectator camera in EITHER mode
     // (guid-keyed lookup).
     bool IsActive(Player* player);
@@ -92,7 +106,7 @@ namespace DcSpectator
     // camera opened there began a dungeon's length behind the run. Switching
     // out of a live Follow camera is handled internally — that transition is
     // what carries the client across the gap, so do NOT Stop first.
-    bool Start(Player* player, std::string* whyNot = nullptr);
+    bool Start(Player* player, std::string* whyNot = nullptr, Position const* at = nullptr);
 
     // Free -> off, Follow -> Free, nothing -> Free. Following is a step ON THE
     // WAY to free-fly rather than a separate thing to cancel, so a watching GM
@@ -106,7 +120,7 @@ namespace DcSpectator
     // bot is resolved automatically (see ResolveWatchTarget). Switching from an
     // active Free camera is handled internally — no need to Stop first.
     bool StartFollow(Player* player, Player* target = nullptr,
-                     std::string* whyNot = nullptr);
+                     std::string* whyNot = nullptr, std::string const& seat = "");
 
     // Stop if already following, StartFollow otherwise.
     bool ToggleFollow(Player* player, Player* target = nullptr,
@@ -156,7 +170,8 @@ namespace DcSpectator
     // request; Stop clears it. Pass gmModeApplied when the caller turned GM
     // mode ON for this watch, so Stop can put the GM back as it found them.
     void RequestFollowOnArrival(Player* viewer, ObjectGuid tankGuid,
-                                bool gmModeApplied = false);
+                                bool gmModeApplied = false,
+                                WatchSeat const& seat = WatchSeat());
 
     // --- Lifecycle ----------------------------------------------------------
 

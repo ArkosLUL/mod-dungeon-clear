@@ -41,6 +41,7 @@
 #include "Playerbots.h"
 #include "StringFormat.h"
 #include "TemporarySummon.h"
+#include "WorldPacket.h"
 
 #include "Ai/Dungeon/DungeonClear/Settings/DcSettings.h"
 #include "Ai/Dungeon/DungeonClear/Util/DcLeaderSignal.h"
@@ -60,6 +61,9 @@ namespace
         ObjectGuid watched;             // Follow: the unit the camera rides
         bool gmModeApplied = false;     // we turned GM mode on; undo it on Stop
         uint32 retargetAccumMs = 0;
+        std::string seat;
+        ObjectGuid preferred;
+        uint32 lostMs = 0;
     };
 
     // A Follow camera armed before its viewer finished zoning in. Started by
@@ -69,6 +73,7 @@ namespace
         ObjectGuid tank;
         bool gmModeApplied = false;
         uint32 ageMs = 0;
+        DcSpectator::WatchSeat seat;
     };
 
     // Give up on an unfulfilled arrival request rather than latching a stale
@@ -90,6 +95,9 @@ namespace
     // it only has to notice a leader re-election or a death, and every swap
     // costs a visibility rebuild around the new seer.
     constexpr uint32 RETARGET_INTERVAL_MS = 2000;
+
+    constexpr uint32 SEAT_RETARGET_INTERVAL_MS = 500;
+    constexpr uint32 SEAT_DEATH_HOLD_MS = 3000;
 
     // player guid -> camera state. Never store the dummy or the watched unit as
     // a raw pointer — resolve via ObjectAccessor at each use so a despawn race
@@ -179,6 +187,68 @@ namespace
         return target && target != viewer && target->IsInWorld() &&
                target->GetMap() == viewer->GetMap() &&
                GET_PLAYERBOT_AI(target) && target->IsAlive();
+    }
+
+    std::string RoleOf(Player* bot)
+    {
+        if (PlayerbotAI::IsTank(bot))
+            return "tank";
+        if (PlayerbotAI::IsHeal(bot))
+            return "heal";
+        if (PlayerbotAI::IsRanged(bot))
+            return "ranged";
+        return "melee";
+    }
+
+    void SendCameraEvent(Player* viewer, std::string const& event)
+    {
+        if (!viewer->GetSession())
+            return;
+
+        WorldPacket data;
+        ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, LANG_ADDON, viewer->GetGUID(), viewer->GetGUID(),
+                                     "DCSPEC\t" + event, CHAT_TAG_NONE, viewer->GetName());
+        viewer->SendDirectMessage(&data);
+    }
+
+    void MatchPhase(Player* viewer, Player* target)
+    {
+        if (!viewer->IsGameMaster())
+            return;
+
+        uint32 const want = target ? target->GetPhaseMask() : uint32(PHASEMASK_ANYWHERE);
+        if (viewer->GetPhaseMask() != want)
+            viewer->SetPhaseMask(want, true);
+    }
+
+    bool SeatFits(Player* viewer, Player* bot, std::string const& seat)
+    {
+        if (seat.empty())
+            return true;
+        if (DcSpectator::IsSeatRole(seat))
+            return RoleOf(bot) == seat;
+        return DcSpectator::FindWatchableByName(viewer, seat) == bot;
+    }
+
+    void Reseat(Player* viewer, ObjectGuid from, Player* to, std::string const& announce)
+    {
+        ClearViewpoint(viewer, from);
+        MatchPhase(viewer, to);
+        viewer->SetViewpoint(to, true);
+        viewer->UpdateVisibilityForPlayer();
+
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            auto it = g_spectators.find(viewer->GetGUID());
+            if (it != g_spectators.end())
+            {
+                it->second.watched = to->GetGUID();
+                it->second.lostMs = 0;
+            }
+        }
+
+        SendCameraEvent(viewer, "follow\t" + to->GetName());
+        Announce(viewer, announce + to->GetName() + ".");
     }
 }
 
@@ -335,6 +405,49 @@ namespace DcSpectator
         return nullptr;
     }
 
+    bool IsSeatRole(std::string const& seat)
+    {
+        return seat == "tank" || seat == "heal" || seat == "ranged" || seat == "melee";
+    }
+
+    Player* ResolveSeat(Player* viewer, std::string const& seat, Player* exclude)
+    {
+        if (!viewer)
+            return nullptr;
+
+        if (seat.empty())
+            return ResolveWatchTarget(viewer, exclude);
+
+        if (!IsSeatRole(seat))
+        {
+            Player* named = FindWatchableByName(viewer, seat);
+            return named != exclude ? named : nullptr;
+        }
+
+        for (ObjectGuid const& guid : WatchRoster(viewer))
+            if (Player* bot = ObjectAccessor::FindConnectedPlayer(guid))
+                if (bot != exclude && RoleOf(bot) == seat)
+                    return bot;
+
+        return nullptr;
+    }
+
+    bool StartSeat(Player* viewer, Player* tank, WatchSeat const& seat, std::string* whyNot)
+    {
+        if (!viewer)
+            return Refuse(whyNot, "No player.");
+
+        if (seat.overhead)
+        {
+            if (IsActive(viewer) && !IsFollowing(viewer))
+                return Refuse(whyNot, "A free camera is already running. `.dc test watch off` first.");
+            return Start(viewer, whyNot, &seat.point);
+        }
+
+        Player* bot = seat.seat.empty() ? tank : ResolveSeat(viewer, seat.seat);
+        return StartFollow(viewer, bot ? bot : tank, whyNot, seat.seat);
+    }
+
     bool SeatFollow(Player* viewer, Player* target, std::string* whyNot)
     {
         if (!viewer)
@@ -359,20 +472,18 @@ namespace DcSpectator
         // made by `.dc test watch` and drop the flag that records it, so
         // changing seats mid-run would silently un-hide the watcher and lose the
         // restore — quite apart from unrooting/rerooting and announcing twice.
-        ClearViewpoint(viewer, current);
-        viewer->SetViewpoint(target, true);
-        viewer->UpdateVisibilityForPlayer();
+        Reseat(viewer, current, target, "Now watching ");
 
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             auto it = g_spectators.find(viewer->GetGUID());
             if (it == g_spectators.end())
                 return Refuse(whyNot, "Camera ended mid-switch.");
-            it->second.watched = target->GetGUID();
+            it->second.seat.clear();
+            it->second.preferred = target->GetGUID();
             it->second.retargetAccumMs = 0;
         }
 
-        Announce(viewer, "Now watching " + target->GetName() + ".");
         return true;
     }
 
@@ -445,7 +556,7 @@ namespace DcSpectator
         return out;
     }
 
-    bool Start(Player* player, std::string* whyNot)
+    bool Start(Player* player, std::string* whyNot, Position const* at)
     {
         if (!player)
             return Refuse(whyNot, "No player.");
@@ -483,11 +594,16 @@ namespace DcSpectator
             seat = ResolveWatchTarget(player);
 
         Position spawn = player->GetPosition();
-        if (seat)
+        if (at)
+            spawn = *at;
+        else if (seat)
         {
             spawn = seat->GetPosition();
             spawn.m_positionZ += CAMERA_SEAT_LIFT_Z;
         }
+
+        // keep before the summon: it takes our phase, and a follow cam may have left us in a bot's phase only
+        MatchPhase(player, nullptr);
 
         // Core-defined invisible utility template — no creature_template SQL
         // row needed, runtime hardening below covers the rest.
@@ -545,11 +661,12 @@ namespace DcSpectator
         // to its charmer at any distance, so nothing has to be re-pushed.
         if (fromFollow)
             ClearViewpoint(player, prior.watched);
-        if (seat)
+        WorldObject* pushFrom = at ? static_cast<WorldObject*>(dummy) : seat;
+        if (pushFrom)
         {
-            player->SetViewpoint(seat, true);
+            player->SetViewpoint(pushFrom, true);
             player->UpdateVisibilityOf(dummy);
-            player->SetViewpoint(seat, false);
+            player->SetViewpoint(pushFrom, false);
         }
 
         if (!dummy->SetCharmedBy(player, CHARM_TYPE_POSSESS))
@@ -592,9 +709,19 @@ namespace DcSpectator
             state.dummy = dummy->GetGUID();
             state.watched = ObjectGuid::Empty;
             state.retargetAccumMs = 0;
+
+            auto pending = g_pending.find(player->GetGUID());
+            if (pending != g_pending.end())
+            {
+                state.gmModeApplied = state.gmModeApplied || pending->second.gmModeApplied;
+                g_pending.erase(pending);
+                g_activeCount.fetch_sub(1, std::memory_order_release);
+            }
         }
         if (!fromFollow)
             g_activeCount.fetch_add(1, std::memory_order_release);
+
+        SendCameraEvent(player, "free");
 
         Announce(player, seat
             ? "Spectator camera on at " + seat->GetName() +
@@ -603,7 +730,7 @@ namespace DcSpectator
         return true;
     }
 
-    bool StartFollow(Player* player, Player* target, std::string* whyNot)
+    bool StartFollow(Player* player, Player* target, std::string* whyNot, std::string const& seat)
     {
         if (!player)
             return Refuse(whyNot, "No player.");
@@ -630,7 +757,7 @@ namespace DcSpectator
             return false;
 
         if (!target)
-            target = ResolveWatchTarget(player);
+            target = ResolveSeat(player, seat);
         if (!target)
             return Refuse(whyNot, "No bot here to follow.");
         if (!IsWatchable(player, target))
@@ -639,6 +766,7 @@ namespace DcSpectator
         // Farsight: the camera rides the target and the client renders its
         // ordinary server-driven movement. No client control is granted, which
         // is exactly what makes this smooth where possession is not.
+        MatchPhase(player, target);
         player->SetViewpoint(target, true);
 
         // The body keeps its own movement input while farsighted (Mind Vision
@@ -654,6 +782,9 @@ namespace DcSpectator
             state.mode = Mode::Follow;
             state.watched = target->GetGUID();
             state.retargetAccumMs = 0;
+            state.seat = seat;
+            state.preferred = SeatFits(player, target, seat) ? target->GetGUID() : ObjectGuid::Empty;
+            state.lostMs = 0;
             // Carry over a GM-mode flip made by the watch entry point (snapshot
             // above), so Stop puts the GM back the way it found them.
             state.gmModeApplied = gmModeApplied;
@@ -664,6 +795,7 @@ namespace DcSpectator
         }
         g_activeCount.fetch_add(1, std::memory_order_release);
 
+        SendCameraEvent(player, "follow\t" + target->GetName());
         Announce(player, "Following " + target->GetName() +
                  " — your view rides the bot. `.dc spectate follow` again to stop.");
         return true;
@@ -710,10 +842,14 @@ namespace DcSpectator
             player->StopCastingCharm();
         }
 
+        MatchPhase(player, nullptr);
+
         // Put a GM we un-hid back the way we found them, so a watcher can't
         // wander off still invisible and untargetable without noticing.
         if (state.gmModeApplied && player->IsGameMaster())
             player->SetGameMaster(false);
+
+        SendCameraEvent(player, "off");
 
         // Deliberately no motion-master surgery on the body here: DC's own AI
         // re-issues movement on its next tick. Per the stale-MoveFollow lesson,
@@ -732,15 +868,15 @@ namespace DcSpectator
         // Collect first, act second: Stop/SetViewpoint must not run under the
         // lock (they call back into core visibility code), and the viewer set
         // is at most a handful of entries.
-        std::vector<ObjectGuid> viewers;
+        std::vector<std::pair<ObjectGuid, std::string>> viewers;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             for (auto const& entry : g_spectators)
                 if (entry.second.mode == Mode::Follow && entry.second.watched == watchedGuid)
-                    viewers.push_back(entry.first);
+                    viewers.emplace_back(entry.first, entry.second.seat);
         }
 
-        for (ObjectGuid const& viewerGuid : viewers)
+        for (auto const& [viewerGuid, seat] : viewers)
         {
             Player* viewer = ObjectAccessor::FindConnectedPlayer(viewerGuid);
             if (!viewer)
@@ -749,22 +885,10 @@ namespace DcSpectator
             // Hand the camera to another live bot when there is one, so a
             // watcher doesn't get kicked out of the run just because one member
             // logged out. Otherwise end the camera cleanly.
-            Player* next = ResolveWatchTarget(viewer, watched);
-            if (next)
-            {
-                viewer->SetViewpoint(watched, false);
-                viewer->SetViewpoint(next, true);
-                viewer->UpdateVisibilityForPlayer();
-
-                std::lock_guard<std::mutex> lock(g_mutex);
-                auto it = g_spectators.find(viewerGuid);
-                if (it != g_spectators.end())
-                    it->second.watched = next->GetGUID();
-            }
+            if (Player* next = ResolveSeat(viewer, seat, watched))
+                Reseat(viewer, watchedGuid, next, "Camera handed off to ");
             else
-            {
                 Stop(viewer);
-            }
         }
     }
 
@@ -794,7 +918,7 @@ namespace DcSpectator
         return StartFollow(player, target, whyNot);
     }
 
-    void RequestFollowOnArrival(Player* viewer, ObjectGuid tankGuid, bool gmModeApplied)
+    void RequestFollowOnArrival(Player* viewer, ObjectGuid tankGuid, bool gmModeApplied, WatchSeat const& seat)
     {
         if (!viewer)
             return;
@@ -809,6 +933,7 @@ namespace DcSpectator
         // A repeat request must not forget that the FIRST one hid the GM.
         pending.gmModeApplied = pending.gmModeApplied || gmModeApplied;
         pending.ageMs = 0;
+        pending.seat = seat;
     }
 
     void Tick(Player* player, uint32 diff)
@@ -818,6 +943,7 @@ namespace DcSpectator
 
         // --- pending arrival ------------------------------------------------
         ObjectGuid pendingTank;
+        WatchSeat pendingSeat;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             auto it = g_pending.find(player->GetGUID());
@@ -830,7 +956,10 @@ namespace DcSpectator
                     g_activeCount.fetch_sub(1, std::memory_order_release);
                 }
                 else
+                {
                     pendingTank = it->second.tank;
+                    pendingSeat = it->second.seat;
+                }
             }
         }
 
@@ -843,7 +972,7 @@ namespace DcSpectator
                 tank->IsInWorld() && tank->GetMap() == player->GetMap())
             {
                 std::string whyNot;
-                if (!StartFollow(player, tank, &whyNot))
+                if (!StartSeat(player, tank, pendingSeat, &whyNot))
                 {
                     // Refused on arrival (dead, disabled, …): report once and
                     // disarm rather than retrying every tick forever.
@@ -861,18 +990,76 @@ namespace DcSpectator
         if (!LookupState(player, state) || state.mode != Mode::Follow)
             return;
 
+        uint32 const interval = state.seat.empty() ? RETARGET_INTERVAL_MS : SEAT_RETARGET_INTERVAL_MS;
+        uint32 elapsed = 0;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             auto it = g_spectators.find(player->GetGUID());
             if (it == g_spectators.end())
                 return;
             it->second.retargetAccumMs += diff;
-            if (it->second.retargetAccumMs < RETARGET_INTERVAL_MS)
+            if (it->second.retargetAccumMs < interval)
                 return;
+            elapsed = it->second.retargetAccumMs;
             it->second.retargetAccumMs = 0;
         }
 
         Player* watched = ObjectAccessor::FindConnectedPlayer(state.watched);
+        if (watched && watched->IsInWorld() && watched->GetMap() == player->GetMap())
+            MatchPhase(player, watched);
+
+        if (!state.seat.empty())
+        {
+            Player* preferred = ObjectAccessor::FindConnectedPlayer(state.preferred);
+            if (state.preferred != state.watched && IsWatchable(player, preferred))
+            {
+                Reseat(player, state.watched, preferred, "Camera back on ");
+                return;
+            }
+
+            bool const alive = IsWatchable(player, watched);
+            if (alive && SeatFits(player, watched, state.seat))
+            {
+                if (state.lostMs)
+                {
+                    std::lock_guard<std::mutex> lock(g_mutex);
+                    auto it = g_spectators.find(player->GetGUID());
+                    if (it != g_spectators.end())
+                        it->second.lostMs = 0;
+                }
+                return;
+            }
+
+            if (!alive)
+            {
+                uint32 lostMs = 0;
+                {
+                    std::lock_guard<std::mutex> lock(g_mutex);
+                    auto it = g_spectators.find(player->GetGUID());
+                    if (it == g_spectators.end())
+                        return;
+                    it->second.lostMs += elapsed;
+                    lostMs = it->second.lostMs;
+                }
+                if (lostMs < SEAT_DEATH_HOLD_MS)
+                    return;
+            }
+
+            Player* next = ResolveSeat(player, state.seat, watched);
+            if (!next || next->GetGUID() == state.watched)
+                return;
+
+            Reseat(player, state.watched, next, "Camera handed off to ");
+            if (state.preferred.IsEmpty())
+            {
+                std::lock_guard<std::mutex> lock(g_mutex);
+                auto it = g_spectators.find(player->GetGUID());
+                if (it != g_spectators.end())
+                    it->second.preferred = next->GetGUID();
+            }
+            return;
+        }
+
         if (IsWatchable(player, watched))
             return;
 
@@ -883,18 +1070,7 @@ namespace DcSpectator
         if (!next || next->GetGUID() == state.watched)
             return;
 
-        ClearViewpoint(player, state.watched);
-        player->SetViewpoint(next, true);
-        player->UpdateVisibilityForPlayer();
-
-        {
-            std::lock_guard<std::mutex> lock(g_mutex);
-            auto it = g_spectators.find(player->GetGUID());
-            if (it != g_spectators.end())
-                it->second.watched = next->GetGUID();
-        }
-
-        Announce(player, "Camera handed off to " + next->GetName() + ".");
+        Reseat(player, state.watched, next, "Camera handed off to ");
     }
 
     void BeginBotAiMoverWindow(Player* player)

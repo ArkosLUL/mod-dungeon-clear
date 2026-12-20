@@ -178,7 +178,12 @@ touches **no** playerbots file. Details:
 `.dc test` is a **GM-only** harness, not part of normal play. One command rolls
 a random 5-bot party (tank, healer, three DPS on five different classes), levels
 and gears it, sends it to a dungeon entrance and lets it clear the place on its
-own. You stay out of the party and watch, or `.dc test watch` the camera along.
+own. You stay out of the party and watch, or `.dc test watch` the camera along:
+`seat=tank|heal|ranged|melee|<bot>` picks whom it follows (a role seat moves to
+the next living bot of that role 3 s after a death, and back once the first
+lives), `overhead [at=x,y,z] [height=N]` hovers it above the boss or the given
+point, and `camera=<char>` makes another GM character the camera, so the console
+can run it too.
 Every run records its seed, so a run that hits a bug can be replayed with the
 exact same party, and `.dc test plan` runs the same dungeon N times to give you
 a success *rate* rather than an anecdote. `.dc test plan start pool=a,b:heroic,…

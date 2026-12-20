@@ -15,6 +15,7 @@
 #include "ScriptMgr.h"
 #include "Chat.h"
 #include "ChatCommand.h"
+#include "Creature.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
 #include "Map.h"
@@ -27,6 +28,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <sstream>
@@ -299,6 +301,26 @@ namespace
         if (held.empty())
             g_watchBinds.erase(gm->GetGUID());
     }
+
+    constexpr float WATCH_OVERHEAD_HEIGHT = 40.0f;
+    constexpr float WATCH_OVERHEAD_BOSS_RANGE = 250.0f;
+
+    Position OverheadCentre(Player* tank, std::string const& dungeonToken)
+    {
+        DcTestDungeonRegistry::Row const* row = DcTestDungeonRegistry::Find(dungeonToken);
+        if (!row || row->mapId != tank->GetMapId())
+            return tank->GetPosition();
+
+        Creature* nearest = nullptr;
+        for (uint32 entry : row->focusEntries)
+            if (Creature* boss = tank->FindNearestCreature(entry, WATCH_OVERHEAD_BOSS_RANGE))
+                if (!nearest || tank->GetExactDist2dSq(boss) < tank->GetExactDist2dSq(nearest))
+                    nearest = boss;
+
+        if (nearest)
+            return nearest->GetPosition();
+        return Position(row->x, row->y, row->z, row->o);
+    }
 }
 
 class dungeon_clear_command_script : public CommandScript
@@ -335,8 +357,7 @@ public:
             { "stop",   HandleTestStop,   SEC_GAMEMASTER, Console::Yes },
             { "list",   HandleTestList,   SEC_GAMEMASTER, Console::Yes },
             { "gear",   HandleTestGear,   SEC_GAMEMASTER, Console::Yes },
-            // Console::No — a camera needs a session to attach to.
-            { "watch",  HandleTestWatch,  SEC_GAMEMASTER, Console::No },
+            { "watch",  HandleTestWatch,  SEC_GAMEMASTER, Console::Yes },
             { "plan",   dcTestPlanTable },
             { "roster", dcTestRosterTable },
         };
@@ -899,19 +920,85 @@ public:
     // wraps, so a plan's worth of concurrent runs can be toured on one command
     // without reading runIds off `.dc test status`. It refuses (and stays put)
     // when there is nowhere to go — see DcTestRunManager::NextWatchTarget.
-    static bool HandleTestWatch(ChatHandler* handler, Tail selectorArg)
+    static bool HandleTestWatch(ChatHandler* handler, Tail args)
     {
         if (DcDisabledNotice(handler))
             return true;
 
-        Player* gm = handler->GetSession() ? handler->GetSession()->GetPlayer() : nullptr;
-        if (!gm)
+        static char const* const kUsage =
+            "Usage: .dc test watch <runId|next|off> [camera=<char>] "
+            "[seat=tank|heal|ranged|melee|<bot>] [overhead] [at=x,y,z[,o]] [height=N]";
+
+        std::string selector;
+        std::string cameraName;
+        DcSpectator::WatchSeat seat;
+        std::optional<Position> at;
+        float height = WATCH_OVERHEAD_HEIGHT;
+        std::istringstream in{std::string(args)};
+        std::string word;
+        while (in >> word)
         {
-            handler->SendSysMessage("This command must be used in-game.");
+            if (word.rfind("camera=", 0) == 0)
+                cameraName = word.substr(7);
+            else if (word.rfind("seat=", 0) == 0)
+                seat.seat = word.substr(5);
+            else if (word == "overhead")
+                seat.overhead = true;
+            else if (word.rfind("at=", 0) == 0)
+            {
+                float x = 0.0f, y = 0.0f, z = 0.0f, o = 0.0f;
+                int const n = std::sscanf(word.c_str() + 3, "%f,%f,%f,%f", &x, &y, &z, &o);
+                if (n < 3)
+                {
+                    handler->SendSysMessage(kUsage);
+                    return true;
+                }
+                at = Position(x, y, z, o);
+                seat.overhead = true;
+            }
+            else if (word.rfind("height=", 0) == 0)
+                height = std::strtof(word.c_str() + 7, nullptr);
+            else if (selector.empty())
+                selector = word;
+            else
+            {
+                handler->SendSysMessage(kUsage);
+                return true;
+            }
+        }
+
+        if (seat.overhead && !seat.seat.empty())
+        {
+            handler->SendSysMessage(kUsage);
             return true;
         }
 
-        std::string selector(selectorArg);
+        Player* gm = nullptr;
+        if (!cameraName.empty())
+        {
+            gm = ObjectAccessor::FindPlayerByName(cameraName, false);
+            if (!gm || !gm->GetSession())
+            {
+                handler->SendSysMessage("No camera character named '" + cameraName + "' is online.");
+                return true;
+            }
+            if (gm->GetSession()->GetSecurity() < SEC_GAMEMASTER)
+            {
+                handler->SendSysMessage("The camera character must be on a GM account.");
+                return true;
+            }
+            if (handler->HasLowerSecurity(gm))
+                return true;
+        }
+        else if (handler->GetSession())
+            gm = handler->GetSession()->GetPlayer();
+
+        if (!gm)
+        {
+            handler->SendSysMessage("From the console, name the camera character: camera=<char>.");
+            return true;
+        }
+
         if (selector == "off" || selector == "stop")
         {
             // Unconditional: Stop also disarms a request that is still waiting
@@ -974,6 +1061,12 @@ public:
 
         handler->PSendSysMessage("Watching {}", msg);
 
+        if (seat.overhead)
+        {
+            seat.point = at ? *at : OverheadCentre(tank, dungeonToken);
+            seat.point.m_positionZ += height;
+        }
+
         Map* tankMap = tank->GetMap();
         Difficulty const tankDiff = tank->GetDifficulty(tankMap->IsRaid());
         InstanceSave* targetSave = sInstanceSaveMgr->GetInstanceSave(tank->GetInstanceId());
@@ -1006,7 +1099,7 @@ public:
         if (plan.alreadyThere && gm->IsInWorld())
         {
             std::string whyNot;
-            if (!DcSpectator::StartFollow(gm, tank, &whyNot))
+            if (!DcSpectator::StartSeat(gm, tank, seat, &whyNot))
                 handler->SendSysMessage(whyNot);
             return true;
         }
@@ -1116,7 +1209,7 @@ public:
             return true;
         }
 
-        DcSpectator::RequestFollowOnArrival(gm, tankGuid, gmModeApplied);
+        DcSpectator::RequestFollowOnArrival(gm, tankGuid, gmModeApplied, seat);
         return true;
     }
 
