@@ -72,6 +72,18 @@ namespace
         ObjectGuid boss;
         uint32 steerAccumMs = 0;
         uint32 focusAccumMs = 0;
+        float heading = 0.0f;
+        float shownHeading = 0.0f;
+        bool turnUnsure = true;
+
+        void ResetSteering(float facing)
+        {
+            steerAccumMs = 0;
+            focusAccumMs = 0;
+            heading = facing;
+            shownHeading = facing;
+            turnUnsure = true;
+        }
     };
 
     // A Follow camera armed before its viewer finished zoning in. Started by
@@ -113,6 +125,9 @@ namespace
     constexpr float STEER_JUMP_DIST = 40.0f;
     constexpr float STEER_MIN_MOVE = 0.05f;
     constexpr float STEER_MIN_TURN = 0.01f;
+    constexpr float STEER_GLIDE_TURN = float(M_PI) / 12.0f;
+    // keep above one client frame (33 ms), a glide landing in the same frame wipes the turn
+    constexpr uint32 STEER_TURN_SETTLE_MS = 50;
     constexpr float STEER_TURN_RATE = float(M_PI) / 2.0f;
     constexpr uint32 FOCUS_INTERVAL_MS = 1000;
     constexpr float FOCUS_RANGE = 250.0f;
@@ -236,6 +251,12 @@ namespace
         if (bot->GetExactDist2d(boss) < FOCUS_MIN_DIST)
             return hold;
         return bot->GetAngle(boss);
+    }
+
+    float TurnBetween(float from, float to)
+    {
+        float const turn = Position::NormalizeOrientation(to - from);
+        return turn > float(M_PI) ? turn - 2.0f * float(M_PI) : turn;
     }
 
     Creature* ResolveFocus(Player* bot, std::vector<uint32> const& focus, ObjectGuid currentGuid)
@@ -383,13 +404,24 @@ namespace
                 it->second.lostMs = 0;
                 it->second.proxy = proxy ? proxy->GetGUID() : ObjectGuid::Empty;
                 it->second.boss = boss ? boss->GetGUID() : ObjectGuid::Empty;
-                it->second.steerAccumMs = 0;
-                it->second.focusAccumMs = 0;
+                it->second.ResetSteering(facing);
             }
         }
 
         SendCameraEvent(viewer, "follow\t" + to->GetName());
         Announce(viewer, announce + to->GetName() + ".");
+    }
+
+    void StopAt(Creature* proxy, float facing)
+    {
+        if (proxy->movespline->Finalized())
+        {
+            proxy->SetOrientation(facing);
+            return;
+        }
+        Movement::Location const here = proxy->movespline->ComputePosition();
+        proxy->DisableSpline();
+        proxy->UpdatePosition(here.x, here.y, here.z, facing);
     }
 
     void Steer(Player* viewer, uint32 diff)
@@ -400,6 +432,9 @@ namespace
         std::vector<uint32> focus;
         uint32 elapsed = 0;
         bool refocus = false;
+        float heading = 0.0f;
+        float shown = 0.0f;
+        bool unsure = false;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             auto it = g_spectators.find(viewer->GetGUID());
@@ -411,6 +446,9 @@ namespace
             watchedGuid = live.watched;
             bossGuid = live.boss;
             focus = live.focus;
+            heading = live.heading;
+            shown = live.shownHeading;
+            unsure = live.turnUnsure;
             live.steerAccumMs += diff;
             if (live.steerAccumMs >= STEER_INTERVAL_MS)
             {
@@ -436,7 +474,11 @@ namespace
             std::lock_guard<std::mutex> lock(g_mutex);
             auto it = g_spectators.find(viewer->GetGUID());
             if (it != g_spectators.end())
+            {
                 it->second.proxy = proxy ? proxy->GetGUID() : ObjectGuid::Empty;
+                if (bot)
+                    it->second.ResetSteering(bot->GetOrientation());
+            }
             return;
         }
 
@@ -460,46 +502,50 @@ namespace
             }
         }
 
-        float const current = proxy->GetOrientation();
-        float turn = Position::NormalizeOrientation(FacingFrom(bot, boss, current) - current);
-        if (turn > float(M_PI))
-            turn -= 2.0f * float(M_PI);
         float const maxTurn = STEER_TURN_RATE * elapsed / 1000.0f;
-        turn = std::clamp(turn, -maxTurn, maxTurn);
-        float const facing = Position::NormalizeOrientation(current + turn);
+        float const turn = std::clamp(TurnBetween(heading, FacingFrom(bot, boss, heading)), -maxTurn, maxTurn);
+        heading = Position::NormalizeOrientation(heading + turn);
 
-        Position const spot = ProxySpot(bot, facing);
+        Position const spot = ProxySpot(bot, heading);
         float const dist = proxy->GetExactDist(spot);
+        bool const still = dist < STEER_MIN_MOVE;
+        float const unseen = std::fabs(TurnBetween(shown, heading));
+        uint32 nextStepIn = STEER_INTERVAL_MS;
+
         if (dist > STEER_JUMP_DIST)
         {
-            proxy->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(), facing);
-            return;
+            proxy->NearTeleportTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ(), heading);
+            shown = heading;
+            unsure = true;
         }
-
-        if (std::fabs(turn) >= STEER_MIN_TURN)
+        else if (still ? unsure || unseen >= STEER_MIN_TURN : unseen >= STEER_GLIDE_TURN)
         {
-            // a new spline starts from the running one's facing, so stop it here first
-            if (!proxy->movespline->Finalized())
-            {
-                Movement::Location const here = proxy->movespline->ComputePosition();
-                proxy->DisableSpline();
-                proxy->UpdatePosition(here.x, here.y, here.z, facing);
-            }
-            else
-                proxy->SetOrientation(facing);
-
-            // turn first in its own packet, the glide keeps whatever facing it starts with
-            proxy->SetFacingTo(facing);
+            StopAt(proxy, heading);
+            proxy->SetFacingTo(heading);
+            shown = heading;
+            unsure = !still;
+            if (!still)
+                nextStepIn = STEER_TURN_SETTLE_MS;
         }
-        if (dist < STEER_MIN_MOVE)
-            return;
+        else if (!still)
+        {
+            StopAt(proxy, shown);
+            Movement::MoveSplineInit init(proxy);
+            init.MoveTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ());
+            init.SetOrientationFixed(true);
+            init.SetVelocity(std::max(dist * 1000.0f / (STEER_GLIDE_STEPS * elapsed), 0.1f));
+            init.Launch();
+            unsure = true;
+        }
 
-        Movement::MoveSplineInit init(proxy);
-        init.MoveTo(spot.GetPositionX(), spot.GetPositionY(), spot.GetPositionZ());
-        init.SetOrientationFixed(true);
-        init.SetFacing(facing);
-        init.SetVelocity(std::max(dist * 1000.0f / (STEER_GLIDE_STEPS * elapsed), 0.1f));
-        init.Launch();
+        std::lock_guard<std::mutex> lock(g_mutex);
+        auto it = g_spectators.find(viewer->GetGUID());
+        if (it == g_spectators.end())
+            return;
+        it->second.heading = heading;
+        it->second.shownHeading = shown;
+        it->second.turnUnsure = unsure;
+        it->second.steerAccumMs = STEER_INTERVAL_MS - nextStepIn;
     }
 }
 
@@ -988,7 +1034,8 @@ namespace DcSpectator
         // possession is not.
         MatchPhase(player, target);
         Creature* boss = ResolveFocus(target, focus, ObjectGuid::Empty);
-        Creature* proxy = AttachProxy(player, target, FacingFrom(target, boss, target->GetOrientation()));
+        float const facing = FacingFrom(target, boss, target->GetOrientation());
+        Creature* proxy = AttachProxy(player, target, facing);
         if (!proxy)
             return Refuse(whyNot, "Failed to summon the camera.");
 
@@ -1007,8 +1054,7 @@ namespace DcSpectator
             state.proxy = proxy->GetGUID();
             state.focus = focus;
             state.boss = boss ? boss->GetGUID() : ObjectGuid::Empty;
-            state.steerAccumMs = 0;
-            state.focusAccumMs = 0;
+            state.ResetSteering(facing);
             state.retargetAccumMs = 0;
             state.seat = seat;
             state.preferred = SeatFits(player, target, seat) ? target->GetGUID() : ObjectGuid::Empty;
