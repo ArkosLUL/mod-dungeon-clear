@@ -66,6 +66,8 @@ namespace
     constexpr uint32 kSpellSpiritOfRedemption = 27827;
     constexpr uint32 kSpellExhaustion = 57723;
     constexpr uint32 kSpellSated = 57724;
+    constexpr uint32 kSpellMisdirection = 34477;
+    constexpr uint32 kSpellTricksOfTheTrade = 57934;
 
     // grid search range for script summons, the spawn store never holds them
     constexpr float kSummonScanRange = 200.0f;
@@ -1308,6 +1310,8 @@ void DcTestRunJob::ClearCarriedCooldowns(Player* bot)
 {
     bot->RemoveAurasDueToSpell(kSpellSated);
     bot->RemoveAurasDueToSpell(kSpellExhaustion);
+    bot->RemoveAurasDueToSpell(kSpellMisdirection);
+    bot->RemoveAurasDueToSpell(kSpellTricksOfTheTrade);
     bot->RemoveArenaSpellCooldowns(/*removeActivePetCooldowns*/ true);
     bot->GetSpellHistory()->ResetAllCooldowns();
 }
