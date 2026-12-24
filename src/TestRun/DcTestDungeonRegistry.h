@@ -417,8 +417,8 @@ namespace DcTestDungeonRegistry
         // Optional success predicate, checked every monitor tick. Once it
         // holds the run gets `successGraceS` for the event to finish its tail
         // (the chest loot) — all-cleared inside the grace wins as usual; the
-        // grace running out is a success too, recorded as successBy "grace"
-        // with tailPending.
+        // grace running out is a success too, recorded as successBy "grace",
+        // with tailPending unless the success is a kill.
         SuccessPredicate success{};
         std::uint32_t successGraceS = 0;
 

@@ -2822,8 +2822,8 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
     if (DcTestRun::IsSuccess(verdict))
     {
         _record.successBy = DcTestRun::SuccessBy(obs, verdict);
-        // a kill predicate has no grace, so no tail to wait for
-        _record.tailPending = _record.successBy != "allCleared" && _successGraceMs > 0;
+        _record.tailPending = _record.successBy != "allCleared" && _successGraceMs > 0 &&
+                              !DcTestDungeonRegistry::SuccessIsKill(_success);
         if (_isScenario)
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} scenario success by {}{}",
                      _record.runId, _record.successBy,
