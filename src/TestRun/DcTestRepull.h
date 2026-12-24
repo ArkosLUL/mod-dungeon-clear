@@ -44,6 +44,7 @@ namespace DcTestRepull
     inline constexpr std::uint32_t kStartHeldLogMs = 30 * 1000;
     inline constexpr std::uint32_t kEnterAidRetryMs = 15 * 1000;
     inline constexpr std::uint32_t kStartRetryMs = 10 * 1000;
+    inline constexpr std::uint32_t kPackRespawnRetryMs = 10 * 1000;
     // how long missing blessings hold a start, counted from the first step of the
     // preparation that found the raid, its refresh, the settle and the focus ready
     inline constexpr std::uint32_t kBlessWaitMs = 60 * 1000;
@@ -80,6 +81,7 @@ namespace DcTestRepull
         // always: a summoned boss plays an intro that engaging it breaks.
         bool attackable = true;
         bool requireAttackable = false;
+        bool packWhole = true;
     };
 
     // a gossip start may open with no focus creature, the gossip brings it in
@@ -232,6 +234,9 @@ namespace DcTestRepull
         bool enterAided = false;
         std::uint32_t enterAidedAtMs = 0;
 
+        bool packRespawned = false;
+        std::uint32_t packRespawnedAtMs = 0;
+
         bool boardSent = false;
 
         bool transportBoardSent = false;
@@ -266,6 +271,9 @@ namespace DcTestRepull
 
         EnterAid EnterAidDue(Sample const& s) const;
         void EnterAidGiven();
+
+        bool PackRespawnDue(Sample const& s) const;
+        void MarkPackRespawned();
 
         bool HoldsDc() const { return phase != Phase::Pulling; }
 

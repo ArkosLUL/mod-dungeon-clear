@@ -46,13 +46,15 @@ namespace DcTestDungeonRegistry
     //                          Karazhan's DATA_CHESS_EVENT (8) reading DONE (3).
     //   BossStateEquals     -> InstanceScript::GetBossState(dataId) == value, e.g.
     //                          Trial of the Crusader's boss 0 reading DONE.
+    //   FocusSpawnsDead     -> every spawn in the row's focusSpawns has died.
     struct SuccessPredicate
     {
         enum class Kind : std::uint8_t
         {
             None,
             InstanceDataEquals,
-            BossStateEquals
+            BossStateEquals,
+            FocusSpawnsDead
         };
 
         Kind kind = Kind::None;
@@ -80,10 +82,21 @@ namespace DcTestDungeonRegistry
         return SuccessPredicate{SuccessPredicate::Kind::BossStateEquals, bossId, state};
     }
 
-    // true: the harness feeds PredicateHolds GetBossState(dataId), else GetData(dataId)
+    constexpr SuccessPredicate FocusSpawnsDead()
+    {
+        return SuccessPredicate{SuccessPredicate::Kind::FocusSpawnsDead, 0, 1};
+    }
+
+    // the harness feeds PredicateHolds GetBossState(dataId) for ReadsBossState, 1 or 0 for
+    // ReadsFocusSpawns, else GetData(dataId)
     inline bool ReadsBossState(SuccessPredicate const& p)
     {
         return p.kind == SuccessPredicate::Kind::BossStateEquals;
+    }
+
+    inline bool ReadsFocusSpawns(SuccessPredicate const& p)
+    {
+        return p.kind == SuccessPredicate::Kind::FocusSpawnsDead;
     }
 
     // Whether the predicate holds for the value the harness read off the live
@@ -96,6 +109,7 @@ namespace DcTestDungeonRegistry
         {
             case SuccessPredicate::Kind::InstanceDataEquals:
             case SuccessPredicate::Kind::BossStateEquals:
+            case SuccessPredicate::Kind::FocusSpawnsDead:
                 return observed == p.value;
             case SuccessPredicate::Kind::None:
                 break;
@@ -103,12 +117,13 @@ namespace DcTestDungeonRegistry
         return false;
     }
 
-    // Is the row's success the focus kill? Only a boss reaching DONE is, and only
-    // such rows re-pull: DC is held through every re-pulled fight, so its own
-    // all-cleared never fires there. An event's state (chess) is not a kill.
+    // Is the row's success the focus kill? Only a boss reaching DONE or a row's
+    // focusSpawns all dead is, and only such rows re-pull: DC is held through every
+    // re-pulled fight, so its own all-cleared never fires there. An event's state
+    // (chess) is not a kill.
     inline bool SuccessIsKill(SuccessPredicate const& p)
     {
-        return p.kind == SuccessPredicate::Kind::BossStateEquals && p.value == kEncounterDone;
+        return ReadsFocusSpawns(p) || (ReadsBossState(p) && p.value == kEncounterDone);
     }
 
     // Stable token for logs / the record ("instanceData(8)==3"); "" when unset.
@@ -395,7 +410,8 @@ namespace DcTestDungeonRegistry
         // tank's DcKey::Skipped with every OTHER roster entry — the same set a
         // hand-typed `dc skip` builds — and counts only these in bossesTotal /
         // bossRoster. Each must be on the parent map's live roster, or the run
-        // refuses at Starting. Required (non-empty) on a scenario row.
+        // refuses at Starting. A scenario row without any names focusSpawns or starts
+        // by gossip.
         std::vector<std::uint32_t> focusEntries{};
 
         // Optional success predicate, checked every monitor tick. Once it
@@ -457,6 +473,7 @@ namespace DcTestDungeonRegistry
         std::vector<std::uint32_t> preKill{};
         bool replayEnter = false;
         FactionSpell heroicZoneBuff{};
+        std::vector<std::uint32_t> focusSpawns{};
     };
 
     inline bool IsScenario(Row const& row) { return row.scenarioOf != nullptr; }
@@ -492,8 +509,11 @@ namespace DcTestDungeonRegistry
     // Why a scenario row is malformed, or "" when it is fine (and for every
     // non-scenario row). Checks what is knowable without a live world: the
     // parent exists, is not itself a scenario and is on the same map; the focus
-    // has no zero / duplicate entries and is empty only on a gossip start whose
-    // success is the kill, with no knob that reads a focus; an instance-data predicate
+    // has no zero / duplicate entries and is empty only on a row with focusSpawns
+    // or a gossip start whose success is the kill, with no knob that reads a focus;
+    // focusSpawns has no zero / duplicate, stands in for the focus entries, needs
+    // the dead-spawns success and the other way round, and takes a plain aggro
+    // start; an instance-data predicate
     // names a data id; the grace only makes sense with a predicate; preDone has
     // no repeats; a gossip start names NPCs and well-formed chains (a scripted
     // pick names menu 0, any other pick a menu), and only on
@@ -514,7 +534,7 @@ namespace DcTestDungeonRegistry
     // a replayed player-enter hook needs a pre-step before it; a transport board
     // names its transport and an offset on it, an equipped-item wait an item and
     // a cap, both only on a row that re-pulls; on any row,
-    // each comp fits its size and no size has two, and a heroic zone buff
+    // each comp fits its size and no size has two of one mode, and a heroic zone buff
     // names a spell for both factions.
     // `rosterEntries`, when given, is the parent map's roster, and every focus
     // entry must be on it, or at least one when the start summons the focus —

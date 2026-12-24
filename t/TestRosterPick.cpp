@@ -189,6 +189,14 @@ TEST(DcRosterPick, CompPerSizeAndTheDefault)
     EXPECT_EQ(CompFor(comps, 25)->tanks, 3u);
     EXPECT_EQ(CompFor(comps, 10)->healers, 3u);
     EXPECT_EQ(CompFor(comps, 5), nullptr);
+    EXPECT_EQ(CompFor(comps, 25, true)->tanks, 3u);
+
+    std::vector<SizedComp> const both = {{10, C(2, 3)}, {25, C(3, 6), true}, {25, C(2, 5)}};
+    EXPECT_EQ(CompFor(both, 25)->healers, 5u);
+    EXPECT_EQ(CompFor(both, 25, true)->healers, 6u);
+    EXPECT_EQ(CompFor(both, 10, true)->healers, 3u);
+    std::vector<SizedComp> const heroicOnly = {{25, C(3, 6), true}};
+    EXPECT_EQ(CompFor(heroicOnly, 25), nullptr);
 
     Comp const d10 = DefaultComp(10);
     EXPECT_EQ(d10.tanks, 2u);

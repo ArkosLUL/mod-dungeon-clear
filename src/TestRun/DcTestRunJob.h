@@ -469,6 +469,7 @@ private:
     // pointer into the catalogue.
     bool _isScenario = false;
     std::vector<uint32> _focus;             // roster entries the run is scoped to
+    std::vector<uint32> _focusSpawns;
     DcTestDungeonRegistry::SuccessPredicate _success;
     uint32 _successGraceMs = 0;
     // The predicate's latch + grace clock (pure — DcTestRunVerdict.h).
@@ -556,6 +557,9 @@ private:
     // an aggro start, and the engage after a gossip start: the creature set on the tank, or
     // nullptr (with why) until a living one can be
     Creature* EngageFocus(Player* tank, std::string* why);
+    bool AllFocusSpawnsDead() const;
+    uint32 RespawnFocusSpawns(Map* map) const;
+    std::string DescribeFocusSpawns(Map* map) const;
     void ReviveAtDropPoint(Player* tank);
     DcTestDungeonRegistry::StartPoint EntryPoint() const;
     bool SendToDropPoint();

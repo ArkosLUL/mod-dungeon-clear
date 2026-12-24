@@ -196,10 +196,12 @@ a raid refuses `heroic`.
 A raid scenario of one boss pulls that boss again and again in the same
 instance: after a wipe the raid is revived at the drop point, refreshed
 (`maintenance`, cooldowns, health and mana, pets) and sent in again once the
-boss is back home, until the kill or `pulls=N` pulls (default 3). For a boss
-fought from vehicles (Flame Leviathan) the pull waits until every member sits in
-one: members on foot are sent to where the vehicles stand, and once everyone
-rides, those vehicles, riders and all, are moved to a line inside his arena.
+boss is back home, until the kill or `pulls=N` pulls (default 3). A trash pack
+(`rs-trash-*`) runs the same way: the kill is every mob of the pack dead, and
+the ones that died come back after a wipe. For a boss fought from vehicles
+(Flame Leviathan) the pull waits until every member sits in one: members on
+foot are sent to where the vehicles stand, and once everyone rides, those
+vehicles, riders and all, are moved to a line inside his arena.
 The refresh goes one member at a time, spaced so it never holds more of the
 world thread from the other raids on the realm than
 `DungeonClear.TestRun.RefreshShare` (half by default), and the raid gets 30 s

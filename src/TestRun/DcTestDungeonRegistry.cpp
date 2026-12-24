@@ -83,6 +83,14 @@ namespace DcTestDungeonRegistry
             return c;
         }
 
+        DcRosterPick::SizedComp SizedHeroic(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
+                                            std::vector<DcRosterPick::Need> needs = {})
+        {
+            DcRosterPick::SizedComp c = Sized(size, tanks, healers, std::move(needs));
+            c.heroic = true;
+            return c;
+        }
+
         DcRosterPick::SizedComp SizedMainTank(std::uint32_t size, std::uint32_t tanks, std::uint32_t healers,
                                               std::vector<DcRosterPick::Need> mainTank,
                                               std::vector<DcRosterPick::Need> needs = {})
@@ -236,6 +244,50 @@ namespace DcTestDungeonRegistry
             return row;
         }
 
+        std::vector<std::uint32_t> RubySanctumTrashAnd(std::vector<std::uint32_t> const& earlierBosses)
+        {
+            namespace R = DcRubySanctum;
+            std::vector<std::uint32_t> entries = { R::NPC_CHARSCALE_INVOKER, R::NPC_CHARSCALE_ASSAULTER,
+                                                   R::NPC_CHARSCALE_ELITE, R::NPC_CHARSCALE_COMMANDER };
+            entries.insert(entries.end(), earlierBosses.begin(), earlierBosses.end());
+            return entries;
+        }
+
+        Row RsRow(char const* token, char const* name, StartPoint drop, std::uint32_t focus, std::uint32_t bossId,
+                  std::vector<std::uint32_t> preDone, StartStep start, std::vector<DcRosterPick::SizedComp> comps,
+                  std::vector<std::uint32_t> const& earlierBosses = {})
+        {
+            return { token, name, DcRubySanctum::MAP, drop.x, drop.y, drop.z, drop.o, 80, "", 0,
+                     "rs", { focus }, BossStateEquals(bossId, kEncounterDone), 0, kRaidScenarioOverallTimeoutS, 0,
+                     std::move(preDone), std::move(start), RoomClear::Off,
+                     std::move(comps), RubySanctumTrashAnd(earlierBosses) };
+        }
+
+        Row RsHalionRow()
+        {
+            namespace R = DcRubySanctum;
+            std::vector<DcRosterPick::Need> const needs25 = { DcRosterPick::NeedClass(CLASS_SHAMAN, 2),
+                                                              DcRosterPick::NeedClass(CLASS_HUNTER, 2) };
+            Row row = RsRow("rs-halion", "Ruby Sanctum: Halion", {3156.0f, 498.3f, 72.7f, 1.571f}, R::NPC_HALION,
+                            R::BOSS_HALION, { R::BOSS_BALTHARUS, R::BOSS_SAVIANA, R::BOSS_ZARITHRIAN },
+                            AggroStart({}, true),
+                            { Sized(25, 2, 5, needs25), Sized(10, 2, 2), SizedHeroic(25, 3, 5, needs25),
+                              SizedHeroic(10, 2, 3, { DcRosterPick::NeedClass(CLASS_SHAMAN, 2) }) },
+                            { R::NPC_BALTHARUS, R::NPC_SAVIANA, R::NPC_ZARITHRIAN });
+            row.firstPullAfterS = 45;
+            return row;
+        }
+
+        Row RsTrashRow(char const* token, char const* name, StartPoint drop, std::vector<std::uint32_t> pack)
+        {
+            Row row{ token, name, DcRubySanctum::MAP, drop.x, drop.y, drop.z, drop.o, 80, "", 0,
+                     "rs", {}, FocusSpawnsDead(), 5, kRaidScenarioOverallTimeoutS, 0,
+                     {}, {}, RoomClear::Off,
+                     { Sized(25, 2, 5), Sized(10, 2, 2) }, RubySanctumTrashAnd({}) };
+            row.focusSpawns = std::move(pack);
+            return row;
+        }
+
         Row IccDeathwhisperRow()
         {
             namespace I = DcIcecrownCitadel;
@@ -325,6 +377,7 @@ namespace DcTestDungeonRegistry
     std::vector<Row> const& All()
     {
         namespace I = DcIcecrownCitadel;
+        namespace R = DcRubySanctum;
         // Entrances = areatrigger_teleport targets (acore_world). Stratholme
         // uses the main (Crusaders' Square) gate, not the service entrance.
         // Dire Maul East uses the courtyard portal by Pusillin's start.
@@ -463,13 +516,14 @@ namespace DcTestDungeonRegistry
             // Nightbane lands only after the urn.
             { "kara",            "Karazhan",                      532, -11100.00f, -2003.98f,   49.89f, 0.577f, 70, "" },
             // WotLK raids at 80, areatriggers 5379 (Ulduar), 5503 (Trial of the Crusader), 5243
-            // (Obsidian Sanctum), 5290 (Eye of Eternity) and 5670 (Icecrown Citadel). `toc` is already Trial of
-            // the Champion, hence `totc`.
+            // (Obsidian Sanctum), 5290 (Eye of Eternity), 5670 (Icecrown Citadel) and 5869 (Ruby Sanctum). `toc` is
+            // already Trial of the Champion, hence `totc`.
             { "uld",             "Ulduar",                        603,  -914.04f,  -148.98f,  463.14f, 6.280f, 80, "" },
             { "totc",            "Trial of the Crusader",         649,   563.61f,    80.68f,  395.20f, 1.590f, 80, "" },
             { "os",              "The Obsidian Sanctum",          615,  3228.58f,   385.86f,   65.55f, 1.578f, 80, "" },
             { "eoe",             "The Eye of Eternity",           616,   728.06f,  1329.03f,  275.00f, 5.515f, 80, "" },
             { "icc",             "Icecrown Citadel",              631,    76.86f,  2211.37f,   30.00f, 3.150f, 80, "" },
+            { "rs",              "The Ruby Sanctum",              724,  3274.00f,   533.53f,   87.67f, 3.160f, 80, "" },
 
             // --- SCENARIOS (Karazhan chess plan, T1). A scenario is a slice of
             // a parent row: an in-map drop point, a focus roster and (usually)
@@ -826,6 +880,30 @@ namespace DcTestDungeonRegistry
                                           I::BOSS_VALITHRIA_DREAMWALKER, I::BOSS_SINDRAGOSA_GAUNTLET,
                                           I::BOSS_SINDRAGOSA }),
                    GossipStart(I::NPC_HIGHLORD_TIRION_FORDRING_LK, {{{I::MENU_TIRION_LICH_KING, 0}}}), {}),
+
+            RsRow("rs-baltharus", "Ruby Sanctum: Baltharus the Warborn", {3153.1f, 430.5f, 84.7f, 4.712f},
+                  R::NPC_BALTHARUS, R::BOSS_BALTHARUS, {}, {}, { Sized(25, 2, 5), Sized(10, 2, 2) }),
+            RsRow("rs-saviana", "Ruby Sanctum: Saviana Ragefire", {3177.0f, 606.0f, 77.6f, 2.26f},
+                  R::NPC_SAVIANA, R::BOSS_SAVIANA, {}, {},
+                  { Sized(25, 2, 5, { DcRosterPick::NeedClass(CLASS_HUNTER, 1) }),
+                    Sized(10, 2, 2, { DcRosterPick::NeedClass(CLASS_HUNTER, 1) }) }),
+            RsRow("rs-zarithrian", "Ruby Sanctum: General Zarithrian", {3010.0f, 505.0f, 89.2f, 0.53f},
+                  R::NPC_ZARITHRIAN, R::BOSS_ZARITHRIAN, { R::BOSS_BALTHARUS, R::BOSS_SAVIANA },
+                  AggroStart({}, true), { Sized(25, 2, 5), Sized(10, 2, 2) },
+                  { R::NPC_BALTHARUS, R::NPC_SAVIANA }),
+            RsHalionRow(),
+            RsTrashRow("rs-trash-b", "Ruby Sanctum: trash pack B, Charscale Commander",
+                       {3121.0f, 533.3f, 72.9f, 2.01f},
+                       { R::SPAWN_PACK_B_COMMANDER, R::SPAWN_PACK_B_INVOKER_1, R::SPAWN_PACK_B_INVOKER_2,
+                         R::SPAWN_PACK_B_ASSAULTER_1, R::SPAWN_PACK_B_ASSAULTER_2 }),
+            RsTrashRow("rs-trash-e", "Ruby Sanctum: trash pack E, one Assaulter and two Invokers",
+                       {3274.0f, 533.531f, 87.665f, 4.383f},
+                       { R::SPAWN_PACK_E_ASSAULTER, R::SPAWN_PACK_E_INVOKER_1, R::SPAWN_PACK_E_INVOKER_2 }),
+            RsTrashRow("rs-trash-f", "Ruby Sanctum: trash pack F, two Assaulters and one Invoker",
+                       {3274.0f, 533.531f, 87.665f, 1.587f},
+                       { R::SPAWN_PACK_F_ASSAULTER_1, R::SPAWN_PACK_F_ASSAULTER_2, R::SPAWN_PACK_F_INVOKER }),
+            RsTrashRow("rs-trash-g", "Ruby Sanctum: trash pack G, two Charscale Elites",
+                       {3077.3f, 439.6f, 78.7f, 2.72f}, { R::SPAWN_PACK_G_ELITE_1, R::SPAWN_PACK_G_ELITE_2 }),
         };
         return rows;
     }
@@ -903,6 +981,8 @@ namespace DcTestDungeonRegistry
                 return "instanceData(" + std::to_string(p.dataId) + ")==" + std::to_string(p.value);
             case SuccessPredicate::Kind::BossStateEquals:
                 return "bossState(" + std::to_string(p.dataId) + ")==" + std::to_string(p.value);
+            case SuccessPredicate::Kind::FocusSpawnsDead:
+                return "focusSpawnsDead";
             case SuccessPredicate::Kind::None:
                 break;
         }
@@ -912,14 +992,15 @@ namespace DcTestDungeonRegistry
     std::string ValidateScenario(Row const& row, std::vector<Row> const& rows,
                                  std::vector<std::uint32_t> const* rosterEntries)
     {
-        std::set<std::uint32_t> compSizes;
+        std::set<std::pair<std::uint32_t, bool>> compSizes;
         for (DcRosterPick::SizedComp const& c : row.comps)
         {
             if (c.size < DcTestComp::kMinPartySize || c.size > DcTestComp::kMaxPartySize)
                 return "comp for size " + std::to_string(c.size) + " is outside " +
                        std::to_string(DcTestComp::kMinPartySize) + "-" + std::to_string(DcTestComp::kMaxPartySize);
-            if (!compSizes.insert(c.size).second)
-                return "two comps for size " + std::to_string(c.size);
+            if (!compSizes.insert({c.size, c.heroic}).second)
+                return "two " + std::string(c.heroic ? "heroic " : "") + "comps for size " +
+                       std::to_string(c.size);
             if (std::string const why = DcRosterPick::ValidateComp(c.comp, c.size); !why.empty())
                 return "comp for size " + std::to_string(c.size) + ": " + why;
         }
@@ -941,9 +1022,10 @@ namespace DcTestDungeonRegistry
                 return "focus/success/preDone/start/room clear/preDespawn/first pull wait/preData/useObjects set "
                        "on a row that is not a scenario (no scenarioOf)";
             if (row.start.seated || row.start.staging.IsSet() || row.start.boardAt.IsSet() || !row.preState.empty() ||
-                row.focusHome.IsSet() || row.enterAt.IsSet() || !row.preKill.empty() || row.replayEnter)
+                row.focusHome.IsSet() || row.enterAt.IsSet() || !row.preKill.empty() || row.replayEnter ||
+                !row.focusSpawns.empty())
                 return "seated start/staging line/board point/preState/focus home/entry point/preKill/replayed "
-                       "player-enter hook set on a row that is not a scenario (no scenarioOf)";
+                       "player-enter hook/focusSpawns set on a row that is not a scenario (no scenarioOf)";
             if (row.start.BoardsTransport() || row.start.transportBoardOffset.IsSet() || row.start.equipItem ||
                 row.start.equipItemWaitS)
                 return "transport board/equipped-item wait set on a row that is not a scenario (no scenarioOf)";
@@ -974,7 +1056,27 @@ namespace DcTestDungeonRegistry
         if (row.heroicLevel)
             return "scenarios offer no heroic mode (heroicLevel must be 0)";
 
-        if (row.focusEntries.empty())
+        if (row.focusSpawns.empty() == ReadsFocusSpawns(row.success))
+            return "focusSpawns and a success of dead spawns need each other";
+        if (!row.focusSpawns.empty())
+        {
+            if (!row.focusEntries.empty())
+                return "a row focuses entries or spawns, never both";
+            std::set<std::uint32_t> spawns;
+            for (std::uint32_t spawn : row.focusSpawns)
+            {
+                if (spawn == 0)
+                    return "focus spawn 0";
+                if (!spawns.insert(spawn).second)
+                    return "duplicate focus spawn " + std::to_string(spawn);
+            }
+            if (row.start.kind != StartStep::Kind::Aggro || !row.start.engageEntries.empty() || row.start.seated ||
+                row.start.focusOnEnter || row.start.BoardsTransport() || !row.preState.empty() ||
+                !row.preKill.empty())
+                return "focusSpawns take a plain aggro start: no gossip, teleport or object start, engage entries, "
+                       "seated start, focus on enter, transport board, preState or preKill";
+        }
+        else if (row.focusEntries.empty())
         {
             if (!SuccessIsKill(row.success) || !row.start.IsGossip())
                 return "scenario has no focusEntries; only a gossip start on a row whose success is a boss state "
