@@ -694,6 +694,14 @@ namespace DcTestDungeonRegistry
               { kFacelessHorror }, 0,
               { StorePersistent(DcUlduar::PERSISTENT_KEEPERS_MASK, DcUlduar::KEEPER_FREYA_BIT),
                 SetInstanceData(DcUlduar::DATA_KEEPER_TELEPORTED, 0) } },
+            { "uld-yogg-alone",  "Ulduar: Yogg-Saron, no Keeper", DcUlduar::MAP, 1866.0f, -24.0f, 334.2f, 0.0f, 80, "", 0,
+              "uld", { DcUlduar::NPC_SARA }, BossStateEquals(DcUlduar::BOSS_YOGGSARON, kEncounterDone), 0,
+              kRaidScenarioOverallTimeoutS, 0,
+              {}, TeleportStart(1896.0f, -25.0f, 332.3f, 0.0f), RoomClear::Off,
+              { Sized(25, 2, 4), Sized(10, 2, 2) },
+              { kFacelessHorror }, 0,
+              { StorePersistent(DcUlduar::PERSISTENT_KEEPERS_MASK, 0),
+                SetInstanceData(DcUlduar::DATA_KEEPER_TELEPORTED, 0) } },
 
             // Ulduar: Thorim. Damage to any of the arena's start pack starts him, so the start
             // engages the Behemoth. Drop is inside the arena's north-east edge, so the fence closes

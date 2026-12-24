@@ -1219,6 +1219,20 @@ TEST(DcTestDungeonRegistryTest, AlgalonYoggSaronAndThorimScenarioRows)
     EXPECT_EQ(yogg->preDespawn, (std::vector<std::uint32_t>{33772}));
     EXPECT_TRUE(yogg->useObjects.empty());
 
+    Row const* alone = Find("uld-yogg-alone");
+    ASSERT_NE(alone, nullptr);
+    EXPECT_STREQ(alone->scenarioOf, "uld");
+    EXPECT_EQ(alone->focusEntries, yogg->focusEntries);
+    EXPECT_EQ(R::DescribePredicate(alone->success), R::DescribePredicate(yogg->success));
+    EXPECT_FLOAT_EQ(alone->x, yogg->x);
+    EXPECT_FLOAT_EQ(alone->y, yogg->y);
+    EXPECT_FLOAT_EQ(alone->start.point.x, yogg->start.point.x);
+    EXPECT_FLOAT_EQ(alone->start.point.y, yogg->start.point.y);
+    EXPECT_EQ(alone->preDespawn, yogg->preDespawn);
+    ASSERT_EQ(alone->preData.size(), 2u);
+    EXPECT_EQ(R::DescribeWrite(alone->preData[0]), "persistent(0,0)");
+    EXPECT_EQ(R::DescribeWrite(alone->preData[1]), "setData(815,0)");
+
     // Thorim: the start engages the arena pack's Behemoth, the focus stays him
     EXPECT_EQ(thorim->focusEntries, (std::vector<std::uint32_t>{32865}));
     EXPECT_EQ(R::DescribePredicate(thorim->success), "bossState(8)==3");
