@@ -74,11 +74,12 @@ namespace DcRosterPick
         return out;
     }
 
-    Comp const* CompFor(std::vector<SizedComp> const& comps, std::size_t size)
+    Comp const* CompFor(std::vector<SizedComp> const& comps, std::size_t size, bool heroic)
     {
-        for (SizedComp const& c : comps)
-            if (c.size == size)
-                return &c.comp;
+        for (bool const wanted : {heroic, false})
+            for (SizedComp const& c : comps)
+                if (c.size == size && c.heroic == wanted)
+                    return &c.comp;
         return nullptr;
     }
 

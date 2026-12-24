@@ -92,6 +92,22 @@ namespace
         return b ? "yes" : "no";
     }
 
+    struct SpawnBodies
+    {
+        Creature* living = nullptr;
+        Creature* dead = nullptr;
+    };
+
+    SpawnBodies BodiesOfSpawn(Map* map, uint32 spawnId)
+    {
+        SpawnBodies out;
+        auto const bounds = map->GetCreatureBySpawnIdStore().equal_range(spawnId);
+        for (auto it = bounds.first; it != bounds.second; ++it)
+            if (Creature* c = it->second; c && c->IsInWorld())
+                (c->IsAlive() ? out.living : out.dead) = c;
+        return out;
+    }
+
     struct EntryCollector
     {
         std::vector<uint32> const& entries;
@@ -404,7 +420,9 @@ void DcTestRunJob::LogStartHeld(Player* anchor, DcTestRepull::Focus const& focus
         add("members not ready: " + MembersNotReady());
     if (hold.focus)
         add(Acore::StringFormat("focus {}: present {}, alive {}, in combat {}, returning {}, attackable {}{}",
-                                JoinEntries(_focus), YesNo(focus.present), YesNo(focus.alive),
+                                _focusSpawns.empty() ? JoinEntries(_focus)
+                                                     : DescribeFocusSpawns(anchor->GetMap()),
+                                YesNo(focus.present), YesNo(focus.alive),
                                 YesNo(focus.inCombat), YesNo(focus.returning), YesNo(focus.attackable),
                                 focus.requireAttackable ? " (required)" : ""));
     if (hold.gossip)
@@ -528,7 +546,7 @@ DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
             return;
         f.alive = true;
         if (c->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) || c->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) ||
-            c->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
+            c->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE) || !c->IsVisible())
             f.attackable = false;
         if (c->IsInCombat())
             f.inCombat = true;
@@ -538,6 +556,16 @@ DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
         if (c->IsInEvadeMode() || (mm && mm->GetCurrentMovementGeneratorType() == HOME_MOTION_TYPE))
             f.returning = true;
     };
+    if (!_focusSpawns.empty())
+    {
+        for (uint32 spawnId : _focusSpawns)
+        {
+            SpawnBodies const bodies = BodiesOfSpawn(anchor->GetMap(), spawnId);
+            consider(bodies.living ? bodies.living : bodies.dead);
+            f.packWhole = f.packWhole && bodies.living;
+        }
+        return f;
+    }
     auto const isFocus = [this](uint32 entry)
     { return std::find(_focus.begin(), _focus.end(), entry) != _focus.end(); };
 
@@ -863,6 +891,19 @@ Creature* DcTestRunJob::EngageFocus(Player* tank, std::string* why)
         *why = "no living tank";
         return nullptr;
     }
+    if (!_focusSpawns.empty())
+    {
+        Creature* first = nullptr;
+        for (uint32 spawnId : _focusSpawns)
+            if (Creature* target = BodiesOfSpawn(tank->GetMap(), spawnId).living)
+            {
+                target->EngageWithTarget(tank);
+                first = first ? first : target;
+            }
+        if (!first)
+            *why = "no living creature of the pack on the map";
+        return first;
+    }
     // the encounter may start from a creature other than the focus (Thorim's arena pack)
     std::vector<uint32> const& entries = _start.engageEntries.empty() ? _focus : _start.engageEntries;
     for (uint32 entry : entries)
@@ -1147,6 +1188,48 @@ void DcTestRunJob::GiveEnterAid(DcTestRepull::EnterAid aid, Player* anchor)
     LOG_INFO("playerbots.dungeonclear",
              "TESTRUN {} pull {}/{}: focus {} up but not attackable, {} member(s) made to look again", _record.runId,
              _pullTracker.pulls + 1, _pullCap, JoinEntries(_focus), nudged);
+}
+
+bool DcTestRunJob::AllFocusSpawnsDead() const
+{
+    Player* const anchor = AnchorInInstance();
+    Map* const map = anchor ? anchor->GetMap() : nullptr;
+    if (!map || _focusSpawns.empty())
+        return false;
+    // a decayed corpse leaves the map, only its respawn time still tells it from a spawn that never loaded
+    return std::all_of(_focusSpawns.begin(), _focusSpawns.end(),
+                       [map](uint32 spawnId)
+                       { return !BodiesOfSpawn(map, spawnId).living && map->GetCreatureRespawnTime(spawnId) != 0; });
+}
+
+uint32 DcTestRunJob::RespawnFocusSpawns(Map* map) const
+{
+    uint32 sent = 0;
+    for (uint32 spawnId : _focusSpawns)
+    {
+        SpawnBodies const bodies = BodiesOfSpawn(map, spawnId);
+        if (bodies.living || !map->GetCreatureRespawnTime(spawnId))
+            continue;
+        if (bodies.dead)
+            bodies.dead->Respawn(true);
+        else
+            map->ForceCreatureRespawn(spawnId);
+        ++sent;
+    }
+    return sent;
+}
+
+std::string DcTestRunJob::DescribeFocusSpawns(Map* map) const
+{
+    std::string out = "pack of spawns";
+    for (uint32 spawnId : _focusSpawns)
+    {
+        char const* const state = BodiesOfSpawn(map, spawnId).living       ? "alive"
+                                  : map->GetCreatureRespawnTime(spawnId) ? "dead"
+                                                                         : "not on the map";
+        out += Acore::StringFormat(" {} ({})", spawnId, state);
+    }
+    return out;
 }
 
 std::vector<Creature*> DcTestRunJob::FocusCreaturesOnMap(Map* map) const
@@ -1679,6 +1762,14 @@ void DcTestRunJob::TickRepull(Player* tank, uint32 dt, uint32 mask, DcTestRun::O
     {
         GiveEnterAid(aid, anchor);
         _pullTracker.EnterAidGiven();
+    }
+
+    if (_pullTracker.PackRespawnDue(s))
+    {
+        _pullTracker.MarkPackRespawned();
+        if (uint32 const sent = RespawnFocusSpawns(anchor->GetMap()))
+            LOG_INFO("playerbots.dungeonclear", "TESTRUN {} pull {}/{}: {} dead pack member(s) respawned",
+                     _record.runId, _pullTracker.pulls + 1, _pullCap, sent);
     }
 
     // a start step that runs but fails has its own "start waits" line

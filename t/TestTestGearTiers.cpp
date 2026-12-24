@@ -38,6 +38,7 @@ TEST(DcTestGearTiersTest, ExpansionOfKnownMaps)
     EXPECT_EQ(ExpansionOf(615), Expansion::Wotlk);
     EXPECT_EQ(ExpansionOf(616), Expansion::Wotlk);
     EXPECT_EQ(ExpansionOf(631), Expansion::Wotlk);
+    EXPECT_EQ(ExpansionOf(724), Expansion::Wotlk);    // Ruby Sanctum
 }
 
 TEST(DcTestGearTiersTest, EveryRegistryRowIsClassified)

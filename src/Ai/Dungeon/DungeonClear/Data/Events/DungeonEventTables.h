@@ -6059,6 +6059,41 @@ namespace DcIcecrownCitadel
     constexpr uint32 NPC_DARKFALLEN_TACTICIAN     = 37666;
 }
 
+namespace DcRubySanctum
+{
+    constexpr uint32 MAP = 724;
+
+    // must match DataTypes in the core's ruby_sanctum.h
+    constexpr uint32 BOSS_BALTHARUS  = 0;
+    constexpr uint32 BOSS_ZARITHRIAN = 1;
+    constexpr uint32 BOSS_SAVIANA    = 2;
+    constexpr uint32 BOSS_HALION     = 6;
+
+    constexpr uint32 NPC_BALTHARUS  = 39751;
+    constexpr uint32 NPC_ZARITHRIAN = 39746;
+    constexpr uint32 NPC_SAVIANA    = 39747;
+    constexpr uint32 NPC_HALION     = 39863;
+
+    constexpr uint32 NPC_CHARSCALE_INVOKER   = 40417;
+    constexpr uint32 NPC_CHARSCALE_ASSAULTER = 40419;
+    constexpr uint32 NPC_CHARSCALE_ELITE     = 40421;
+    constexpr uint32 NPC_CHARSCALE_COMMANDER = 40423;
+
+    constexpr uint32 SPAWN_PACK_B_COMMANDER   = 202824;
+    constexpr uint32 SPAWN_PACK_B_INVOKER_1   = 202801;
+    constexpr uint32 SPAWN_PACK_B_INVOKER_2   = 202802;
+    constexpr uint32 SPAWN_PACK_B_ASSAULTER_1 = 202812;
+    constexpr uint32 SPAWN_PACK_B_ASSAULTER_2 = 202813;
+    constexpr uint32 SPAWN_PACK_E_ASSAULTER   = 202816;
+    constexpr uint32 SPAWN_PACK_E_INVOKER_1   = 202807;
+    constexpr uint32 SPAWN_PACK_E_INVOKER_2   = 202808;
+    constexpr uint32 SPAWN_PACK_F_ASSAULTER_1 = 202817;
+    constexpr uint32 SPAWN_PACK_F_ASSAULTER_2 = 202818;
+    constexpr uint32 SPAWN_PACK_F_INVOKER     = 202809;
+    constexpr uint32 SPAWN_PACK_G_ELITE_1     = 202819;
+    constexpr uint32 SPAWN_PACK_G_ELITE_2     = 202820;
+}
+
 // Ulduar (map 603), off the core's ulduar.h and the world DB. Shared by the roster
 // patch and the test harness's Ulduar scenarios.
 namespace DcUlduar

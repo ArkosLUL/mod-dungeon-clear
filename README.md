@@ -196,10 +196,12 @@ a raid refuses `heroic`.
 A raid scenario of one boss pulls that boss again and again in the same
 instance: after a wipe the raid is revived at the drop point, refreshed
 (`maintenance`, cooldowns, health and mana, pets) and sent in again once the
-boss is back home, until the kill or `pulls=N` pulls (default 3). For a boss
-fought from vehicles (Flame Leviathan) the pull waits until every member sits in
-one: members on foot are sent to where the vehicles stand, and once everyone
-rides, those vehicles, riders and all, are moved to a line inside his arena.
+boss is back home, until the kill or `pulls=N` pulls (default 3). A trash pack
+(`rs-trash-*`) runs the same way: the kill is every mob of the pack dead, and
+the ones that died come back after a wipe. For a boss fought from vehicles
+(Flame Leviathan) the pull waits until every member sits in one: members on
+foot are sent to where the vehicles stand, and once everyone rides, those
+vehicles, riders and all, are moved to a line inside his arena.
 The refresh goes one member at a time, spaced so it never holds more of the
 world thread from the other raids on the realm than
 `DungeonClear.TestRun.RefreshShare` (half by default), and the raid gets 30 s
@@ -221,14 +223,15 @@ login. A template's `exclude` line keeps gear off its members. A raid source is
 each epic its bosses, chests and other spawns drop in the difficulties it names
 and not in the others: `icc` is all of Icecrown Citadel plus the quest axe
 Shadow's Edge, `icc heroic` only its heroic modes, `ruby sanctum` all of the
-Ruby Sanctum. `emblem of frost` is what Emblems of Frost buy, `wrathful
-gladiator` the Wrathful Gladiator's PvP gear. A source also covers what its
-items buy or craft, emblems aside (`icc` leaves Frost emblem gear to `emblem of
-frost`), and any item sharing a covered item's name and item level. The gear
-pass picks from the rest, so a target that gear can't reach ends at the best
-average it gives. `reputation = ashen verdict` makes the members exalted with
-the Ashen Verdict before gearing, which puts its rings in reach, and lets each
-member wear only the one that scores best for its spec, as a player owns one.
+Ruby Sanctum, `ruby sanctum heroic` only its heroic modes. `emblem of frost` is
+what Emblems of Frost buy, `wrathful gladiator` the Wrathful Gladiator's PvP
+gear. A source also covers what its items buy or craft, emblems aside (`icc`
+leaves Frost emblem gear to `emblem of frost`), and any item sharing a covered
+item's name and item level. The gear pass picks from the rest, so a target that
+gear can't reach ends at the best average it gives. `reputation = ashen
+verdict` makes the members exalted with the Ashen Verdict before gearing, which
+puts its rings in reach, and lets each member wear only the one that scores
+best for its spec, as a player owns one.
 `.dc test roster respec <pool>` does that for the death knights of a pool
 created before, then gives every member whose talents disagree with its
 recorded spec (points left unspent, most of them in another tree, or another

@@ -289,6 +289,7 @@ void DcTestRunJob::InitIdentity(Player* gm, DcTestDungeonRegistry::Row const& ro
 
     _isScenario = DcTestDungeonRegistry::IsScenario(row);
     _focus = row.focusEntries;
+    _focusSpawns = row.focusSpawns;
     _success = row.success;
     _successGraceMs = row.successGraceS * 1000;
     _grace = DcTestRun::ScenarioGrace{};
@@ -1794,16 +1795,25 @@ void DcTestRunJob::TickStarting()
         }
         // collected first, a despawn can take the creature out of the store
         std::vector<Creature*> doomed;
+        std::size_t kept = 0;
         for (auto const& kv : map->GetCreatureBySpawnIdStore())
         {
             Creature* c = kv.second;
-            if (c && c->IsAlive() && std::find(_preDespawn.begin(), _preDespawn.end(), c->GetEntry()) != _preDespawn.end())
+            if (!c || !c->IsAlive() ||
+                std::find(_preDespawn.begin(), _preDespawn.end(), c->GetEntry()) == _preDespawn.end())
+                continue;
+            if (std::find(_focusSpawns.begin(), _focusSpawns.end(), c->GetSpawnId()) != _focusSpawns.end())
+                ++kept;
+            else
                 doomed.push_back(c);
         }
         for (Creature* c : doomed)
             c->DespawnOrUnsummon();
-        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} preDespawn: {} creature(s) removed", _record.runId,
-                 doomed.size());
+        LOG_INFO("playerbots.dungeonclear", "TESTRUN {} preDespawn: {} creature(s) removed{}", _record.runId,
+                 doomed.size(),
+                 _focusSpawns.empty() ? std::string()
+                                      : ", " + std::to_string(kept) + " of the pack's " +
+                                            std::to_string(_focusSpawns.size()) + " kept");
     }
     _preDespawnApplied = true;
 
@@ -2536,7 +2546,9 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
             {
                 bool const wasHeld = _grace.held;
                 bool holds = wasHeld;  // latched: no need to re-read once met
-                if (!wasHeld)
+                if (!wasHeld && DcTestDungeonRegistry::ReadsFocusSpawns(_success))
+                    holds = DcTestDungeonRegistry::PredicateHolds(_success, AllFocusSpawnsDead() ? 1u : 0u);
+                else if (!wasHeld)
                     if (InstanceScript* inst = DcTargeting::GetInstanceScript(tank))
                     {
                         uint32 const observed = DcTestDungeonRegistry::ReadsBossState(_success)
@@ -2810,8 +2822,8 @@ void DcTestRunJob::TickMonitoring(uint32 dt)
     if (DcTestRun::IsSuccess(verdict))
     {
         _record.successBy = DcTestRun::SuccessBy(obs, verdict);
-        // a kill predicate has no grace, so no tail to wait for
-        _record.tailPending = _record.successBy != "allCleared" && _successGraceMs > 0;
+        _record.tailPending = _record.successBy != "allCleared" && _successGraceMs > 0 &&
+                              !DcTestDungeonRegistry::SuccessIsKill(_success);
         if (_isScenario)
             LOG_INFO("playerbots.dungeonclear", "TESTRUN {} scenario success by {}{}",
                      _record.runId, _record.successBy,

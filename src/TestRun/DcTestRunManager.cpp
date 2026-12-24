@@ -362,7 +362,7 @@ bool DcTestRunManager::StartPool(Player* gm, std::string const& dungeonToken, st
             return fail(StartErr::BadPool, why);
     }
 
-    DcRosterPick::Comp const* declared = DcRosterPick::CompFor(row->comps, runSize);
+    DcRosterPick::Comp const* declared = DcRosterPick::CompFor(row->comps, runSize, difficulty.heroic);
     DcRosterPick::Comp const comp = declared ? *declared : DcRosterPick::DefaultComp(runSize);
 
     std::vector<DcRosterPick::Member> members;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -594,6 +595,12 @@ TEST(DcTestDungeonRegistryTest, RowCompsValidatePerSize)
     Row r = boss;
     r.comps = {SizedComp{10, c10}, SizedComp{10, c10}};
     EXPECT_NE(ValidateScenario(r, rows), "");  // two comps for one size
+
+    r = boss;
+    r.comps = {SizedComp{10, c10}, SizedComp{10, c10, true}};
+    EXPECT_EQ(ValidateScenario(r, rows), "");
+    r.comps.push_back(SizedComp{10, c10, true});
+    EXPECT_NE(ValidateScenario(r, rows).find("two heroic comps for size 10"), std::string::npos);
 
     r = boss;
     r.comps = {SizedComp{5, c25}};
@@ -1814,6 +1821,58 @@ TEST(DcTestDungeonRegistryTest, OnlyAGossipStartOnABossKillRowGoesWithoutFocus)
     }
 }
 
+TEST(DcTestDungeonRegistryTest, FocusSpawnsStandInForFocusEntriesOnAPlainAggroStart)
+{
+    namespace R = DcTestDungeonRegistry;
+    std::vector<Row> const rows = ScenarioFixture();
+    std::vector<std::uint32_t> const roster = {15550, 15687, 16457};
+
+    Row pack = BossRow();
+    pack.focusEntries.clear();
+    pack.focusSpawns = {135951, 135952};
+    pack.success = R::FocusSpawnsDead();
+    pack.start = {};
+    EXPECT_EQ(ValidateScenario(pack, rows), "");
+    EXPECT_EQ(ValidateScenario(pack, rows, &roster), "");
+    EXPECT_TRUE(R::SuccessIsKill(pack.success));
+    EXPECT_FALSE(R::ReadsBossState(pack.success));
+    EXPECT_EQ(R::DescribePredicate(pack.success), "focusSpawnsDead");
+    EXPECT_TRUE(R::PredicateHolds(pack.success, 1));
+    EXPECT_FALSE(R::PredicateHolds(pack.success, 0));
+
+    Row r = pack;
+    r.focusEntries = {16812};
+    EXPECT_NE(ValidateScenario(r, rows).find("never both"), std::string::npos);
+    r = pack;
+    r.focusSpawns = {135951, 135951};
+    EXPECT_NE(ValidateScenario(r, rows).find("duplicate focus spawn"), std::string::npos);
+    r = pack;
+    r.focusSpawns = {0};
+    EXPECT_NE(ValidateScenario(r, rows).find("focus spawn 0"), std::string::npos);
+    r = pack;
+    r.focusSpawns.clear();
+    EXPECT_NE(ValidateScenario(r, rows).find("need each other"), std::string::npos);
+    r = pack;
+    r.success = BossRow().success;
+    EXPECT_NE(ValidateScenario(r, rows).find("need each other"), std::string::npos);
+
+    std::vector<Row> notPlain(8, pack);
+    notPlain[0].start = BossRow().start;
+    notPlain[1].start = R::TeleportStart(-10880.0f, -1700.0f, 90.5f, 0.0f);
+    notPlain[2].start = R::ObjectStart({194739});
+    notPlain[3].start = R::AggroStart({16457});
+    notPlain[4].start.seated = true;
+    notPlain[5].start.focusOnEnter = true;
+    notPlain[6].preState = {R::BossStateTo(2, R::kEncounterNotStarted)};
+    notPlain[7].preKill = {16457};
+    for (std::size_t i = 0; i < notPlain.size(); ++i)
+        EXPECT_NE(ValidateScenario(notPlain[i], rows).find("plain aggro start"), std::string::npos) << i;
+
+    Row plain = rows[0];
+    plain.focusSpawns = {135951};
+    EXPECT_NE(ValidateScenario(plain, rows), "");
+}
+
 TEST(DcTestDungeonRegistryTest, ATransportBoardAndAnEquippedItemWaitAreValidated)
 {
     namespace R = DcTestDungeonRegistry;
@@ -2417,8 +2476,142 @@ TEST(DcTestDungeonRegistryTest, IcecrownCitadelGunshipScenarioRow)
         {
             EXPECT_FALSE(row.start.BoardsTransport()) << row.token;
             EXPECT_EQ(row.start.equipItem, 0u) << row.token;
-            EXPECT_FALSE(row.focusEntries.empty() && IsScenario(row)) << row.token;
+            EXPECT_FALSE(row.focusEntries.empty() && row.focusSpawns.empty() && IsScenario(row)) << row.token;
         }
+}
+
+TEST(DcTestDungeonRegistryTest, RubySanctumIsAWrathRaidRow)
+{
+    Row const* rs = Find("rs");
+    ASSERT_NE(rs, nullptr);
+    EXPECT_EQ(rs->mapId, 724u);
+    EXPECT_EQ(rs->recommendedLevel, 80u);
+    EXPECT_EQ(rs->heroicLevel, 0u);
+    EXPECT_NEAR(rs->x, 3274.0f, 0.01f);
+    EXPECT_NEAR(rs->y, 533.53f, 0.01f);
+    EXPECT_FALSE(IsScenario(*rs));
+    EXPECT_EQ(Find("724"), rs);
+}
+
+TEST(DcTestDungeonRegistryTest, RubySanctumBossScenarioRows)
+{
+    namespace R = DcTestDungeonRegistry;
+    struct Expected
+    {
+        char const* token;
+        std::uint32_t npc;
+        std::uint32_t bossId;
+        std::vector<std::uint32_t> preDone;
+        std::vector<std::uint32_t> gone;
+        bool attackable;
+        std::uint32_t firstPullAfterS;
+        float homeX, homeY;
+    };
+    std::vector<std::uint32_t> const trash = {40417, 40419, 40421, 40423};
+    std::vector<Expected> const expected = {
+        {"rs-baltharus", 39751, 0, {}, {}, false, 0, 3153.06f, 389.49f},
+        {"rs-saviana", 39747, 2, {}, {}, false, 0, 3151.39f, 636.85f},
+        {"rs-zarithrian", 39746, 1, {0, 2}, {39751, 39747}, true, 0, 3049.7f, 528.13f},
+        {"rs-halion", 39863, 6, {0, 2, 1}, {39751, 39747, 39746}, true, 45, 3156.04f, 533.27f},
+    };
+    std::vector<std::uint32_t> const roster = {39751, 39747, 39746, 39863};
+    for (Expected const& e : expected)
+    {
+        Row const* row = Find(e.token);
+        ASSERT_NE(row, nullptr) << e.token;
+        EXPECT_STREQ(row->scenarioOf, "rs") << e.token;
+        EXPECT_EQ(row->mapId, 724u) << e.token;
+        EXPECT_EQ(row->focusEntries, (std::vector<std::uint32_t>{e.npc})) << e.token;
+        EXPECT_TRUE(row->focusSpawns.empty()) << e.token;
+        EXPECT_EQ(R::DescribePredicate(row->success), "bossState(" + std::to_string(e.bossId) + ")==3") << e.token;
+        EXPECT_EQ(row->successGraceS, 0u) << e.token;
+        EXPECT_EQ(row->preDone, e.preDone) << e.token;
+        std::vector<std::uint32_t> despawned = trash;
+        despawned.insert(despawned.end(), e.gone.begin(), e.gone.end());
+        EXPECT_EQ(row->preDespawn, despawned) << e.token;
+        EXPECT_TRUE(row->preData.empty()) << e.token;
+        EXPECT_STREQ(R::StartStepName(row->start), "aggro") << e.token;
+        EXPECT_EQ(row->start.attackableFocus, e.attackable) << e.token;
+        EXPECT_EQ(row->firstPullAfterS, e.firstPullAfterS) << e.token;
+        EXPECT_EQ(row->overallTimeoutS, R::kRaidScenarioOverallTimeoutS) << e.token;
+        EXPECT_EQ(row->clearRoomBeforeBoss, R::RoomClear::Off) << e.token;
+        EXPECT_GT(std::hypot(row->x - e.homeX, row->y - e.homeY), 30.0f) << e.token;
+        EXPECT_EQ(ValidateScenario(*row, All(), &roster), "") << e.token;
+
+        for (bool const heroic : {false, true})
+            for (std::uint32_t size : {25u, 10u})
+            {
+                DcRosterPick::Comp const* c = DcRosterPick::CompFor(row->comps, size, heroic);
+                ASSERT_NE(c, nullptr) << e.token << " " << size;
+                bool const halionHeroic = heroic && e.npc == 39863;
+                EXPECT_EQ(c->tanks, halionHeroic && size == 25 ? 3u : 2u) << e.token << " " << size;
+                EXPECT_EQ(c->healers, size == 25 ? 5u : (halionHeroic ? 3u : 2u)) << e.token << " " << size;
+                EXPECT_EQ(DcRosterPick::ValidateComp(*c, size), "") << e.token << " " << size;
+            }
+    }
+
+    auto const needs = [](char const* token, std::uint32_t size, bool heroic)
+    {
+        std::map<std::uint32_t, std::uint32_t> perClass;
+        for (DcRosterPick::Need const& n : DcRosterPick::CompFor(Find(token)->comps, size, heroic)->needs)
+            perClass[n.classId] = n.count;
+        return perClass;
+    };
+    using Needs = std::map<std::uint32_t, std::uint32_t>;
+    EXPECT_EQ(needs("rs-halion", 25, false), (Needs{{3, 2}, {7, 2}}));
+    EXPECT_EQ(needs("rs-halion", 25, true), (Needs{{3, 2}, {7, 2}}));
+    EXPECT_EQ(needs("rs-halion", 10, false), Needs{});
+    EXPECT_EQ(needs("rs-halion", 10, true), (Needs{{7, 2}}));
+    EXPECT_EQ(needs("rs-saviana", 10, false), (Needs{{3, 1}}));
+    EXPECT_EQ(needs("rs-saviana", 25, false), (Needs{{3, 1}}));
+}
+
+TEST(DcTestDungeonRegistryTest, RubySanctumTrashRowsPullOnePackEach)
+{
+    namespace R = DcTestDungeonRegistry;
+    struct Spawn
+    {
+        std::uint32_t id;
+        float x, y;
+    };
+    std::vector<std::pair<char const*, std::vector<Spawn>>> const expected = {
+        {"rs-trash-b",
+         {{202824, 3100.12f, 577.726f}, {202801, 3092.8f, 580.957f}, {202802, 3097.23f, 585.186f},
+          {202812, 3103.34f, 585.104f}, {202813, 3107.57f, 580.652f}}},
+        {"rs-trash-e", {{202816, 3254.51f, 471.26f}, {202807, 3248.99f, 481.622f}, {202808, 3262.91f, 479.628f}}},
+        {"rs-trash-f", {{202817, 3268.57f, 589.602f}, {202818, 3280.63f, 596.832f}, {202809, 3269.8f, 601.389f}}},
+        {"rs-trash-g", {{202819, 3031.67f, 448.925f}, {202820, 3047.01f, 464.252f}}},
+    };
+    std::vector<std::uint32_t> const roster = {39751, 39747, 39746, 39863};
+    std::set<std::uint32_t> pulled;
+    for (auto const& [token, spawns] : expected)
+    {
+        Row const* row = Find(token);
+        ASSERT_NE(row, nullptr) << token;
+        EXPECT_STREQ(row->scenarioOf, "rs") << token;
+        EXPECT_EQ(row->mapId, 724u) << token;
+        EXPECT_TRUE(row->focusEntries.empty()) << token;
+        std::vector<std::uint32_t> ids;
+        for (Spawn const& s : spawns)
+        {
+            ids.push_back(s.id);
+            EXPECT_TRUE(pulled.insert(s.id).second) << token << " " << s.id;
+            EXPECT_GT(std::hypot(row->x - s.x, row->y - s.y), 35.0f) << token << " " << s.id;
+        }
+        EXPECT_EQ(row->focusSpawns, ids) << token;
+        EXPECT_EQ(R::DescribePredicate(row->success), "focusSpawnsDead") << token;
+        EXPECT_GT(row->successGraceS, 0u) << token;
+        EXPECT_EQ(row->preDespawn, (std::vector<std::uint32_t>{40417, 40419, 40421, 40423})) << token;
+        EXPECT_TRUE(row->preDone.empty()) << token;
+        EXPECT_STREQ(R::StartStepName(row->start), "aggro") << token;
+        EXPECT_EQ(row->clearRoomBeforeBoss, R::RoomClear::Off) << token;
+        EXPECT_EQ(ValidateScenario(*row, All(), &roster), "") << token;
+        EXPECT_EQ(DcRosterPick::CompFor(row->comps, 25)->healers, 5u) << token;
+        EXPECT_EQ(DcRosterPick::CompFor(row->comps, 10)->healers, 2u) << token;
+    }
+    for (Row const& row : All())
+        if (std::string(row.token).rfind("rs-trash-", 0) != 0)
+            EXPECT_TRUE(row.focusSpawns.empty()) << row.token;
 }
 
 TEST(DcTestDungeonRegistryTest, OnlyIcecrownCitadelBossRowsCarryTheHeroicZoneBuff)

@@ -23,6 +23,7 @@ using DcTestRepull::Focus;
 using DcTestRepull::FocusReady;
 using DcTestRepull::kBlessWaitMs;
 using DcTestRepull::kEncounterOverMs;
+using DcTestRepull::kPackRespawnRetryMs;
 using DcTestRepull::kReviveRetryMs;
 using DcTestRepull::kSettleMs;
 using DcTestRepull::kStartHeldLogMs;
@@ -1694,6 +1695,78 @@ TEST(DcTestRepullTest, AnUnattackableFocusHoldsTheStartWhileItIsHelped)
     Sample up = Submerged();
     up.focus.attackable = true;
     EXPECT_EQ(StepAggro(t, up), Action::Start);
+}
+
+TEST(DcTestRepullTest, APackWithADeadMemberHoldsTheStartUntilItIsWhole)
+{
+    Sample broken = Ready();
+    broken.focus.packWhole = false;
+    EXPECT_FALSE(FocusReady(broken.focus, false));
+    EXPECT_TRUE(FocusReady(Ready().focus, false));
+
+    Tracker t;
+    ASSERT_EQ(StepAggro(t, broken), Action::Refresh);
+    EXPECT_EQ(StepUntil(t, broken, kSettleMs + 60 * 1000), Action::None);
+    EXPECT_TRUE(t.Holds(broken, false).focus);
+    EXPECT_EQ(StepAggro(t, Ready()), Action::Start);
+}
+
+TEST(DcTestRepullTest, AWipeRespawnsTheDeadPackMembersOnceTheSurvivorsAreHome)
+{
+    Tracker t;
+    StartFirstPull(t);
+    Sample fight = Fighting();
+    fight.encounterInProgress = false;
+    ASSERT_EQ(StepAggro(t, fight), Action::None);
+    fight.focus.packWhole = false;
+    ASSERT_EQ(StepAggro(t, fight), Action::None);
+    EXPECT_FALSE(t.PackRespawnDue(fight));
+
+    Sample lost = fight;
+    lost.focus.inCombat = false;
+    lost.focus.returning = true;
+    lost.anyAlive = false;
+    lost.anyDead = true;
+    lost.allReady = false;
+    ASSERT_EQ(StepUntil(t, lost, kWipeGrace * 2), Action::Wipe);
+    ASSERT_EQ(StepAggro(t, lost), Action::None);
+    EXPECT_FALSE(t.PackRespawnDue(lost));
+
+    lost.focus.returning = false;
+    ASSERT_EQ(StepAggro(t, lost), Action::Revive);
+    ASSERT_TRUE(t.PackRespawnDue(lost));
+    t.MarkPackRespawned();
+    EXPECT_FALSE(t.PackRespawnDue(lost));
+
+    Sample up = Ready();
+    up.focus.packWhole = false;
+    ASSERT_EQ(StepAggro(t, up), Action::Refresh);
+    for (std::uint32_t ms = kStep; ms < kPackRespawnRetryMs; ms += kStep)
+    {
+        EXPECT_FALSE(t.PackRespawnDue(up)) << ms;
+        ASSERT_EQ(StepAggro(t, up), Action::None);
+    }
+    EXPECT_TRUE(t.PackRespawnDue(up));
+    EXPECT_FALSE(t.PackRespawnDue(Ready()));
+}
+
+TEST(DcTestRepullTest, ASecondWipeRespawnsThePackWithoutAWait)
+{
+    Sample lost = Ready();
+    lost.focus.packWhole = false;
+    lost.anyAlive = false;
+    lost.allReady = false;
+
+    Tracker t;
+    for (int wipe = 1; wipe <= 2; ++wipe)
+    {
+        ReachStart(t);
+        t.PullStarted();
+        ASSERT_EQ(StepUntil(t, lost, kWipeGrace * 2), Action::Wipe) << wipe;
+        ASSERT_EQ(StepAggro(t, lost), Action::Revive) << wipe;
+        EXPECT_TRUE(t.PackRespawnDue(lost)) << wipe;
+        t.MarkPackRespawned();
+    }
 }
 
 namespace

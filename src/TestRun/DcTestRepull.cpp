@@ -32,7 +32,7 @@ namespace DcTestRepull
     {
         if (!f.present)
             return gossipStart;
-        return f.alive && !f.inCombat && !f.returning && (!f.requireAttackable || f.attackable);
+        return f.alive && f.packWhole && !f.inCombat && !f.returning && (!f.requireAttackable || f.attackable);
     }
 
     bool EngageReady(Focus const& f)
@@ -72,6 +72,8 @@ namespace DcTestRepull
         overMs = 0;
         enterAided = false;
         enterAidedAtMs = 0;
+        packRespawned = false;
+        packRespawnedAtMs = 0;
         boardSent = false;
         transportBoardSent = false;
         transportBoardSentAtMs = 0;
@@ -237,6 +239,18 @@ namespace DcTestRepull
     {
         enterAided = true;
         enterAidedAtMs = phaseMs;
+    }
+
+    bool Tracker::PackRespawnDue(Sample const& s) const
+    {
+        return phase == Phase::Prepare && !s.focus.packWhole &&
+               (!packRespawned || phaseMs - packRespawnedAtMs >= kPackRespawnRetryMs);
+    }
+
+    void Tracker::MarkPackRespawned()
+    {
+        packRespawned = true;
+        packRespawnedAtMs = phaseMs;
     }
 
     bool Tracker::Settled() const

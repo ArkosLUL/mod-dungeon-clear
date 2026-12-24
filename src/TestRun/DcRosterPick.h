@@ -70,10 +70,11 @@ namespace DcRosterPick
     {
         std::uint32_t size = 0;
         Comp comp;
+        bool heroic = false;
     };
 
-    // the comp declared for `size`, nullptr when the row declares none
-    Comp const* CompFor(std::vector<SizedComp> const& comps, std::size_t size);
+    // the comp declared for `size`, on heroic its heroic one first, nullptr when the row declares none
+    Comp const* CompFor(std::vector<SizedComp> const& comps, std::size_t size, bool heroic = false);
 
     // DcTestComp::RoleQuota's tanks and healers, nothing required
     Comp DefaultComp(std::size_t size);

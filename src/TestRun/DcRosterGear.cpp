@@ -171,6 +171,8 @@ namespace DcRosterGear
             RaidLoot("icc heroic", {false, false, true, true}, kIcecrownCitadelMap, kIccBosses, kIccChests),
             RaidLoot("ruby sanctum", {true, true, true, true}, kRubySanctumMap,
                      {kBaltharus, kSavianaRagefire, kGeneralZarithrian, kHalion}, {}),
+            RaidLoot("ruby sanctum heroic", {false, false, true, true}, kRubySanctumMap,
+                     {kBaltharus, kSavianaRagefire, kGeneralZarithrian, kHalion}, {}),
             BoughtWith("emblem of frost", kEmblemOfFrost),
             NamedLike("wrathful gladiator", "Wrathful Gladiator's "),
         };

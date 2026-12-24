@@ -124,7 +124,7 @@ TEST(DcRosterGear, SearchEndsWhenNoGearReachesTheTarget)
 
 TEST(DcRosterGear, GearSourcesByName)
 {
-    EXPECT_EQ(GearSourceNames(), "icc, icc heroic, ruby sanctum, emblem of frost, wrathful gladiator");
+    EXPECT_EQ(GearSourceNames(), "icc, icc heroic, ruby sanctum, ruby sanctum heroic, emblem of frost, wrathful gladiator");
     EXPECT_EQ(FindGearSource("ICC heroic"), nullptr);
     EXPECT_EQ(FindGearSource("naxx"), nullptr);
 
@@ -154,6 +154,15 @@ TEST(DcRosterGear, GearSourcesByName)
         EXPECT_TRUE(excluded);
     EXPECT_EQ(rs->map, 724u);
     EXPECT_EQ(rs->bosses.size(), 4u);
+
+    GearSource const* rsHeroic = FindGearSource("ruby sanctum heroic");
+    ASSERT_NE(rsHeroic, nullptr);
+    EXPECT_FALSE(rsHeroic->excluded[kRaid10Normal]);
+    EXPECT_FALSE(rsHeroic->excluded[kRaid25Normal]);
+    EXPECT_TRUE(rsHeroic->excluded[kRaid10Heroic]);
+    EXPECT_TRUE(rsHeroic->excluded[kRaid25Heroic]);
+    EXPECT_EQ(rsHeroic->map, rs->map);
+    EXPECT_EQ(rsHeroic->bosses, rs->bosses);
 
     GearSource const* frost = FindGearSource("emblem of frost");
     ASSERT_NE(frost, nullptr);
