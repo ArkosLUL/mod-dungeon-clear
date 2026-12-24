@@ -1127,10 +1127,9 @@ TEST(DcTestDungeonRegistryTest, FreyaAndVezaxScenarioRows)
         EXPECT_EQ(c->healers, 4u);
     }
     for (DcRosterPick::Comp const* c : {f10, v10})
-    {
         EXPECT_EQ(c->tanks, 2u);
-        EXPECT_EQ(c->healers, 2u);
-    }
+    EXPECT_EQ(f10->healers, 3u);
+    EXPECT_EQ(v10->healers, 2u);
     // two dps death knights (class 6), a mage (8) and a hunter (3)
     for (DcRosterPick::Comp const* c : {f25, f10})
     {
@@ -1217,7 +1216,7 @@ TEST(DcTestDungeonRegistryTest, AlgalonYoggSaronAndThorimScenarioRows)
     ASSERT_EQ(yogg->preData.size(), 2u);
     EXPECT_EQ(R::DescribeWrite(yogg->preData[0]), "persistent(0,1)");
     EXPECT_EQ(R::DescribeWrite(yogg->preData[1]), "setData(815,0)");
-    EXPECT_TRUE(yogg->preDespawn.empty());
+    EXPECT_EQ(yogg->preDespawn, (std::vector<std::uint32_t>{33772}));
     EXPECT_TRUE(yogg->useObjects.empty());
 
     // Thorim: the start engages the arena pack's Behemoth, the focus stays him
