@@ -1750,6 +1750,25 @@ TEST(DcTestRepullTest, AWipeRespawnsTheDeadPackMembersOnceTheSurvivorsAreHome)
     EXPECT_FALSE(t.PackRespawnDue(Ready()));
 }
 
+TEST(DcTestRepullTest, ASecondWipeRespawnsThePackWithoutAWait)
+{
+    Sample lost = Ready();
+    lost.focus.packWhole = false;
+    lost.anyAlive = false;
+    lost.allReady = false;
+
+    Tracker t;
+    for (int wipe = 1; wipe <= 2; ++wipe)
+    {
+        ReachStart(t);
+        t.PullStarted();
+        ASSERT_EQ(StepUntil(t, lost, kWipeGrace * 2), Action::Wipe) << wipe;
+        ASSERT_EQ(StepAggro(t, lost), Action::Revive) << wipe;
+        EXPECT_TRUE(t.PackRespawnDue(lost)) << wipe;
+        t.MarkPackRespawned();
+    }
+}
+
 namespace
 {
     using DcDoorPolicy::LockSlot;
