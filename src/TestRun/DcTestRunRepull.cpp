@@ -546,7 +546,7 @@ DcTestRepull::Focus DcTestRunJob::SampleFocus(Player* anchor) const
             return;
         f.alive = true;
         if (c->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE) || c->HasUnitFlag(UNIT_FLAG_IMMUNE_TO_PC) ||
-            c->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE))
+            c->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE) || !c->IsVisible())
             f.attackable = false;
         if (c->IsInCombat())
             f.inCombat = true;

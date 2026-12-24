@@ -199,7 +199,7 @@ namespace DcTestDungeonRegistry
         StartPoint tankPoint{};
         // object only: GameObject entries, so an object that differs per difficulty lists each
         std::vector<std::uint32_t> objectEntries{};
-        // The start also waits until the focus is attackable (no non-attackable, immune-to-players
+        // The start also waits until the focus is attackable (visible, no non-attackable, immune-to-players
         // or not-selectable flag): a summoned boss plays an intro that engaging breaks.
         bool attackableFocus = false;
         // Gossip only, for an intro that leaves the focus waiting for a player's pull: once every

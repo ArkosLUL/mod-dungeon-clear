@@ -76,8 +76,8 @@ namespace DcTestRepull
         bool alive = false;      // one of them is alive
         bool inCombat = false;   // a living one is in combat
         bool returning = false;  // a living one is evading or walking home
-        // Every living one can be attacked (no non-attackable, immune-to-players or not-selectable
-        // flag). The start reads it only when requireAttackable, the engage after a gossip start
+        // Every living one can be attacked (visible, no non-attackable, immune-to-players or
+        // not-selectable flag). The start reads it only when requireAttackable, the engage after a gossip start
         // always: a summoned boss plays an intro that engaging it breaks.
         bool attackable = true;
         bool requireAttackable = false;
